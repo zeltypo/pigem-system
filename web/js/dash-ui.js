@@ -1,8 +1,3 @@
-function dashboardUserLabel(user) {
-  var label = { agent: "Agent", manager: "Manager" }[user.role];
-  return user.full_name + (label ? " · " + label : "");
-}
-
 var dashCurrentUser = null;
 var dashSearchApps = [];
 var dashOnSelectApp = null;
@@ -66,37 +61,8 @@ function startDashSecurityWatchers() {
 
 var _dashNotifTimer = null;
 
-function toggleDashSidebar() {
-  var button = document.querySelector(".dash-mob-toggle");
-  var sidebar = document.getElementById("dash-navigation");
-  if (!button || !sidebar) return;
-  if (document.body.classList.contains("dash-sidebar-open")) {
-    closeDashSidebar();
-    return;
-  }
-  document.body.classList.add("dash-sidebar-open");
-  button.setAttribute("aria-expanded", "true");
-  var current = sidebar.querySelector('[aria-current="page"]');
-  var group = current?.closest(".nav-sub");
-  if (group) setNavGroupExpanded(group.previousElementSibling, true);
-  (current || sidebar.querySelector("button"))?.focus();
-}
-
-function closeDashSidebar(restoreFocus) {
-  if (!document.body.classList.contains("dash-sidebar-open")) return;
-  document.body.classList.remove("dash-sidebar-open");
-  var button = document.querySelector(".dash-mob-toggle");
-  if (!button) return;
-  button.setAttribute("aria-expanded", "false");
-  if (restoreFocus !== false && button.getClientRects().length) button.focus();
-}
-
 function goToPortalOverview() {
-  if (typeof window.showTab === "function") window.showTab("overview");
-  closeDashSidebar(false);
-  document.getElementById("main-content")?.focus({ preventScroll: true });
-  window.scrollTo(0, 0);
-  return false;
+  return portalShell.overview();
 }
 
 function initDashUI(user, apps, onSelectAppCallback) {
@@ -133,7 +99,7 @@ function initDashUI(user, apps, onSelectAppCallback) {
 
   var topNameEl = document.getElementById("top-user-name");
   if (topNameEl && user && user.full_name) {
-    topNameEl.textContent = dashboardUserLabel(user);
+    topNameEl.textContent = user.full_name;
   }
 
   renderAvatarBtn(user);
@@ -149,25 +115,6 @@ function initDashUI(user, apps, onSelectAppCallback) {
     }
   }, 10000);
 
-  var sideEl = document.getElementById("dash-navigation");
-  if (sideEl && !sideEl.hasAttribute("data-mob-bound")) {
-    sideEl.setAttribute("data-mob-bound", "");
-    sideEl.addEventListener("click", function (event) {
-      if (!event.target.closest("[data-nav-target]")) return;
-      if (document.body.classList.contains("dash-sidebar-open")) {
-        closeDashSidebar(false);
-        document.getElementById("main-content")?.focus({ preventScroll: true });
-        window.scrollTo(0, 0);
-      }
-    });
-    sideEl.addEventListener("keydown", function (event) {
-      if (document.body.classList.contains("dash-sidebar-open")) keepFocusInDialog(event, sideEl);
-    });
-    window.matchMedia("(max-width: 900px)").addEventListener("change", function (event) {
-      if (!event.matches) closeDashSidebar(false);
-    });
-  }
-
   document.addEventListener("click", function (e) {
     var sWrap = document.querySelector(".top-search");
     var sDrop = document.getElementById("top-search-results");
@@ -178,15 +125,7 @@ function initDashUI(user, apps, onSelectAppCallback) {
 }
 
 function updateOverviewOnlyVisibility() {
-  document.querySelectorAll(".dash-side [data-nav-target]:not(.dash-settings)").forEach(function (button) {
-    if (button.classList.contains("active")) {
-      button.setAttribute("aria-current", "page");
-      var group = button.closest(".nav-sub");
-      if (group) setNavGroupExpanded(group.previousElementSibling, true);
-    } else {
-      button.removeAttribute("aria-current");
-    }
-  });
+  portalShell?.sync();
   var notifBtn = document.getElementById("notif-btn");
   if (notifBtn) {
     notifBtn.classList.remove("overview-hidden");
@@ -208,17 +147,6 @@ function setThemeMode(mode) {
   document.querySelectorAll("[data-theme-btn]").forEach(function (button) {
     button.setAttribute("aria-pressed", String(button.dataset.themeBtn === mode));
   });
-}
-
-function setNavGroupExpanded(button, expanded) {
-  var group = document.getElementById(button.getAttribute("aria-controls"));
-  if (!group) return;
-  group.classList.toggle("hidden", !expanded);
-  button.setAttribute("aria-expanded", String(expanded));
-}
-
-function toggleNavGroup(button) {
-  setNavGroupExpanded(button, button.getAttribute("aria-expanded") !== "true");
 }
 
 function onTopSearchInput(inputEl) {
@@ -510,10 +438,7 @@ function toggleProfileDrawer(trigger) {
       renderProfileDrawer(activeUser);
     }
     profileReturnFocus = trigger || avatar;
-    if (document.body.classList.contains("dash-sidebar-open")) {
-      profileReturnFocus = document.querySelector(".dash-mob-toggle");
-      closeDashSidebar(false);
-    }
+    if (portalShell.closePhone(false)) profileReturnFocus = document.querySelector(".portal-menu");
     drawer.onclick = function (event) {
       if (event.target === drawer) toggleProfileDrawer();
     };
@@ -636,7 +561,7 @@ async function saveProfileChanges() {
     renderAvatarBtn(dashCurrentUser);
     renderProfileDrawer(dashCurrentUser);
     var nameLabel = document.getElementById("top-user-name");
-    if (nameLabel) nameLabel.textContent = dashboardUserLabel(dashCurrentUser);
+    if (nameLabel) nameLabel.textContent = dashCurrentUser.full_name;
     showMsg("prof-msg", "ok", "Profile updated!");
   } catch (err) {
     showMsg("prof-msg", "error", err.message || "Could not update profile.");
@@ -1353,10 +1278,7 @@ window.addEventListener("keydown", function (e) {
     toggleProfileDrawer();
     return;
   }
-  if (document.body.classList.contains("dash-sidebar-open")) {
-    closeDashSidebar();
-    return;
-  }
+  if (portalShell?.closeFlyout(true) || portalShell?.closePhone()) return;
   var popBg = document.getElementById("popup-bg");
   if (popBg && popBg.classList.contains("show") && typeof closePopup === "function") {
     closePopup();

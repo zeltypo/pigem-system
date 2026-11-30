@@ -10,35 +10,33 @@
 
   <link rel="stylesheet" href="../style.css" />
 </head>
-<body class="customer-portal">
+<body class="customer-portal portal-page">
 
-  <a class="skip-link" href="#main-content">Skip to content</a>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <a class="brand" href="#main-content" onclick="return goToPortalOverview()" aria-label="Customer application overview">
-        <img src="/api/assets/black-logo-white-mode.png" alt="PIGEM"  />
-        <b>Combined Facilities Support Services</b>
+  <a class="skip-link no-print" href="#main-content">Skip to content</a>
+  <div class="portal-shell" data-workspace="Customer">
+    <header class="portal-header no-print"></header>
+    <nav id="dash-navigation" class="dash-side" aria-label="Customer navigation">
+      <a href="#main-content" id="nav-overview" data-nav-target="overview" class="active" aria-current="page" onclick="return goToPortalOverview()">
+        <span class="portal-nav-label" data-icon="home">Overview</span>
       </a>
-
-      <nav class="customer-nav" aria-label="Customer portal">
-        <button id="notif-btn" type="button" class="btn btn-outline btn-sm" onclick="toggleNotifModal()" aria-controls="notif-modal" aria-label="Notifications">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg> <span id="notif-count" class="badge badge-red hidden">0</span>
-        </button>
-        <button id="avatar-btn" type="button" class="avatar-btn" onclick="toggleProfileDrawer()" aria-controls="profile-drawer" aria-haspopup="dialog" aria-expanded="false" aria-label="Account settings" title="Account settings">CU</button>
-      </nav>
-    </div>
-  </header>
-
-  <main id="main-content" tabindex="-1" class="container" style="padding:32px 20px 64px">
-    <div class="customer-overview">
-      <h1>Application overview</h1>
-      <dl id="cust-app-status-counts" class="customer-status-counts" aria-label="Application status summary"></dl>
-    </div>
-    <section id="my-applications" class="card" aria-labelledby="customer-applications-title">
-      <h2 id="customer-applications-title">My Applications</h2>
-      <div id="cust-app-list" class="mt"></div>
-    </section>
-  </main>
+      <a href="#my-applications" data-nav-target="applications">
+        <span class="portal-nav-label" data-icon="applications">My Applications</span>
+      </a>
+      <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" aria-haspopup="dialog" aria-expanded="false" onclick="toggleProfileDrawer(this)">
+        <span class="portal-nav-label" data-icon="settings">Settings</span>
+      </button>
+    </nav>
+    <main id="main-content" class="dash-main" tabindex="-1">
+      <div class="customer-overview">
+        <h1>Application overview</h1>
+        <dl id="cust-app-status-counts" class="customer-status-counts" aria-label="Application status summary"></dl>
+      </div>
+      <section id="my-applications" class="card" aria-labelledby="customer-applications-title">
+        <h2 id="customer-applications-title">My Applications</h2>
+        <div id="cust-app-list" class="mt"></div>
+      </section>
+    </main>
+  </div>
 
   <div id="notif-modal" class="modal hidden">
     <div class="modal-box">
@@ -73,6 +71,7 @@ window.SYSTEM = "customer";
 
   <script src="../js/api.js"></script>
 
+  <script src="../js/portal-shell.js"></script>
   <script src="../js/dash-ui.js"></script>
 
   <script src="../js/phone-transfer.js"></script>

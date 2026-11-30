@@ -1401,10 +1401,7 @@ function renderDashboardTourStep() {
   document.body.appendChild(bubble);
 
   if (target) {
-    var parentSub = target.closest(".nav-sub");
-    if (parentSub && parentSub.classList.contains("hidden")) {
-      setNavGroupExpanded(parentSub.previousElementSibling, true);
-    }
+    if (typeof portalShell !== "undefined") portalShell?.revealTourTarget(target);
     target.classList.add("tour-target-highlight");
     try {
       target.scrollIntoView({ block: "nearest", behavior: "smooth" });
