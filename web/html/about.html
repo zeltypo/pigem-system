@@ -15,10 +15,10 @@
   <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="site-header">
     <div class="container">
-      <div class="logo">
-        <img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="Logo">
-        <span style="cursor:default; user-select:none;">Combined Facilities Support Services</span>
-      </div>
+      <a class="logo" href="index.html" aria-label="PIGEM home">
+        <img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="">
+        <span>Combined Facilities Support Services</span>
+      </a>
 
       <nav class="menu" aria-label="Main navigation">
         <a href="index.html" class="hide-phone">Home</a>
@@ -37,14 +37,14 @@
   <div class="side-menu-back" onclick="toggleMenu()"></div>
 
   <aside id="public-mobile-menu" class="side-menu" aria-label="Website menu" inert>
-    <div class="row between" style="padding-bottom:12px; border-bottom:1px solid var(--line); align-items:center;">
-      <div style="display:flex; align-items:center; gap:10px;">
-        <img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="Logo">
-      </div>
+    <div class="row between side-menu-heading">
+      <a class="logo" href="index.html" aria-label="PIGEM home">
+        <img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="">
+      </a>
       <button class="btn btn-small" onclick="toggleMenu()" aria-label="Close Menu">&#10005;</button>
     </div>
     <a href="index.html">Home</a>
-    <a href="about.html">About Us</a>
+    <a href="about.html" aria-current="page">About Us</a>
     <a href="customer.html" class="customer-only" hidden>My Account</a>
     <a href="login.html" class="account-btn">Customer Login</a>
   </aside>

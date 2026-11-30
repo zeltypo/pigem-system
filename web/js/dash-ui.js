@@ -67,11 +67,36 @@ function startDashSecurityWatchers() {
 var _dashNotifTimer = null;
 
 function toggleDashSidebar() {
-  document.body.classList.toggle("dash-sidebar-open");
+  var button = document.querySelector(".dash-mob-toggle");
+  var sidebar = document.getElementById("dash-navigation");
+  if (!button || !sidebar) return;
+  if (document.body.classList.contains("dash-sidebar-open")) {
+    closeDashSidebar();
+    return;
+  }
+  document.body.classList.add("dash-sidebar-open");
+  button.setAttribute("aria-expanded", "true");
+  var current = sidebar.querySelector('[aria-current="page"]');
+  var group = current?.closest(".nav-sub");
+  if (group) setNavGroupExpanded(group.previousElementSibling, true);
+  (current || sidebar.querySelector("button"))?.focus();
 }
 
-function closeDashSidebar() {
+function closeDashSidebar(restoreFocus) {
+  if (!document.body.classList.contains("dash-sidebar-open")) return;
   document.body.classList.remove("dash-sidebar-open");
+  var button = document.querySelector(".dash-mob-toggle");
+  if (!button) return;
+  button.setAttribute("aria-expanded", "false");
+  if (restoreFocus !== false && button.getClientRects().length) button.focus();
+}
+
+function goToPortalOverview() {
+  if (typeof window.showTab === "function") window.showTab("overview");
+  closeDashSidebar(false);
+  document.getElementById("main-content")?.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+  return false;
 }
 
 function initDashUI(user, apps, onSelectAppCallback) {
@@ -101,9 +126,6 @@ function initDashUI(user, apps, onSelectAppCallback) {
     } catch (e) {}
   }
 
-  var savedTheme = readSaved("pigem_theme", "light");
-  setThemeMode(savedTheme);
-
   var splash = document.getElementById("splash");
   if (splash) {
     splash.classList.add("hide");
@@ -127,15 +149,22 @@ function initDashUI(user, apps, onSelectAppCallback) {
     }
   }, 10000);
 
-  var sideEl = document.querySelector(".dash-side");
-  if (sideEl && !sideEl.getAttribute("data-mob-bound")) {
-    sideEl.setAttribute("data-mob-bound", "1");
-    sideEl.addEventListener("click", function (ev) {
-      var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
-      if (!btn) return;
-      var oc = String(btn.getAttribute("onclick") || "");
-      if (oc.indexOf("toggleNavGroup") !== -1) return;
-      closeDashSidebar();
+  var sideEl = document.getElementById("dash-navigation");
+  if (sideEl && !sideEl.hasAttribute("data-mob-bound")) {
+    sideEl.setAttribute("data-mob-bound", "");
+    sideEl.addEventListener("click", function (event) {
+      if (!event.target.closest("[data-nav-target]")) return;
+      if (document.body.classList.contains("dash-sidebar-open")) {
+        closeDashSidebar(false);
+        document.getElementById("main-content")?.focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      }
+    });
+    sideEl.addEventListener("keydown", function (event) {
+      if (document.body.classList.contains("dash-sidebar-open")) keepFocusInDialog(event, sideEl);
+    });
+    window.matchMedia("(max-width: 900px)").addEventListener("change", function (event) {
+      if (!event.matches) closeDashSidebar(false);
     });
   }
 
@@ -148,7 +177,16 @@ function initDashUI(user, apps, onSelectAppCallback) {
   });
 }
 
-function updateOverviewOnlyVisibility(isOverview) {
+function updateOverviewOnlyVisibility() {
+  document.querySelectorAll(".dash-side [data-nav-target]:not(.dash-settings)").forEach(function (button) {
+    if (button.classList.contains("active")) {
+      button.setAttribute("aria-current", "page");
+      var group = button.closest(".nav-sub");
+      if (group) setNavGroupExpanded(group.previousElementSibling, true);
+    } else {
+      button.removeAttribute("aria-current");
+    }
+  });
   var notifBtn = document.getElementById("notif-btn");
   if (notifBtn) {
     notifBtn.classList.remove("overview-hidden");
@@ -165,33 +203,22 @@ function updateDashSearchApps(apps) {
 
 function setThemeMode(mode) {
   writeSaved("pigem_theme", mode);
-  var effective = mode;
-  if (mode === "device") {
-    var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    effective = prefersDark ? "dark" : "light";
-  }
-  if (effective === "dark") {
-    document.documentElement.setAttribute("data-theme", "dark");
-  } else {
-    document.documentElement.removeAttribute("data-theme");
-  }
-  if (typeof loadPageImages === "function") {
-    loadPageImages();
-  }
-
-  var btns = document.querySelectorAll("[data-theme-btn]");
-  for (var i = 0; i < btns.length; i++) {
-    btns[i].classList.toggle("btn-red", btns[i].getAttribute("data-theme-btn") === mode);
-    btns[i].classList.toggle("btn-outline", btns[i].getAttribute("data-theme-btn") !== mode);
-  }
+  applyTheme(mode);
+  loadPageImages();
+  document.querySelectorAll("[data-theme-btn]").forEach(function (button) {
+    button.setAttribute("aria-pressed", String(button.dataset.themeBtn === mode));
+  });
 }
 
-function toggleNavGroup(btn) {
-  var next = btn.nextElementSibling;
-  if (!next) return;
-  var isHidden = next.classList.toggle("hidden");
-  var arrow = btn.querySelector(".chev");
-  if (arrow) arrow.textContent = isHidden ? ">" : "v";
+function setNavGroupExpanded(button, expanded) {
+  var group = document.getElementById(button.getAttribute("aria-controls"));
+  if (!group) return;
+  group.classList.toggle("hidden", !expanded);
+  button.setAttribute("aria-expanded", String(expanded));
+}
+
+function toggleNavGroup(button) {
+  setNavGroupExpanded(button, button.getAttribute("aria-expanded") !== "true");
 }
 
 function onTopSearchInput(inputEl) {
@@ -240,8 +267,12 @@ function onTopSearchInput(inputEl) {
 function jumpToNav(target) {
   var box = document.getElementById("top-search-results");
   if (box) box.classList.add("hidden");
-  if (typeof window.showTab === "function") {
+  if (target === "settings") {
+    toggleProfileDrawer(document.querySelector(".top-search input"));
+  } else if (typeof window.showTab === "function") {
     window.showTab(target);
+    document.getElementById("main-content")?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }
 }
 
@@ -458,21 +489,45 @@ function renderAvatarBtn(user) {
   var btn = document.getElementById("avatar-btn");
   if (!btn || !user) return;
   if (user.avatar_url) {
-    btn.innerHTML = '<img src="' + escapeHtml(user.avatar_url) + '" alt="Profile" />';
+    btn.innerHTML = '<img src="' + escapeHtml(user.avatar_url) + '" alt="" />';
   } else {
     btn.textContent = getInitials(user.full_name || user.username || user.email || "U");
   }
 }
 
-function toggleProfileDrawer() {
-  var d = document.getElementById("profile-drawer");
-  if (!d) return;
-  var box = document.getElementById("profile-drawer-body");
-  var activeUser = dashCurrentUser || window.currentCustomer || null;
-  if (box && activeUser && box.getAttribute("data-rendered-user") !== String(activeUser.id || activeUser.email || "1")) {
-    renderProfileDrawer(activeUser);
+var profileReturnFocus = null;
+
+function toggleProfileDrawer(trigger) {
+  var drawer = document.getElementById("profile-drawer");
+  if (!drawer) return;
+  var avatar = document.getElementById("avatar-btn");
+  var panel = drawer.querySelector(".drawer-panel");
+  var open = drawer.classList.contains("hidden");
+  if (open) {
+    var box = document.getElementById("profile-drawer-body");
+    var activeUser = dashCurrentUser || window.currentCustomer || null;
+    if (box && activeUser && box.getAttribute("data-rendered-user") !== String(activeUser.id || activeUser.email || "1")) {
+      renderProfileDrawer(activeUser);
+    }
+    profileReturnFocus = trigger || avatar;
+    if (document.body.classList.contains("dash-sidebar-open")) {
+      profileReturnFocus = document.querySelector(".dash-mob-toggle");
+      closeDashSidebar(false);
+    }
+    drawer.onclick = function (event) {
+      if (event.target === drawer) toggleProfileDrawer();
+    };
+    panel.onkeydown = function (event) {
+      keepFocusInDialog(event, panel);
+    };
   }
-  d.classList.toggle("hidden");
+  drawer.classList.toggle("hidden", !open);
+  document.querySelectorAll('button[aria-controls="profile-drawer"]').forEach(function (button) {
+    button.setAttribute("aria-expanded", String(open));
+  });
+  if (open) panel.focus({ preventScroll: true });
+  else if (profileReturnFocus?.getClientRects().length) profileReturnFocus.focus({ preventScroll: true });
+  else avatar?.focus({ preventScroll: true });
 }
 
 function renderProfileDrawer(user) {
@@ -481,57 +536,59 @@ function renderProfileDrawer(user) {
   box.setAttribute("data-rendered-user", String(user.id || user.email || "1"));
   var savedTheme = readSaved("pigem_theme", "light");
   var avatarHtml = user.avatar_url
-    ? '<img src="' + escapeHtml(user.avatar_url) + '" style="width:68px;height:68px;border-radius:999px;object-fit:cover;margin:0 auto 8px;border:2px solid #c8102e" />'
-    : '<div class="avatar-btn" style="width:68px;height:68px;font-size:22px;margin:0 auto 8px;cursor:default">' + escapeHtml(getInitials(user.full_name || user.username)) + '</div>';
+    ? '<img class="profile-avatar" src="' + escapeHtml(user.avatar_url) + '" alt="" />'
+    : '<span class="profile-avatar" aria-hidden="true">' + escapeHtml(getInitials(user.full_name || user.username)) + '</span>';
+  var name = escapeHtml(user.full_name || user.username || user.email || "Account");
+  var role = escapeHtml(user.role || "");
+  var themes = [["light", "Light"], ["dark", "Dark"], ["device", "Device"]];
+  var themeButtons = themes.map(function (option) {
+    var mode = option[0];
+    return '<button type="button" data-theme-btn="' + mode + '" aria-pressed="' + (savedTheme === mode) +
+      '" class="btn btn-sm btn-selection" onclick="setThemeMode(this.dataset.themeBtn)">' + option[1] + '</button>';
+  }).join("");
 
-  var subLine = user.email
-    ? (escapeHtml(user.email) + " - " + escapeHtml((user.role || "").toUpperCase()))
-    : ("Internal Staff - " + escapeHtml((user.role || "").toUpperCase()));
-
-  var pwSection = '<div style="margin-top:14px; padding-bottom:14px; border-bottom:1px solid var(--line)">' +
-        '<div style="font-size:12px; font-weight:700; margin-bottom:8px">Change Password</div>' +
+  var pwSection = '<div class="profile-section">' +
+        '<h3>Change Password</h3>' +
         '<div id="prof-pw-msg" class="msg"></div>' +
         '<div class="field"><label for="prof-pw-current">Current Password</label><input id="prof-pw-current" type="password" autocomplete="current-password" required placeholder="Enter current password" /></div>' +
         '<div class="field"><label for="prof-pw-new">New Password</label><input id="prof-pw-new" type="password" autocomplete="new-password" required data-pw-check="1" placeholder="Strong new password" /></div>' +
         '<div class="field"><label for="prof-pw-confirm">Confirm New Password</label><input id="prof-pw-confirm" type="password" autocomplete="new-password" required placeholder="Enter new password again"></div>' +
-        '<button type="button" class="btn btn-red btn-sm" style="width:100%" onclick="confirmDirectProfilePassword()">Update Password</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" onclick="confirmDirectProfilePassword()">Update Password</button>' +
       '</div>';
 
   box.innerHTML =
-    '<div style="text-align:center; padding-bottom:14px; border-bottom:1px solid var(--line)">' +
-      avatarHtml +
-      '<div style="font-weight:800; font-size:16px">' + escapeHtml(user.full_name) + '</div>' +
-      (user.username ? '<div style="font-size:12.5px; font-weight:700; color:var(--red); margin-top:2px">@' + escapeHtml(user.username) + '</div>' : '') +
-      '<div class="muted" style="font-size:12px">' + subLine + '</div>' +
-      (user.intro ? '<div style="font-size:12px; margin-top:6px; font-style:italic">"' + escapeHtml(user.intro) + '"</div>' : '') +
-    '</div>' +
-
-    '<div style="margin-top:14px; padding-bottom:14px; border-bottom:1px solid var(--line)">' +
-      '<div style="font-size:12px; font-weight:700; margin-bottom:8px">Appearance / Theme</div>' +
-      '<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px">' +
-        '<button type="button" data-theme-btn="light" class="btn btn-sm ' + (savedTheme === "light" ? "btn-red" : "btn-outline") + '" onclick="setThemeMode(\'light\')"><img data-img="icons/sun.png" src="/api/assets/icons/sun.png" alt="Light" class="icon-img" />Light</button>' +
-        '<button type="button" data-theme-btn="dark" class="btn btn-sm ' + (savedTheme === "dark" ? "btn-red" : "btn-outline") + '" onclick="setThemeMode(\'dark\')"><img data-img="icons/moon.png" src="/api/assets/icons/moon.png" alt="Dark" class="icon-img" />Dark</button>' +
-        '<button type="button" data-theme-btn="device" class="btn btn-sm ' + (savedTheme === "device" ? "btn-red" : "btn-outline") + '" onclick="setThemeMode(\'device\')"><img data-img="icons/monitor.png" src="/api/assets/icons/monitor.png" alt="Device" class="icon-img" />Device</button>' +
+    '<div class="profile-summary">' + avatarHtml +
+      '<div class="profile-identity">' +
+        '<strong>' + name + '</strong>' +
+        (user.username ? '<p class="small muted">@' + escapeHtml(user.username) + '</p>' : '') +
+        (user.email ? '<p class="small muted">' + escapeHtml(user.email) + '</p>' : '') +
+        '<p class="profile-role">' + role + '</p>' +
+        (user.intro ? '<p class="small">' + escapeHtml(user.intro) + '</p>' : '') +
       '</div>' +
     '</div>' +
 
-    '<div style="margin-top:14px; padding-bottom:14px; border-bottom:1px solid var(--line)">' +
-      '<div style="font-size:12px; font-weight:700; margin-bottom:8px">Edit Profile</div>' +
+    '<div class="profile-section">' +
+      '<h3 id="profile-appearance">Appearance</h3>' +
+      '<div class="profile-themes" role="group" aria-labelledby="profile-appearance">' + themeButtons + '</div>' +
+    '</div>' +
+
+    '<div class="profile-section">' +
+      '<h3>Edit Profile</h3>' +
       '<div id="prof-msg" class="msg"></div>' +
-      '<div class="field"><label>Display Name</label><input id="prof-name" type="text" value="' + escapeHtml(user.full_name || "") + '" /></div>' +
-      '<div class="field"><label>Username</label><input id="prof-username" type="text" minlength="3" maxlength="30" value="' + escapeHtml(user.username || "") + '" placeholder="username" /></div>' +
-      '<div class="field"><label>' + (user.role === "customer" ? "Short Bio" : "Short Bio / Role Note") + '</label><input id="prof-intro" type="text" value="' + escapeHtml(user.intro || "") + '" placeholder="' + (user.role === "customer" ? "Add a short bio or note" : "e.g. Senior Fiber Verification Agent") + '" /></div>' +
-      '<div class="field"><label>Profile Photo</label><input id="prof-photo" type="file" accept="image/*" onchange="onProfilePhotoPick(this)" /></div>' +
-      '<button type="button" class="btn btn-dark btn-sm" style="width:100%" onclick="saveProfileChanges()">Save Profile</button>' +
+      '<div class="field"><label for="prof-name">Display Name</label><input id="prof-name" type="text" value="' + escapeHtml(user.full_name || "") + '" /></div>' +
+      '<div class="field"><label for="prof-username">Username</label><input id="prof-username" type="text" minlength="3" maxlength="30" value="' + escapeHtml(user.username || "") + '" placeholder="username" /></div>' +
+      '<div class="field"><label for="prof-intro">' + (user.role === "customer" ? "Short Bio" : "Short Bio / Role Note") + '</label><input id="prof-intro" type="text" value="' + escapeHtml(user.intro || "") + '" placeholder="' + (user.role === "customer" ? "Add a short bio or note" : "e.g. Senior Fiber Verification Agent") + '" /></div>' +
+      '<div class="field"><label for="prof-photo">Profile Photo</label><input id="prof-photo" type="file" accept="image/*" onchange="onProfilePhotoPick(this)" /></div>' +
+      '<button type="button" class="btn btn-primary btn-sm" onclick="saveProfileChanges()">Save Profile</button>' +
     '</div>' +
 
     pwSection +
 
-    '<div style="margin-top:16px">' +
-      '<a href="index.html" target="_blank" rel="noopener" class="btn btn-outline" style="width:100%; margin-bottom:8px; display:inline-flex; align-items:center; justify-content:center;">' +
-        '<img data-img="icons/link.png" src="/api/assets/icons/link.png" alt="" class="icon-img" />Back to Website' +
+    '<div class="profile-actions">' +
+      '<a href="index.html" target="_blank" rel="noopener" class="btn btn-outline">' +
+        'Back to Website' +
       '</a>' +
-      '<button type="button" class="btn btn-red" style="width:100%" onclick="confirmDashboardSignOut()">Sign Out</button>' +
+      '<button type="button" class="btn btn-red" onclick="confirmDashboardSignOut()">Sign Out</button>' +
     '</div>';
   if (typeof initPasswordEyeToggles === "function") initPasswordEyeToggles(box);
 }
@@ -1091,9 +1148,9 @@ function renderCalendar(boxId, apps) {
       '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
         '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
           '<b style="font-size:13px">Calendar Application Report:</b>' +
-          '<button type="button" class="btn btn-sm ' + (mode === "daily" ? "btn-red" : "btn-outline") + '" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'daily\')">Daily</button>' +
-          '<button type="button" class="btn btn-sm ' + (mode === "monthly" ? "btn-red" : "btn-outline") + '" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'monthly\')">Monthly</button>' +
-          '<button type="button" class="btn btn-sm ' + (mode === "yearly" ? "btn-red" : "btn-outline") + '" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'yearly\')">Yearly</button>' +
+          '<button type="button" class="btn btn-sm btn-selection" aria-pressed="\' + (mode === "daily") + \'" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'daily\')">Daily</button>' +
+          '<button type="button" class="btn btn-sm btn-selection" aria-pressed="\' + (mode === "monthly") + \'" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'monthly\')">Monthly</button>' +
+          '<button type="button" class="btn btn-sm btn-selection" aria-pressed="\' + (mode === "yearly") + \'" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'yearly\')">Yearly</button>' +
           (mode === "daily"
             ? '<input type="date" aria-label="Select exact day" value="' + escapeHtml(rep.ymdStr) + '" style="padding:3px 8px;border-radius:6px;border:1px solid var(--line);font-size:12px" onchange="onPigemCalendarDateInput(\'' + safeBoxId + '\', this.value)" />'
             : '') +
@@ -1102,7 +1159,7 @@ function renderCalendar(boxId, apps) {
           '<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="togglePigemCalendarReportTable(\'' + safeBoxId + '\')">' + (st.showTable ? "Hide Table" : "View Table (" + rep.counts.total + ")") + '</button>' +
           '<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="exportPigemCalendarReport(\'' + safeBoxId + '\', \'csv\')">Export CSV</button>' +
           '<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="exportPigemCalendarReport(\'' + safeBoxId + '\', \'print\')">Print</button>' +
-          '<button type="button" class="btn btn-red btn-sm" style="padding:3px 10px;font-size:11.5px" onclick="exportPigemCalendarReport(\'' + safeBoxId + '\', \'pdf\')">Download PDF Report</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" style="padding:3px 10px;font-size:11.5px" onclick="exportPigemCalendarReport(\'' + safeBoxId + '\', \'pdf\')">Download PDF Report</button>' +
         '</div>' +
       '</div>' +
       '<div class="small" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:var(--soft);border:1px solid var(--line)">' +
@@ -1290,7 +1347,16 @@ function printActiveDashboardReport() {
 }
 
 window.addEventListener("keydown", function (e) {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  var profile = document.getElementById("profile-drawer");
+  if (profile && !profile.classList.contains("hidden")) {
+    toggleProfileDrawer();
+    return;
+  }
+  if (document.body.classList.contains("dash-sidebar-open")) {
+    closeDashSidebar();
+    return;
+  }
   var popBg = document.getElementById("popup-bg");
   if (popBg && popBg.classList.contains("show") && typeof closePopup === "function") {
     closePopup();
@@ -1310,10 +1376,6 @@ window.addEventListener("keydown", function (e) {
   if (notifPanel && notifPanel.classList.contains("show") && typeof toggleNotifPanel === "function") {
     toggleNotifPanel();
     return;
-  }
-  var profDrawer = document.getElementById("prof-drawer");
-  if (profDrawer && profDrawer.classList.contains("show") && typeof toggleProfileDrawer === "function") {
-    toggleProfileDrawer();
   }
 });
 

@@ -196,6 +196,14 @@ function getActiveThemeLogoFilename() {
   return isDark ? darkLogo : lightLogo;
 }
 
+var deviceColorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme(mode) {
+  var dark = mode === "dark" || (mode === "device" && deviceColorScheme.matches);
+  if (dark) document.documentElement.setAttribute("data-theme", "dark");
+  else document.documentElement.removeAttribute("data-theme");
+}
+
 function loadPageImages() {
   var activeLogo = getActiveThemeLogoFilename();
 
@@ -488,23 +496,7 @@ function openPopup(htmlContent, isWideOrOpts) {
     dialog.focus({ preventScroll: true });
     back.restoreFocus = previousFocus;
     back.addEventListener("keydown", function (event) {
-      if (event.key !== "Tab") return;
-      var controls = Array.from(dialog.querySelectorAll("button, a[href], input, select, textarea, [tabindex='0']")).filter(function (el) {
-        return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length;
-      });
-      if (!controls.length) {
-        event.preventDefault();
-        return;
-      }
-      var first = controls[0];
-      var last = controls[controls.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      keepFocusInDialog(event, dialog);
     });
   }
   var handleClose = function () {
@@ -515,6 +507,26 @@ function openPopup(htmlContent, isWideOrOpts) {
   if (xBtn) xBtn.addEventListener("click", handleClose);
   if (typeof initPasswordEyeToggles === "function") initPasswordEyeToggles(back);
   if (typeof attachEnterKeyNavigation === "function") attachEnterKeyNavigation(back);
+}
+
+function keepFocusInDialog(event, dialog) {
+  if (event.key !== "Tab") return;
+  var controls = Array.from(dialog.querySelectorAll("button, a[href], input, select, textarea, [tabindex='0']")).filter(function (el) {
+    return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length;
+  });
+  if (!controls.length) {
+    event.preventDefault();
+    return;
+  }
+  var first = controls[0];
+  var last = controls[controls.length - 1];
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function closePopup() {
@@ -545,15 +557,18 @@ function previewImage(filePath, titleText) {
 }
 
 function toggleMenu() {
-  var open = document.body.classList.toggle("menu-open");
-  var button = document.querySelector(".menu-toggle");
+  setPublicMenuOpen(!document.body.classList.contains("menu-open"));
+}
+
+function setPublicMenuOpen(open) {
+  var button = document.querySelector(".site-header .menu-toggle");
   var menu = document.getElementById("public-mobile-menu");
-  if (button && menu) {
-    button.setAttribute("aria-expanded", String(open));
-    menu.inert = !open;
-    if (open) menu.querySelector("button")?.focus();
-    else button.focus();
-  }
+  if (!button || !menu) return;
+  document.body.classList.toggle("menu-open", open);
+  button.setAttribute("aria-expanded", String(open));
+  menu.inert = !open;
+  if (open) menu.querySelector("button")?.focus();
+  else if (button.getClientRects().length) button.focus();
 }
 
 var sliderTimers = {};
@@ -955,12 +970,12 @@ function renderMaintenanceScreenHtml(titleText, msgText) {
   document.body.innerHTML =
     '<main class="auth-page">' +
       '<div class="card auth-card center" style="max-width:520px">' +
-        '<img src="' + logoSrc + '" alt="Combined Facilities Support Services" style="height:64px; margin:0 auto 14px" />' +
+        '<a href="index.html" class="logo" aria-label="PIGEM home"><img src="' + logoSrc + '" alt="" style="height:64px; margin:0 auto 14px" /></a>' +
         '<h2>' + escapeHtml(titleText || "Website Under Maintenance") + '</h2>' +
         '<p class="muted mt">' +
           escapeHtml(msgText || "The website, application form, and account activation are currently under scheduled maintenance while we update our content. Please come back shortly.") +
         '</p>' +
-        '<div style="margin-top:18px"><a href="index.html" class="btn btn-red">Back to Home Page</a></div>' +
+        '<div style="margin-top:18px"><a href="index.html" class="btn btn-primary">Back to Home Page</a></div>' +
       '</div>' +
     '</main>';
 }
@@ -1014,6 +1029,21 @@ window.addEventListener("DOMContentLoaded", async function () {
   }
   if (typeof attachEnterKeyNavigation === "function") {
     attachEnterKeyNavigation(document);
+  }
+  applyTheme(readSaved("pigem_theme", "light"));
+  deviceColorScheme.addEventListener("change", function () {
+    if (readSaved("pigem_theme", "light") !== "device") return;
+    applyTheme("device");
+    loadPageImages();
+  });
+  var mobileMenu = document.getElementById("public-mobile-menu");
+  if (mobileMenu) {
+    mobileMenu.addEventListener("keydown", function (event) {
+      keepFocusInDialog(event, mobileMenu);
+    });
+    window.matchMedia("(max-width: 640px)").addEventListener("change", function (event) {
+      if (!event.matches && document.body.classList.contains("menu-open")) setPublicMenuOpen(false);
+    });
   }
   loadPageImages();
   checkPublicMaintenance();
@@ -1373,7 +1403,7 @@ function renderDashboardTourStep() {
   if (target) {
     var parentSub = target.closest(".nav-sub");
     if (parentSub && parentSub.classList.contains("hidden")) {
-      parentSub.classList.remove("hidden");
+      setNavGroupExpanded(parentSub.previousElementSibling, true);
     }
     target.classList.add("tour-target-highlight");
     try {

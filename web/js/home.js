@@ -26,7 +26,7 @@ function openApplyFromHome(planId) {
 
 function buildPlanCard(plan) {
   var borderClass = plan.featured ? "card plan red-border" : "card plan";
-  var buttonClass = plan.featured ? "btn btn-red btn-full" : "btn btn-full";
+  var buttonClass = plan.featured ? "btn btn-primary btn-full" : "btn btn-full";
   var planId = escapeHtml(String(plan.id));
   var planName = escapeHtml(String(plan.name));
 

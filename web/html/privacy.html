@@ -15,7 +15,7 @@
   <header class="site-header">
     <div class="container" style="display:flex; align-items:center; height:64px;">
       <div style="display:flex; align-items:center; gap:10px;">
-        <img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="Logo" onclick="window.location.reload();" style="cursor:pointer; height:40px; width:auto;" title="Click logo to refresh">
+        <a class="logo" href="index.html" aria-label="PIGEM home"><img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="" style="height:40px; width:auto;"></a>
       </div>
     </div>
   </header>
@@ -30,14 +30,14 @@
         The official Data Privacy Policy and Terms of Notice document is currently undergoing legal compliance review and has not yet been published.
       </p>
       <div>
-        <button type="button" class="btn btn-red btn-full" onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = 'index.html'; }">
+        <button type="button" class="btn btn-primary btn-full" onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = 'index.html'; }">
           &larr; Return to Previous Page
         </button>
       </div>
     </div>
   </main>
 
-  <footer style="padding:16px 20px; text-align:center; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:#fff;">
+  <footer style="padding:16px 20px; text-align:center; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:var(--card);">
     <span>All rights reserved &copy; 2026</span>
   </footer>
 

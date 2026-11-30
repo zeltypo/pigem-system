@@ -20,7 +20,7 @@
   <header class="simple-bar">
     <div class="container apply-header">
       <div style="display:flex; align-items:center; gap:12px;">
-        <img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="PIGEM" width="38" height="38">
+        <a class="logo" href="index.html" aria-label="PIGEM home" onclick="return leaveApplicationForm(event)"><img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="" width="38" height="38"></a>
         <span style="font-weight:700; font-size:18px; cursor:default; user-select:none;">Application Form</span>
       </div>
       <div class="apply-header-actions">
@@ -52,7 +52,7 @@
 
       <div class="row between mt-big">
         <span></span>
-        <button type="button" class="btn btn-red" onclick="nextPanel()">Next</button>
+        <button type="button" class="btn btn-primary" onclick="nextPanel()">Next</button>
       </div>
     </section>
 
@@ -81,7 +81,7 @@
 
       <div class="row between mt-big">
         <button type="button" class="btn" onclick="prevPanel()">&larr; Back</button>
-        <button type="button" class="btn btn-red" onclick="nextPanel()">Next</button>
+        <button type="button" class="btn btn-primary" onclick="nextPanel()">Next</button>
       </div>
     </section>
 
@@ -94,7 +94,7 @@
           <label for="email">Email Address (Gmail) <span class="req-mark">*</span></label>
           <div class="email-otp-inline">
             <input id="email" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Gmail username or address">
-            <button type="button" id="btn-send-otp" class="btn btn-small btn-red" style="white-space:nowrap;" onclick="sendContactOtp()">Send code</button>
+            <button type="button" id="btn-send-otp" class="btn btn-small btn-primary" style="white-space:nowrap;" onclick="sendContactOtp()">Send code</button>
           </div>
           <div id="email-otp-inline-status" class="small mt" role="status" style="display:none;"></div>
 
@@ -111,7 +111,7 @@
 
       <div class="row between mt-big">
         <button type="button" class="btn" onclick="prevPanel()">&larr; Back</button>
-        <button type="button" class="btn btn-red" onclick="nextPanel()">Next</button>
+        <button type="button" class="btn btn-primary" onclick="nextPanel()">Next</button>
       </div>
     </section>
 
@@ -122,7 +122,7 @@
       <div class="row mt" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
         <input id="map-search" aria-label="Search street, barangay, or city on map" type="text" placeholder="Search street, barangay, or city (e.g. Burol Main, Dasmariñas)" style="flex:1; min-width:210px;">
         <button type="button" class="btn btn-small" onclick="searchMapAddress()">Search Map</button>
-        <button type="button" id="btn-use-loc" class="btn btn-small btn-red" onclick="useCurrentLocation()"><img data-img="icons/location.png" src="/api/assets/icons/location.png" alt="Location" class="icon-img"> Use My Location</button>
+        <button type="button" id="btn-use-loc" class="btn btn-small btn-primary" onclick="useCurrentLocation()"><img data-img="icons/location.png" src="/api/assets/icons/location.png" alt="Location" class="icon-img"> Use My Location</button>
       </div>
 
       <div id="map" tabindex="0" aria-label="Installation location map"></div>
@@ -198,7 +198,7 @@
 
       <div class="row between mt-big">
         <button type="button" class="btn" onclick="prevPanel()">&larr; Back</button>
-        <button type="button" class="btn btn-red" onclick="nextPanel()">Next</button>
+        <button type="button" class="btn btn-primary" onclick="nextPanel()">Next</button>
       </div>
     </section>
 
@@ -305,7 +305,7 @@
             <input id="id_front_cam" aria-label="Capture front of valid ID photo with camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleIdFileSelect('front', this)">
             <div class="upload-btns">
               <button type="button" class="btn btn-small" onclick="document.getElementById('id_front').click()"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="Upload" class="icon-img"> Choose from Files</button>
-              <button type="button" id="btn-front-cam" class="btn btn-small btn-red phone-only-btn" onclick="document.getElementById('id_front_cam').click()"><img data-img="icons/camera.png" src="/api/assets/icons/camera.png" alt="Camera" class="icon-img"> Take Photo (Camera)</button>
+              <button type="button" id="btn-front-cam" class="btn btn-small btn-primary phone-only-btn" onclick="document.getElementById('id_front_cam').click()"><img data-img="icons/camera.png" src="/api/assets/icons/camera.png" alt="Camera" class="icon-img"> Take Photo (Camera)</button>
             </div>
             <div id="id-front-preview-box" class="mt" hidden>
               <img id="id-front-preview" class="id-preview" alt="Front ID Preview">
@@ -322,7 +322,7 @@
             <input id="id_back_cam" aria-label="Capture back of valid ID photo with camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleIdFileSelect('back', this)">
             <div class="upload-btns">
               <button type="button" class="btn btn-small" onclick="document.getElementById('id_back').click()"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="Upload" class="icon-img"> Choose from Files</button>
-              <button type="button" id="btn-back-cam" class="btn btn-small btn-red phone-only-btn" onclick="document.getElementById('id_back_cam').click()"><img data-img="icons/camera.png" src="/api/assets/icons/camera.png" alt="Camera" class="icon-img"> Take Photo (Camera)</button>
+              <button type="button" id="btn-back-cam" class="btn btn-small btn-primary phone-only-btn" onclick="document.getElementById('id_back_cam').click()"><img data-img="icons/camera.png" src="/api/assets/icons/camera.png" alt="Camera" class="icon-img"> Take Photo (Camera)</button>
             </div>
             <div id="id-back-preview-box" class="mt" hidden>
               <img id="id-back-preview" class="id-preview" alt="Back ID Preview">
@@ -335,7 +335,7 @@
 
       <div class="row between mt-big">
         <button type="button" class="btn" onclick="prevPanel()">&larr; Back</button>
-        <button type="button" class="btn btn-red" onclick="nextPanel()">Next</button>
+        <button type="button" class="btn btn-primary" onclick="nextPanel()">Next</button>
       </div>
     </section>
 
@@ -370,7 +370,7 @@
 
       <div class="row between mt-big">
         <button type="button" class="btn" onclick="prevPanel()">&larr; Back</button>
-        <button id="btn-submit" type="button" class="btn btn-red" onclick="submitRegistration()">Submit Registration</button>
+        <button id="btn-submit" type="button" class="btn btn-primary" onclick="submitRegistration()">Submit Registration</button>
       </div>
     </section>
 
@@ -409,7 +409,7 @@
         <label for="application-handoff-link">Or copy this link to your other device</label>
         <input id="application-handoff-link" type="url" readonly onclick="this.select()">
       </div>
-      <a id="application-handoff-home" href="index.html" class="btn btn-red mt" hidden>Back to homepage</a>
+      <a id="application-handoff-home" href="index.html" class="btn btn-primary mt" hidden>Back to homepage</a>
       <button type="button" id="application-handoff-cancel" class="btn btn-outline mt" hidden onclick="cancelApplicationHandoff()">Resume on desktop</button>
     </section>
 
@@ -424,7 +424,7 @@
           <input id="qr_front_cam" aria-label="Capture front ID photo on mobile camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleMobileQrUpload('front', this)">
           <input id="qr_front_file" aria-label="Choose front ID photo file on mobile" type="file" accept="image/*,.heic,.heif" style="display:none" onchange="handleMobileQrUpload('front', this)">
           <div class="upload-btns mt">
-            <button type="button" class="btn btn-red btn-small" onclick="document.getElementById('qr_front_cam').click()">Take Front Photo</button>
+            <button type="button" class="btn btn-primary btn-small" onclick="document.getElementById('qr_front_cam').click()">Take Front Photo</button>
             <button type="button" class="btn btn-outline btn-small" onclick="document.getElementById('qr_front_file').click()">Upload from Gallery / Files</button>
           </div>
           <div id="qr-front-preview-box" class="mt" hidden>
@@ -437,7 +437,7 @@
           <input id="qr_back_cam" aria-label="Capture back ID photo on mobile camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleMobileQrUpload('back', this)">
           <input id="qr_back_file" aria-label="Choose back ID photo file on mobile" type="file" accept="image/*,.heic,.heif" style="display:none" onchange="handleMobileQrUpload('back', this)">
           <div class="upload-btns mt">
-            <button type="button" class="btn btn-red btn-small" onclick="document.getElementById('qr_back_cam').click()">Take Back Photo</button>
+            <button type="button" class="btn btn-primary btn-small" onclick="document.getElementById('qr_back_cam').click()">Take Back Photo</button>
             <button type="button" class="btn btn-outline btn-small" onclick="document.getElementById('qr_back_file').click()">Upload from Gallery / Files</button>
           </div>
           <div id="qr-back-preview-box" class="mt" hidden>
@@ -445,7 +445,7 @@
           </div>
         </div>
       </div>
-      <button type="button" class="btn btn-red mt" onclick="sendMobileCorrectionPhotos(this)">Send photos</button>
+      <button type="button" class="btn btn-primary mt" onclick="sendMobileCorrectionPhotos(this)">Send photos</button>
       </div>
     </section>
   </main>
