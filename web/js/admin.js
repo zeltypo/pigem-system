@@ -33,7 +33,7 @@ window.addEventListener("DOMContentLoaded", async function () {
 
   populateReportStatusFilter("api");
   await refreshAdminData();
-  initDashUI(currentAdmin, adminApps, function () { showTab("reports"); });
+  initDashUI(currentAdmin, adminApps, openAdminApplicationReport);
   setInterval(async function () {
     if (document.hidden || !["overview", "ai"].includes(activeAdminTab)) return;
     var tag = document.activeElement && document.activeElement.tagName;
@@ -340,6 +340,20 @@ function setAccountSubTab(sub) {
   if (tp) tp.classList.toggle("hidden", isReq);
   if (rp) rp.classList.toggle("hidden", !isReq);
   renderAdminUsers();
+}
+
+function getAdminHeaderAccounts(matches) {
+  return adminUsers.filter(user => matches(user.full_name, user.username, user.role)).slice(0, 6).map(user => ({
+    title: user.full_name || user.username || "Account",
+    detail: [user.username && "@" + user.username, user.role].filter(Boolean).join(" · "),
+    select: () => {
+      showTab("accounts");
+      const input = document.getElementById("acc-search-input");
+      input.value = user.username || user.full_name || "";
+      setAccountSubTab("all");
+      input.focus();
+    }
+  }));
 }
 
 function renderAdminUsers() {
@@ -892,6 +906,20 @@ function setReportSubTab(sub) {
   }
   populateReportStatusFilter(sub);
   renderAdminReport();
+}
+
+function openAdminApplicationReport(id) {
+  const app = adminApps.find(item => item.id === id);
+  if (!app) return;
+  showTab("reports");
+  setReportSubTab("applications");
+  resetAdminReportFilters();
+  const reference = app.reference_no || app.ref_no;
+  const row = Array.from(document.querySelectorAll("#report-table-wrap tbody tr"))
+    .find(item => reference && item.cells[0]?.textContent.trim() === reference);
+  const target = row || document.getElementById("main-content");
+  target.tabIndex = -1;
+  target.focus();
 }
 
 function onReportTimeframeChange() {

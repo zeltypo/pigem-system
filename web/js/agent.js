@@ -604,6 +604,18 @@ function openTriageQuestionPopup(appId) {
   );
 }
 
+function isAppVisibleInAgentQueue(app, branch) {
+  var status = app.status || "Pending Review";
+  if (branch === "queue") return !app.assigned_agent && status === "Pending Review";
+  var visible = isAssignedToStaff(app.assigned_agent, currentAgent) ||
+    (branch === "correction" && !app.assigned_agent && app.screening?.auto_correction_sent);
+  var statuses = {
+    myqueue: "Pending Review", claimed: "Under Agent Review", encoding: "Encoding",
+    correction: "Needs Correction", approved: "Approved", rejected: "Rejected"
+  };
+  return visible && (!statuses[branch] || status === statuses[branch]);
+}
+
 function renderAgentCards() {
   var box = document.getElementById("agent-cards-box");
   if (!box || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
@@ -612,16 +624,7 @@ function renderAgentCards() {
   var filtered = [];
   for (var i = 0; i < allApps.length; i++) {
     var a = allApps[i];
-    var st = a.status || "Pending Review";
-
-    if (activeBranch === "queue" && (a.assigned_agent || st !== "Pending Review")) continue;
-    if (activeBranch !== "queue" && !isAssignedToStaff(a.assigned_agent, currentAgent) && !(activeBranch === "correction" && !a.assigned_agent && a.screening?.auto_correction_sent)) continue;
-    if (activeBranch === "myqueue" && st !== "Pending Review") continue;
-    if (activeBranch === "claimed" && st !== "Under Agent Review") continue;
-    if (activeBranch === "encoding" && st !== "Encoding") continue;
-    if (activeBranch === "correction" && st !== "Needs Correction") continue;
-    if (activeBranch === "approved" && st !== "Approved") continue;
-    if (activeBranch === "rejected" && st !== "Rejected") continue;
+    if (!isAppVisibleInAgentQueue(a, activeBranch)) continue;
 
     if (q) {
       var hay = ((a.full_name || "") + " " + (a.reference_no || "") + " " + (a.city || "") + " " + (a.email || "")).toLowerCase();

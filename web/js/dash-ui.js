@@ -2,6 +2,8 @@ var dashCurrentUser = null;
 var dashSearchApps = [];
 var dashOnSelectApp = null;
 var dashNotifItems = [];
+var dashNotifState = "loading";
+var dashNotifPending = null;
 var _dashSecurityStarted = false;
 var _dashSessionTimer = null;
 var _dashIdleTimer = null;
@@ -98,13 +100,14 @@ function initDashUI(user, apps, onSelectAppCallback) {
   }
 
   var topNameEl = document.getElementById("top-user-name");
-  if (topNameEl && user && user.full_name) {
-    topNameEl.textContent = user.full_name;
+  if (topNameEl && user) {
+    topNameEl.textContent = user.full_name || user.username || "My Profile";
   }
 
   renderAvatarBtn(user);
   renderProfileDrawer(user);
   refreshNotifBell(user);
+  portalShell?.headerMenus.renderSearch();
   updateOverviewOnlyVisibility(true);
   startDashSecurityWatchers();
 
@@ -114,14 +117,6 @@ function initDashUI(user, apps, onSelectAppCallback) {
       refreshNotifBell(dashCurrentUser);
     }
   }, 10000);
-
-  document.addEventListener("click", function (e) {
-    var sWrap = document.querySelector(".top-search");
-    var sDrop = document.getElementById("top-search-results");
-    if (sDrop && sWrap && !sWrap.contains(e.target)) {
-      sDrop.classList.add("hidden");
-    }
-  });
 }
 
 function updateOverviewOnlyVisibility() {
@@ -138,6 +133,7 @@ function updateOverviewOnlyVisibility() {
 
 function updateDashSearchApps(apps) {
   dashSearchApps = apps || [];
+  portalShell?.headerMenus.renderSearch();
 }
 
 function setThemeMode(mode) {
@@ -149,67 +145,44 @@ function setThemeMode(mode) {
   });
 }
 
-function onTopSearchInput(inputEl) {
-  var q = (inputEl.value || "").trim().toLowerCase();
-  var box = document.getElementById("top-search-results");
-  if (!box) return;
-  if (!q) {
-    box.classList.add("hidden");
-    box.innerHTML = "";
-    return;
-  }
-
-  var html = "";
-
-  var navBtns = document.querySelectorAll(".dash-side [data-nav-label]");
-  for (var i = 0; i < navBtns.length; i++) {
-    var label = navBtns[i].getAttribute("data-nav-label") || "";
-    var target = navBtns[i].getAttribute("data-nav-target") || "";
-    if (label.toLowerCase().indexOf(q) !== -1) {
-      html += '<a href="#" onclick="jumpToNav(\'' + escapeHtml(target) + '\'); return false;">' +
-        '<b>Section: ' + escapeHtml(label) + '</b>' +
-        '<div class="muted" style="font-size:11px">Jump to dashboard section</div></a>';
+function getPortalSearchGroups(query) {
+  const matches = (...values) => values.join(" ").toLowerCase().includes(query);
+  const destinations = Array.from(document.querySelectorAll(".dash-side [data-nav-target]"), control => ({
+    title: control.dataset.navLabel || control.querySelector(".portal-nav-label")?.textContent.trim(),
+    select: trigger => {
+      if (control.matches(".dash-settings")) {
+        toggleProfileDrawer(trigger, "settings");
+      } else {
+        control.click();
+        if (control.tagName === "BUTTON") {
+          document.getElementById("main-content")?.focus({ preventScroll: true });
+          window.scrollTo(0, 0);
+        }
+      }
     }
-  }
+  })).filter(item => item.title && matches(item.title)).slice(0, 6);
+  const groups = [{ label: "Sections", items: destinations }];
+  if (!dashCurrentUser || !dashOnSelectApp) return groups;
 
-  var matched = 0;
-  for (var j = 0; j < dashSearchApps.length; j++) {
-    if (matched >= 6) break;
-    var a = dashSearchApps[j];
-    var hay = ((a.reference_no || "") + " " + (a.full_name || "") + " " + (a.email || "") + " " + (a.city || "") + " " + (a.status || "")).toLowerCase();
-    if (hay.indexOf(q) !== -1) {
-      matched++;
-      html += '<a href="#" onclick="jumpToApp(\'' + escapeHtml(a.id) + '\'); return false;">' +
-        '<b>' + escapeHtml(a.reference_no) + ' - ' + escapeHtml(a.full_name) + '</b>' +
-        '<div class="muted" style="font-size:11px">' + escapeHtml(a.plan_name || "") + ' - ' + escapeHtml(a.status || "") + '</div></a>';
-    }
-  }
+  const role = dashCurrentUser.role;
+  const applications = dashSearchApps.filter(app =>
+    app?.id && matches(app.reference_no || app.ref_no, app.full_name, app.status) &&
+    (role !== "agent" || ["queue", "myqueue", "claimed", "encoding", "correction", "approved", "rejected"]
+      .some(branch => isAppVisibleInAgentQueue(app, branch)))
+  ).slice(0, 6).map(app => ({
+    title: [app.reference_no || app.ref_no, app.full_name].filter(Boolean).join(" · "),
+    detail: app.status,
+    select: () => dashOnSelectApp(app.id)
+  }));
+  groups.push({ label: "Applications", items: applications });
 
-  if (!html) {
-    html = '<div class="muted" style="padding:10px 12px; font-size:12px">No matching section or application found.</div>';
+  if (role === "admin" && typeof getAdminHeaderAccounts === "function") {
+    groups.push({ label: "Accounts", items: getAdminHeaderAccounts(matches) });
   }
-  box.innerHTML = html;
-  box.classList.remove("hidden");
-}
-
-function jumpToNav(target) {
-  var box = document.getElementById("top-search-results");
-  if (box) box.classList.add("hidden");
-  if (target === "settings") {
-    toggleProfileDrawer(document.querySelector(".top-search input"));
-  } else if (typeof window.showTab === "function") {
-    window.showTab(target);
-    document.getElementById("main-content")?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+  if (role === "manager" && typeof getManagerHeaderAgents === "function") {
+    groups.push({ label: "Agent accounts", items: getManagerHeaderAgents(matches) });
   }
-}
-
-function jumpToApp(appId) {
-  var box = document.getElementById("top-search-results");
-  if (box) box.classList.add("hidden");
-  if (typeof dashOnSelectApp === "function") {
-    dashOnSelectApp(appId);
-  }
+  return groups;
 }
 
 function autoLinkUrls(text) {
@@ -219,6 +192,19 @@ function autoLinkUrls(text) {
 
 async function refreshNotifBell(user) {
   if (!user) return;
+  if (dashNotifPending) return dashNotifPending;
+  dashNotifPending = loadDashNotifications(user).then(function () {
+    dashNotifState = "ready";
+  }, function () {
+    dashNotifState = "error";
+  }).finally(function () {
+    dashNotifPending = null;
+    renderNotifBellState();
+  });
+  return dashNotifPending;
+}
+
+async function loadDashNotifications(user) {
   var list = await dbListNotifications(user, user.role);
   var localReadMap = (typeof getLocalReadNotifMap === "function") ? getLocalReadNotifMap(user) : {};
 
@@ -262,7 +248,6 @@ async function refreshNotifBell(user) {
   }
 
   dashNotifItems = list || [];
-  renderNotifBellState();
 }
 
 var _expandedNotifIndex = -1;
@@ -278,6 +263,7 @@ function renderNotifBellState() {
     countEl.textContent = unreadCount;
     countEl.classList.toggle("hidden", unreadCount === 0);
   }
+  renderNotificationPreview(unreadCount);
   if (bodyEl) {
     if (dashNotifItems.length === 0) {
       bodyEl.innerHTML = '<div class="notif-empty"><p class="muted" style="font-size:13px; text-align:center; padding:18px 8px;">No notifications yet.</p></div>';
@@ -310,6 +296,40 @@ function renderNotifBellState() {
       }
       bodyEl.innerHTML = h;
     }
+  }
+}
+
+function renderNotificationPreview(unreadCount) {
+  var bell = document.getElementById("notif-btn");
+  var preview = document.getElementById("portal-notification-list");
+  if (!preview || !bell) return;
+  bell.setAttribute("aria-label", unreadCount ? "Notifications, " + unreadCount + " unread" : "Notifications");
+  document.getElementById("portal-notification-unread").textContent = unreadCount ? unreadCount + " unread" : "";
+  var markAll = document.getElementById("portal-notification-read");
+  var viewAll = document.getElementById("portal-notification-all");
+  if (unreadCount === 0 && document.activeElement === markAll) viewAll.focus();
+  markAll.hidden = unreadCount === 0;
+  var focusedId = preview.contains(document.activeElement) ? document.activeElement.dataset.notificationId : null;
+  var html = dashNotifItems.slice(0, 5).map(function (item, index) {
+    var date = item.created_at ? '<small>' + escapeHtml(formatDate(item.created_at)) + '</small>' : '';
+    var data = ' data-notification-index="' + index + '" data-notification-id="' + escapeHtml(String(item.id ?? index)) + '"';
+    return '<div class="portal-notification-item"><button type="button" class="portal-panel-action"' + data + '>' +
+      '<strong>' + (!item.is_read ? '<span class="portal-unread-dot" aria-label="Unread"></span>' : '') +
+      escapeHtml(staffNotificationText(item.title) || "Notification") + '</strong>' +
+      (item.message ? '<span>' + escapeHtml(staffNotificationText(item.message)) + '</span>' : '') + date + '</button>' +
+      (!item.is_read ? '<button type="button" class="link-btn portal-mark-read" data-mark-read' + data + '>Mark as read</button>' : '') + '</div>';
+  }).join("");
+  if (!html) {
+    var note = {
+      loading: "Loading notifications…", ready: "No notifications yet.", error: "Notifications are unavailable. Try again shortly."
+    }[dashNotifState];
+    html = '<p class="portal-header-note" role="status">' + note + '</p>';
+  }
+  if (preview.innerHTML === html) return;
+  preview.innerHTML = html;
+  if (focusedId != null) {
+    var match = Array.from(preview.querySelectorAll("button")).find(button => button.dataset.notificationId === focusedId);
+    (match || viewAll).focus({ preventScroll: true });
   }
 }
 
@@ -398,13 +418,26 @@ function onNotificationItemClick(index, navigateOut) {
   }
 }
 
+var notificationReturnFocus = null;
+
 async function toggleNotifModal() {
   var m = document.getElementById("notif-modal");
   if (!m) return;
   var wasHidden = m.classList.contains("hidden");
   m.classList.toggle("hidden");
 
-  if (wasHidden && dashCurrentUser) await refreshNotifBell(dashCurrentUser);
+  if (wasHidden) {
+    notificationReturnFocus = document.getElementById("notif-btn");
+    var panel = m.querySelector(".modal-box");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", "All notifications");
+    panel.onkeydown = function (event) { keepFocusInDialog(event, panel); };
+    m.querySelector("button")?.focus({ preventScroll: true });
+    if (dashCurrentUser) await refreshNotifBell(dashCurrentUser);
+  } else {
+    notificationReturnFocus?.focus({ preventScroll: true });
+  }
 }
 
 function getInitials(name) {
@@ -416,6 +449,8 @@ function getInitials(name) {
 function renderAvatarBtn(user) {
   var btn = document.getElementById("avatar-btn");
   if (!btn || !user) return;
+  var menuName = document.getElementById("portal-account-name");
+  if (menuName) menuName.textContent = user.full_name || user.username || "Account";
   if (user.avatar_url) {
     btn.innerHTML = '<img src="' + escapeHtml(user.avatar_url) + '" alt="" />';
   } else {
@@ -425,13 +460,14 @@ function renderAvatarBtn(user) {
 
 var profileReturnFocus = null;
 
-function toggleProfileDrawer(trigger) {
+function toggleProfileDrawer(trigger, section) {
   var drawer = document.getElementById("profile-drawer");
   if (!drawer) return;
-  var avatar = document.getElementById("avatar-btn");
+  var avatar = document.getElementById("portal-account-btn");
   var panel = drawer.querySelector(".drawer-panel");
   var open = drawer.classList.contains("hidden");
   if (open) {
+    portalShell?.headerMenus.close();
     var box = document.getElementById("profile-drawer-body");
     var activeUser = dashCurrentUser || window.currentCustomer || null;
     if (box && activeUser && box.getAttribute("data-rendered-user") !== String(activeUser.id || activeUser.email || "1")) {
@@ -443,6 +479,9 @@ function toggleProfileDrawer(trigger) {
       if (event.target === drawer) toggleProfileDrawer();
     };
     panel.onkeydown = function (event) {
+      if (event.key === "Tab" && event.shiftKey && event.target.matches(".profile-summary, #profile-appearance")) {
+        panel.focus({ preventScroll: true });
+      }
       keepFocusInDialog(event, panel);
     };
   }
@@ -450,7 +489,13 @@ function toggleProfileDrawer(trigger) {
   document.querySelectorAll('button[aria-controls="profile-drawer"]').forEach(function (button) {
     button.setAttribute("aria-expanded", String(open));
   });
-  if (open) panel.focus({ preventScroll: true });
+  if (open) {
+    panel.scrollTop = 0;
+    var target = section === "settings" ? document.getElementById("profile-appearance") :
+      section === "summary" ? drawer.querySelector(".profile-summary") : panel;
+    if (target && target !== panel) target.tabIndex = -1;
+    (target || panel).focus();
+  }
   else if (profileReturnFocus?.getClientRects().length) profileReturnFocus.focus({ preventScroll: true });
   else avatar?.focus({ preventScroll: true });
 }
@@ -1276,6 +1321,11 @@ window.addEventListener("keydown", function (e) {
   var profile = document.getElementById("profile-drawer");
   if (profile && !profile.classList.contains("hidden")) {
     toggleProfileDrawer();
+    return;
+  }
+  var notifications = document.getElementById("notif-modal");
+  if (notifications && !notifications.classList.contains("hidden")) {
+    toggleNotifModal();
     return;
   }
   if (portalShell?.closeFlyout(true) || portalShell?.closePhone()) return;

@@ -532,6 +532,21 @@ async function saveMgrOverride() {
   showAlert("Saved", "Application " + app.reference_no + " has been updated." + mailNote);
 }
 
+function getManagerHeaderAgents(matches) {
+  return mgrUsers.filter(user => user.role === "agent" && matches(user.full_name, user.username))
+    .slice(0, 6).map(user => ({
+      title: user.full_name || user.username || "Agent",
+      detail: user.username ? "@" + user.username : "",
+      select: () => {
+        showTab("agent-perf");
+        const input = document.getElementById("mgr-agent-search");
+        input.value = user.username || user.full_name || "";
+        renderAgentPerformance();
+        input.focus();
+      }
+    }));
+}
+
 function renderAgentPerformance() {
   var body = document.getElementById("mgr-agent-body");
   if (!body) return;
