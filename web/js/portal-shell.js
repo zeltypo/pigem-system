@@ -12,7 +12,7 @@ function portalIcon(name) {
     logs: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h6"/>',
     settings: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--portal-nav)"/><circle cx="15" cy="12" r="2" fill="var(--portal-nav)"/><circle cx="10" cy="17" r="2" fill="var(--portal-nav)"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
-    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    collapse: '<path d="m13 6-6 6 6 6m6-12-6 6 6 6"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h3m4 0h3"/>',
     bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9m-8 12a2.2 2.2 0 0 0 4 0"/>'
@@ -72,7 +72,9 @@ function initPortalShell(shell) {
       '</a>' +
       '<button type="button" class="portal-control portal-close-nav" aria-label="Close navigation">' + portalIcon("close") + '</button>' +
     '</div>' +
-      '<button type="button" class="portal-control portal-collapse" aria-label="Collapse navigation" aria-controls="dash-navigation" aria-expanded="true">' + portalIcon("panel") + '</button>');
+      '<button type="button" class="portal-collapse" aria-controls="dash-navigation" aria-expanded="true">' +
+        portalIcon("collapse") + '<span class="portal-nav-label">Collapse</span>' +
+      '</button>');
   const brand = rail.querySelector(".portal-brand");
   brand.setAttribute("aria-label", name + " overview");
   brand.href = customer ? "#main-content" : "#tab-overview";
@@ -108,11 +110,14 @@ function initPortalShell(shell) {
     const text = label.textContent.trim();
     control.setAttribute("aria-label", text);
     control.insertAdjacentHTML("afterbegin", portalIcon(label.dataset.icon));
-    if (control.parentElement !== rail) return;
+    if (control.parentElement === rail) bindNavTooltip(control);
+  });
+  bindNavTooltip(collapse);
 
+  function bindNavTooltip(control) {
     function showTooltip() {
       if (!shell.classList.contains("portal-compact") || control.getAttribute("aria-expanded") === "true") return;
-      tooltip.textContent = text;
+      tooltip.textContent = control.getAttribute("aria-label");
       tooltip.hidden = false;
       const rect = control.getBoundingClientRect();
       const height = tooltip.offsetHeight;
@@ -127,7 +132,7 @@ function initPortalShell(shell) {
       });
     }
     control.addEventListener("pointerleave", hideTooltip);
-  });
+  }
 
   function hideTooltip() {
     tooltip.hidden = true;
@@ -145,8 +150,7 @@ function initPortalShell(shell) {
     shell.classList.toggle("portal-compact", isCompact);
     shell.classList.toggle("portal-has-context", Boolean(contextual));
     collapse.setAttribute("aria-expanded", String(!isCompact));
-    collapse.setAttribute("aria-label", isCompact ? "Expand navigation" : "Collapse navigation");
-    collapse.title = collapse.getAttribute("aria-label");
+    collapse.setAttribute("aria-label", isCompact ? "Expand sidebar" : "Collapse sidebar");
 
     groups.forEach(function (group) {
       const isContext = group === contextual;

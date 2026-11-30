@@ -2131,23 +2131,9 @@ html[data-theme="dark"] .portal-page {
   cursor: pointer;
   flex-shrink: 0;
 }
-.portal-shell .dash-side > :is(button, a):is(:hover, .active, [aria-expanded="true"]) {
+.portal-shell .dash-side > :is(button, a):is(:hover, .active, [aria-expanded="true"]:not(.portal-collapse)) {
   background: var(--portal-nav-active);
 }
-.portal-shell .dash-side > .portal-collapse {
-  display: inline-grid;
-  place-items: center;
-  align-self: flex-start;
-  width: 44px;
-  min-height: 36px;
-  height: 36px;
-  padding: 0;
-  margin: 0 0 8px 2px;
-  color: var(--portal-nav-muted);
-  border-color: #ffffff36;
-}
-.portal-shell .dash-side > .portal-collapse:hover,
-.portal-shell .dash-side > .portal-collapse:focus-visible { color: var(--portal-nav-text); }
 .portal-shell .dash-side > :is(button, a).active {
   border-color: #5793ab;
   font-weight: 700;
@@ -2169,6 +2155,7 @@ html[data-theme="dark"] .portal-page {
 }
 .portal-compact .portal-brand { margin: 0 auto; padding-inline: 0; }
 .portal-compact .dash-side > :is(button, a) { justify-content: center; }
+.portal-compact .portal-collapse .portal-icon { transform: scaleX(-1); }
 .portal-compact .dash-side > :is(button, a) .portal-nav-label,
 .portal-compact .portal-brand strong { display: none; }
 .portal-compact .dash-side > button:has(.chev) { position: relative; }
