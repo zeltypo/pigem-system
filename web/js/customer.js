@@ -409,22 +409,22 @@ function openCustomerCorrection(id) {
     escapeHtml(app.reference_no || app.ref_no) + '</p><p class="notice warn mt">' +
     escapeHtml(app.agent_remarks || "Update the requested details or ID photos.") + '</p>';
 
-  var hiName  = fields.indexOf("name") !== -1 ? 'style="border:2px solid #c8102e; background:#fff8f8; color:#1f2430; -webkit-text-fill-color:#1f2430"' : '';
-  var hiBdate = fields.indexOf("birth_date") !== -1 ? 'style="border:2px solid #c8102e; background:#fff8f8; color:#1f2430; -webkit-text-fill-color:#1f2430"' : '';
-  var hiEmail = fields.indexOf("email") !== -1 ? 'style="border:2px solid #c8102e; background:#fff8f8; color:#1f2430; -webkit-text-fill-color:#1f2430"' : '';
-  var hiPhone = fields.indexOf("phone") !== -1 ? 'style="border:2px solid #c8102e; background:#fff8f8; color:#1f2430; -webkit-text-fill-color:#1f2430"' : '';
-  var hiIdNo  = fields.indexOf("id_number") !== -1 ? 'style="border:2px solid #c8102e; background:#fff8f8; color:#1f2430; -webkit-text-fill-color:#1f2430"' : '';
-  var hiAddr  = fields.indexOf("address") !== -1 ? 'style="border:2px solid #c8102e; background:#fff8f8; color:#1f2430; -webkit-text-fill-color:#1f2430"' : '';
+  var hiName  = fields.indexOf("name") !== -1 ? 'class="correction-highlight"' : '';
+  var hiBdate = fields.indexOf("birth_date") !== -1 ? 'class="correction-highlight"' : '';
+  var hiEmail = fields.indexOf("email") !== -1 ? 'class="correction-highlight"' : '';
+  var hiPhone = fields.indexOf("phone") !== -1 ? 'class="correction-highlight"' : '';
+  var hiIdNo  = fields.indexOf("id_number") !== -1 ? 'class="correction-highlight"' : '';
+  var hiAddr  = fields.indexOf("address") !== -1 ? 'class="correction-highlight"' : '';
   var photoSides = (app.screening && app.screening.correction_photo_sides) || [];
   var needsFront = fields.includes("id_photo") && photoSides.includes("front");
   var needsBack = fields.includes("id_photo") && photoSides.includes("back");
-  var hiPhoto = fields.indexOf("id_photo") !== -1 ? 'style="border:2px solid #c8102e; background:#fff8f8; color:#1f2430; -webkit-text-fill-color:#1f2430; padding:8px; border-radius:8px"' : '';
+  var hiPhoto = fields.indexOf("id_photo") !== -1 ? ' correction-highlight correction-photo' : '';
 
   var cleanExistingMid = (app.middle_name && String(app.middle_name).toUpperCase() !== "N/A") ? app.middle_name : "";
 
   html +=
-    '<div style="margin-top:18px; padding-top:16px; border-top:2px solid #c8102e">' +
-      '<h3 style="margin-bottom:6px; color:#c8102e">Needs Correction - Submit Updated Details</h3>' +
+    '<div style="margin-top:18px; padding-top:16px; border-top:2px solid var(--bad)">' +
+      '<h3 style="margin-bottom:6px; color:var(--bad)">Needs Correction - Submit Updated Details</h3>' +
       '<p class="muted" style="font-size:13px; margin-bottom:12px">Update only the requested details or photos, then select <b>Resubmit Application</b>.</p>' +
       '<div id="fix-msg" class="msg"></div>' +
       '<div class="grid-3">' +
@@ -479,7 +479,7 @@ function openCustomerCorrection(id) {
         '</button>' +
       '</div>' +
       '<p id="cust-phone-status" class="small muted" role="status"></p><div id="cust-phone-transfer" class="notice mt" hidden></div>' +
-      '<div class="grid-2" ' + hiPhoto + '>' +
+      '<div class="grid-2' + hiPhoto + '">' +
         '<div class="field" style="margin-bottom:0">' +
           '<label for="fix-file">Front of Valid ID Photo ' + (needsFront ? '<span class="badge badge-red">Upload Clear Front</span>' : '(Optional)') + '</label>' +
           '<input id="fix-file" type="file" accept="image/*" onchange="onCustomerLocalFixFileChange(\'front\', this)" />' +
@@ -500,7 +500,7 @@ function openCustomerCorrection(id) {
         '</div>' +
       '</div>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">' +
-        '<button id="btn-fix" type="button" class="btn btn-red" style="flex:1;min-width:220px;" onclick="submitCustomerCorrection(\'' + escapeHtml(app.id) + '\')">Resubmit Application</button>' +
+        '<button id="btn-fix" type="button" class="btn btn-red" style="flex:1 1 220px;min-width:0" onclick="submitCustomerCorrection(\'' + escapeHtml(app.id) + '\')">Resubmit Application</button>' +
       '</div>' +
     '</div>';
 

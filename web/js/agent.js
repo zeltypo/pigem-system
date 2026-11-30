@@ -568,7 +568,7 @@ function openTriageQuestionPopup(appId) {
   if (tone === "red" && app.screening?.auto_correction_sent) {
     openPopup(
       '<div style="border-left:4px solid #dc2626; padding-left:12px">' +
-        '<span class="badge badge-red" style="margin-bottom:6px">Automatic Needs Correction (PIGEM Screening)</span>' +
+        '<span class="badge badge-red" style="margin-bottom:6px">Automatic Needs Correction (Document Screening)</span>' +
         '<h3>Why this application is marked Red (?)</h3>' +
         '<p class="mt" style="font-size:13.5px; line-height:1.5"><b>Screening Summary:</b> ' + escapeHtml(summary) + '</p>' +
         (finalRec ? '<p class="small muted mt"><b>Final Recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
@@ -645,9 +645,9 @@ function renderAgentCards() {
     var tone = getAgentQueueTone(app);
     var running = isScreeningActiveOnApp(app);
 
-    var actions = '<option value="">Choose an action</option><option value="documents">Check documents (PIGEM Screening)</option>';
+    var actions = '<option value="">Choose an action</option><option value="documents">Check documents (Document Screening)</option>';
     if (owned) {
-      actions += '<option value="correction">Needs correction (PIGEM / ISP)</option><option value="status">ISP / Validator decision</option>' +
+      actions += '<option value="correction">Needs correction (PIGEM / ISP)</option><option value="status">Provider decision</option>' +
         '<option value="Encoding">ISP Encoding</option><option value="Approved">ISP Approved</option><option value="Rejected">ISP Rejected</option>';
       if (activeBranch === "claimed") actions += '<option value="unclaim">Unclaim and return to Public Queue</option>';
     }
@@ -691,7 +691,7 @@ function renderAgentCards() {
     if (app.status === "Needs Correction") {
       var isAutoPigem = Boolean(app.screening && app.screening.auto_correction_sent);
       corrTrackBadge = isAutoPigem
-        ? '<span class="badge badge-red">Auto Needs Correction (PIGEM Screening)</span>'
+        ? '<span class="badge badge-red">Auto Needs Correction (Document Screening)</span>'
         : '<span class="badge badge-yellow">Needs Correction (Agent / ISP Validator)</span>';
     }
 
@@ -1855,12 +1855,12 @@ async function renderDetailModalContent(updateResultsOnly) {
     '</div>';
   var correctionSection =
     (currentSt === "Needs Correction"
-      ? '<div class="section-card" style="background:#fffaf5; border-color:#fed7aa">' +
+      ? '<div class="section-card notice warn">' +
           '<div class="section-head" style="margin-bottom:8px">' +
             '<div class="section-head-title">Customer Update Request Sent (Awaiting Customer Resubmission)</div>' +
             '<span class="badge badge-yellow">Waiting for Customer</span>' +
           '</div>' +
-          '<div class="small" style="color:#7c2d12; line-height:1.55">' +
+          '<div class="small">' +
             '<div><b>Requested Field(s):</b> ' + escapeHtml(FIELD_SUMMARY_LABELS[activeCorrFields] || activeCorrFields || "Application / Valid ID Update") + '</div>' +
             (prefillRawNote ? '<div style="margin-top:4px"><b>Review / Validator Note:</b> ' + escapeHtml(prefillRawNote) + '</div>' : '') +
             '<div style="margin-top:4px"><b>Instruction Sent to Customer:</b> ' + escapeHtml(app.agent_remarks || prefillPoliteMsg || "Please submit the requested correction in your Customer Account.") + '</div>' +

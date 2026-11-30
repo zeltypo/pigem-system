@@ -32,19 +32,21 @@ function initPortalShell(shell) {
   const name = shell.dataset.workspace;
   const customer = name === "Customer";
   const preferenceKey = "pigem_portal_nav_collapsed";
-  let compact = false;
-  let contextChoice = null;
+  let compact = null;
   let activeGroup = null;
   let flyout = null;
+  let flyoutPinned = false;
   let leaveTimer;
   let phoneOpen = false;
   let phoneGroup = null;
-  try { compact = localStorage.getItem(preferenceKey) === "true"; } catch {}
+  try {
+    const saved = localStorage.getItem(preferenceKey);
+    if (saved === "true" || saved === "false") compact = saved === "true";
+  } catch {}
 
   header.innerHTML =
     '<div class="portal-heading">' +
       '<button type="button" class="portal-control portal-menu" aria-label="Open navigation" aria-controls="dash-navigation" aria-expanded="false">' + portalIcon("menu") + '</button>' +
-      '<button type="button" class="portal-control portal-collapse" aria-label="Collapse navigation" aria-controls="dash-navigation" aria-expanded="true">' + portalIcon("panel") + '</button>' +
       '<div class="portal-heading-copy"><span class="portal-workspace-name"></span><strong class="portal-current-title"></strong></div>' +
     '</div>' +
     (shell.dataset.search ? '<div class="top-search"><input type="search" oninput="onTopSearchInput(this)"><div id="top-search-results" class="search-drop hidden"></div></div>' : '') +
@@ -69,7 +71,8 @@ function initPortalShell(shell) {
         '<strong>PIGEM</strong>' +
       '</a>' +
       '<button type="button" class="portal-control portal-close-nav" aria-label="Close navigation">' + portalIcon("close") + '</button>' +
-    '</div>');
+    '</div>' +
+      '<button type="button" class="portal-control portal-collapse" aria-label="Collapse navigation" aria-controls="dash-navigation" aria-expanded="true">' + portalIcon("panel") + '</button>');
   const brand = rail.querySelector(".portal-brand");
   brand.setAttribute("aria-label", name + " overview");
   brand.href = customer ? "#main-content" : "#tab-overview";
@@ -80,8 +83,13 @@ function initPortalShell(shell) {
   shell.append(backdrop);
 
   const opener = header.querySelector(".portal-menu");
-  const collapse = header.querySelector(".portal-collapse");
+  const collapse = rail.querySelector(".portal-collapse");
   const title = header.querySelector(".portal-current-title");
+  const tooltip = document.createElement("div");
+  tooltip.className = "portal-nav-tooltip";
+  tooltip.setAttribute("aria-hidden", "true");
+  tooltip.hidden = true;
+  shell.append(tooltip);
   const destinations = rail.querySelectorAll("[data-nav-target]:not(.dash-settings)");
   const groups = Array.from(rail.querySelectorAll('[aria-controls^="nav-group-"]'), function (trigger) {
     const panel = document.getElementById(trigger.getAttribute("aria-controls"));
@@ -99,17 +107,41 @@ function initPortalShell(shell) {
     const control = label.parentElement;
     const text = label.textContent.trim();
     control.setAttribute("aria-label", text);
-    control.title = text;
     control.insertAdjacentHTML("afterbegin", portalIcon(label.dataset.icon));
+    if (control.parentElement !== rail) return;
+
+    function showTooltip() {
+      if (!shell.classList.contains("portal-compact") || control.getAttribute("aria-expanded") === "true") return;
+      tooltip.textContent = text;
+      tooltip.hidden = false;
+      const rect = control.getBoundingClientRect();
+      const height = tooltip.offsetHeight;
+      tooltip.style.top = Math.max(8, Math.min(rect.top + (rect.height - height) / 2, innerHeight - height - 8)) + "px";
+    }
+
+    control.addEventListener("focus", showTooltip);
+    control.addEventListener("blur", hideTooltip);
+    if (!control.matches('[aria-controls^="nav-group-"]')) {
+      control.addEventListener("pointerenter", function (event) {
+        if (event.pointerType === "mouse") showTooltip();
+      });
+    }
+    control.addEventListener("pointerleave", hideTooltip);
   });
+
+  function hideTooltip() {
+    tooltip.hidden = true;
+  }
 
   function refreshLayout() {
     const contextual = wide.matches ? activeGroup : null;
     if (contextual && flyout === contextual) {
       clearTimeout(leaveTimer);
       flyout = null;
+      flyoutPinned = false;
     }
-    const isCompact = !phone.matches && (contextual ? (contextChoice ?? true) : compact);
+    const isCompact = !phone.matches && (compact ?? Boolean(contextual));
+    if (!isCompact) hideTooltip();
     shell.classList.toggle("portal-compact", isCompact);
     shell.classList.toggle("portal-has-context", Boolean(contextual));
     collapse.setAttribute("aria-expanded", String(!isCompact));
@@ -148,30 +180,34 @@ function initPortalShell(shell) {
     const previous = flyout;
     const returnFocus = restoreFocus || previous.panel.contains(document.activeElement);
     flyout = null;
+    flyoutPinned = false;
     refreshLayout();
     if (returnFocus) previous.trigger.focus({ preventScroll: true });
     return true;
   }
 
-  function showGroup(group, moveFocus) {
+  function showGroup(group, moveFocus, pin) {
     clearTimeout(leaveTimer);
+    hideTooltip();
     if (phone.matches) phoneGroup = group;
-    else if (!wide.matches || group !== activeGroup) flyout = group;
-    else closeFlyout();
+    else if (!wide.matches || group !== activeGroup) {
+      flyout = group;
+      flyoutPinned = Boolean(pin);
+    } else closeFlyout();
     refreshLayout();
     if (moveFocus) group.panel.querySelector("[data-nav-target]")?.focus();
   }
 
   function scheduleFlyoutClose(group) {
     clearTimeout(leaveTimer);
-    if (flyout === group) leaveTimer = setTimeout(function () {
+    if (flyout === group && !flyoutPinned) leaveTimer = setTimeout(function () {
       if (flyout === group && !group.panel.contains(document.activeElement)) closeFlyout();
     }, 160);
   }
 
   groups.forEach(function (group) {
     group.trigger.addEventListener("pointerenter", function (event) {
-      if (!phone.matches && mouse.matches && event.pointerType === "mouse") showGroup(group);
+      if (!phone.matches && mouse.matches && event.pointerType === "mouse" && !flyoutPinned) showGroup(group);
     });
     group.trigger.addEventListener("pointerleave", function () { scheduleFlyoutClose(group); });
     group.panel.addEventListener("pointerenter", function () { clearTimeout(leaveTimer); });
@@ -180,14 +216,16 @@ function initPortalShell(shell) {
       if (phoneOpen && phoneGroup === group) {
         phoneGroup = null;
         refreshLayout();
+      } else if (flyout === group && flyoutPinned && event.detail !== 0) {
+        closeFlyout();
       } else {
-        showGroup(group, event.detail === 0 && !phoneOpen);
+        showGroup(group, event.detail === 0 && !phoneOpen, !phone.matches);
       }
     });
     group.trigger.addEventListener("keydown", function (event) {
       if (event.key !== "ArrowDown" && event.key !== "ArrowRight") return;
       event.preventDefault();
-      showGroup(group, true);
+      showGroup(group, true, !phone.matches);
     });
   });
 
@@ -212,7 +250,6 @@ function initPortalShell(shell) {
   function sync() {
     const current = rail.querySelector("[data-nav-target].active:not(.dash-settings)");
     const nextGroup = groups.find(function (group) { return current && group.panel.contains(current); }) || null;
-    if (nextGroup !== activeGroup) contextChoice = null;
     activeGroup = nextGroup;
     title.textContent = current?.querySelector(".portal-nav-label")?.textContent.trim() || current?.querySelector("span")?.textContent.trim() || "Overview";
     title.title = title.textContent;
@@ -275,14 +312,18 @@ function initPortalShell(shell) {
   backdrop.addEventListener("click", function () { closePhone(); });
   rail.addEventListener("keydown", function (event) {
     if (phoneOpen) keepFocusInDialog(event, rail);
+    if (event.key === "Escape") hideTooltip();
   });
   collapse.addEventListener("click", function () {
-    const next = !shell.classList.contains("portal-compact");
-    if (wide.matches && activeGroup) contextChoice = next;
-    else {
-      compact = next;
-      try { localStorage.setItem(preferenceKey, String(compact)); } catch {}
-    }
+    shell.classList.add("portal-sidebar-motion");
+    compact = !shell.classList.contains("portal-compact");
+    try { localStorage.setItem(preferenceKey, String(compact)); } catch {}
+    refreshLayout();
+  });
+  window.addEventListener("storage", function (event) {
+    if (event.storageArea !== localStorage || (event.key !== preferenceKey && event.key !== null)) return;
+    shell.classList.add("portal-sidebar-motion");
+    compact = event.newValue === null ? null : event.newValue === "true";
     refreshLayout();
   });
   document.addEventListener("pointerdown", function (event) {
@@ -301,8 +342,12 @@ function initPortalShell(shell) {
     refreshLayout();
     if (returnFocus) activeGroup.trigger.focus({ preventScroll: true });
   });
-  window.addEventListener("resize", positionFlyout);
-  rail.addEventListener("scroll", positionFlyout);
+  function repositionNavigation() {
+    hideTooltip();
+    positionFlyout();
+  }
+  window.addEventListener("resize", repositionNavigation);
+  rail.addEventListener("scroll", repositionNavigation);
 
   sync();
   return {

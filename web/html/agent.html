@@ -31,7 +31,7 @@
         <span class="chev" aria-hidden="true"></span>
       </button>
       <div id="nav-group-application-work" class="nav-sub hidden">
-        <div class="dash-side-label">PIGEM Screening</div>
+        <div class="dash-side-label">Document Screening</div>
         <button id="nav-queue" data-nav-label="Public Queue" data-nav-target="queue" onclick="showTab('queue')">
           <span>Public Queue</span>
           <span id="cnt-queue" class="badge badge-gray">0</span>
@@ -45,7 +45,7 @@
           <span>Needs Correction</span>
           <span id="cnt-correction" class="badge badge-yellow">0</span>
         </button>
-        <div class="dash-side-label">ISP / Validator</div>
+        <div class="dash-side-label">Provider Review</div>
         <button id="nav-encoding" data-nav-label="Encoding Queue" data-nav-target="encoding" onclick="showTab('encoding')">
           <span>ISP Encoding</span>
           <span id="cnt-encoding" class="badge badge-blue">0</span>
@@ -135,12 +135,12 @@
             </div>
           </div>
           <div class="sub-nav portal-context-alternative" style="margin-top:12px; align-items:center">
-            <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px">PIGEM Screening:</span>
+            <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px">Document Screening:</span>
             <button type="button" class="sub-nav-btn active" data-pill="queue" onclick="showTab('queue')">Public Queue</button>
             <button type="button" class="sub-nav-btn" data-pill="myqueue" onclick="showTab('myqueue')">My Queue</button>
             <button type="button" class="sub-nav-btn" data-pill="claimed" onclick="showTab('claimed')">Claimed (ID Review)</button>
             <button type="button" class="sub-nav-btn" data-pill="correction" onclick="showTab('correction')">Needs Correction</button>
-            <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px 0 12px; border-left:1px solid var(--line)">ISP / Validator:</span>
+            <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px 0 12px; border-left:1px solid var(--line)">Provider Review:</span>
             <button type="button" class="sub-nav-btn" data-pill="encoding" onclick="showTab('encoding')">ISP Encoding</button>
             <button type="button" class="sub-nav-btn" data-pill="approved" onclick="showTab('approved')">ISP Approved</button>
             <button type="button" class="sub-nav-btn" data-pill="rejected" onclick="showTab('rejected')">ISP Rejected</button>
