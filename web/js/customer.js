@@ -265,41 +265,88 @@ function customerApplicationStatus(app) {
   return getCustomerStatus(app.status);
 }
 
-function renderCustomerProgress() {
-  const box = document.getElementById("customer-progress-summary");
-  const recent = [...myApps].sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
-  const priority = recent.filter(app => customerApplicationStatus(app) === "Needs Correction");
-  const shown = [...priority, ...recent.filter(app => !priority.includes(app))].slice(0, 3);
-  const instructions = {
-    "Needs Correction": "Update the requested information so your application can continue.",
+let monitoredApplicationId = "";
+let customerOverviewMarkup = "";
+
+function customerNextStep(status) {
+  return {
+    "Needs Correction": "Update the requested information so we can continue reviewing your application.",
     Processing: "We are reviewing your application. Check here for updates.",
     Approved: "Your application was approved. Open the details for the latest information.",
     Rejected: "Open your application for details about the decision."
+  }[status];
+}
+
+function renderCustomerProgress() {
+  const box = document.getElementById("customer-progress-summary");
+  const recent = [...myApps].sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
+  const app = myApps.find(item => item.id === monitoredApplicationId) ||
+    recent.find(item => customerApplicationStatus(item) === "Needs Correction") || recent[0];
+  if (!app) {
+    box.innerHTML = '<section class="card overview-panel"><h2>Track an application</h2><p class="muted">Your application status and next steps will appear here after you submit.</p><a href="apply.html">Apply for internet service</a> · <a href="index.html#faq">Help and support</a></section>';
+    customerOverviewMarkup = "";
+    return;
+  }
+  monitoredApplicationId = app.id;
+  const status = customerApplicationStatus(app);
+  const ref = item => escapeHtml(item.reference_no || item.ref_no || "Application");
+  const stamp = item => escapeHtml(formatDate(item.updated_at || item.created_at));
+  const requirements = [
+    ["Front ID photo", app.id_image_url || app.id_front_path || app.id_front_url],
+    ["Back ID photo", app.id_back_image_url || app.id_back_path || app.id_back_url]
+  ];
+  const selection = recent.length > 1 ? '<label>Choose an application <select data-monitor-choice>' +
+    recent.map((item, i) => '<option value="' + i + '"' + (item.id === app.id ? ' selected' : '') + '>' + ref(item) + '</option>').join("") + '</select></label>' : "";
+  const html = '<div class="customer-monitor-grid"><div class="overview-primary"><section class="card overview-panel">' +
+    selection + '<div class="overview-panel-head"><div><h2>' + ref(app) + '</h2><p class="muted">' +
+    escapeHtml(app.plan_name || "Internet service application") + '</p></div>' +
+    (status === "Needs Correction" ? '<span class="badge badge-yellow">Action needed</span>' : customerStatusBadge(status)) +
+    '</div><h3>Application timeline</h3><ol class="customer-timeline"><li><strong>Application submitted</strong><small>' +
+    escapeHtml(formatDate(app.created_at)) + '</small></li><li aria-current="step"><strong>' +
+    escapeHtml(status) + '</strong><small>Last recorded update ' + stamp(app) + '</small></li></ol>' +
+    '<div class="customer-next-step' + (status === "Needs Correction" ? ' notice warn' : '') + '"><h3>Next step</h3><p>' +
+    escapeHtml(customerNextStep(status)) + '</p>' +
+    (status === "Needs Correction" && app.agent_remarks ? '<p>' + escapeHtml(app.agent_remarks) + '</p>' : '') +
+    '<div class="row"><button class="btn btn-outline" type="button" data-monitor-details>View application details</button>' +
+    (status === "Needs Correction" ? '<button class="btn btn-primary" type="button" data-monitor-correct>Submit correction</button>' : '') +
+    '</div></div></section></div><aside class="overview-widgets"><section class="card overview-panel"><h2>Submitted requirements</h2><ul>' +
+    requirements.map(([label, value]) => '<li>' + label + ' · ' + (value ? 'On file' : 'No upload recorded') + '</li>').join("") +
+    '</ul></section><section class="card overview-panel"><h2>Recent application updates</h2><ul>' +
+    recent.slice(0, 3).map(item => '<li><strong>' + ref(item) + '</strong> · ' + escapeHtml(customerApplicationStatus(item)) + '<small>' + stamp(item) + '</small></li>').join("") +
+    '</ul><a href="#my-applications" data-monitor-applications>My Applications</a> · <a href="index.html#faq">Help and support</a></section></aside></div>';
+  if (customerOverviewMarkup !== html) {
+    box.innerHTML = html;
+    customerOverviewMarkup = html;
+  }
+  const choice = box.querySelector("[data-monitor-choice]");
+  if (choice) choice.onchange = () => {
+    monitoredApplicationId = recent[Number(choice.value)].id;
+    renderCustomerProgress();
+    box.querySelector("[data-monitor-choice]").focus();
   };
-  overviewList("customer-progress-summary", shown.map(app => {
-    const status = customerApplicationStatus(app);
-    return {
-      title: status + " · " + (app.reference_no || app.ref_no || "Application"),
-      detail: instructions[status] + ((app.updated_at || app.created_at) ? " " + formatDate(app.updated_at || app.created_at) : ""),
-      action: () => status === "Needs Correction" ? openCustomerCorrection(app.id) : selectMyApp(app.id, true)
-    };
-  }), "Once you submit an application, its status and next steps will appear here.");
-  box.classList.toggle("customer-has-correction", priority.length > 0);
+  box.querySelector("[data-monitor-details]").onclick = () => selectMyApp(app.id, true);
+  box.querySelector("[data-monitor-applications]").onclick = event => {
+    event.preventDefault();
+    document.querySelector('.dash-side [data-nav-target="applications"]').click();
+  };
+  const correct = box.querySelector("[data-monitor-correct]");
+  if (correct) correct.onclick = () => openCustomerCorrection(app.id);
 }
 
 function renderAppList() {
   var listEl = document.getElementById("cust-app-list");
   if (!listEl) return;
   renderCustomerProgress();
-  if (myApps.length === 0) {
+  const visibleApps = applicationListPage(listEl, myApps, renderAppList, {status: customerApplicationStatus});
+  if (visibleApps.length === 0) {
     listEl.innerHTML =
       '<div class="muted" style="padding:18px 0; text-align:center">' +
-      'You have not submitted any applications yet.' +
+      (myApps.length ? 'No applications match these filters.' : 'You have not submitted any applications yet.') +
       '</div>';
     return;
   }
 
-  var html = myApps.map(function (app) {
+  var html = visibleApps.map(function (app) {
     var ref = escapeHtml(app.reference_no || app.ref_no);
     var id = escapeHtml(app.id);
     var status = customerApplicationStatus(app);
@@ -308,9 +355,9 @@ function renderAppList() {
     return '<div class="q-card customer-application-row">' +
       '<div class="q-head"><div><div class="q-name">' + escapeHtml(app.plan_name || "Internet application") + '</div>' +
       '<div class="small muted">' + ref + ' · ' + formatDate(app.created_at) + '</div>' +
-      '<div class="q-sub mt">' + badge + '</div></div>' +
+      '<div class="q-sub mt">' + badge + '</div><p class="muted small">' + escapeHtml(customerNextStep(status)) + '</p></div>' +
       '<div class="row customer-application-actions">' +
-      '<button type="button" class="btn btn-outline" data-view="' + id + '">View</button>' +
+      '<button type="button" class="btn btn-outline" data-view="' + id + '">View details</button>' +
       (needsFix ? '<button type="button" class="btn btn-red" data-correct="' + id + '">Correct</button>' : '') +
       '</div></div></div>';
   }).join("");
@@ -337,7 +384,7 @@ async function loadMyApplications() {
 
   renderAppList();
   if (failed) showOverviewLoadError();
-  else overviewStatus();
+  else { overviewStatus(); showApplicationListError(false); }
   showCustomerLoginUpdates();
 }
 
@@ -371,7 +418,7 @@ function selectMyApp(id, showModal) {
           '</div>' +
           '<div>' + customerStatusBadge(app.status) + '</div>' +
         '</div>' +
-        '<div class="kv" style="margin-bottom:12px;">' +
+         '<section class="application-detail-section"><h4>Plan, contact and service address</h4><div class="kv">' +
           '<div><span>Selected Plan</span><b>' + escapeHtml(app.plan_name || "-") + '</b></div>' +
           '<div><span>Applicant Name</span><b>' + escapeHtml(app.full_name || "-") + '</b></div>' +
           '<div><span>Birth Date</span><b>' + escapeHtml(app.birth_date || "-") + '</b></div>' +
@@ -382,22 +429,30 @@ function selectMyApp(id, showModal) {
           '<div><span>Nearest Landmark</span><b>' + escapeHtml(app.landmark || "-") + '</b></div>' +
           '<div><span>Submitted Date</span><b>' + formatDate(app.created_at) + '</b></div>' +
         '</div>' +
+        applicationLocation(app) + '</section><section class="application-detail-section"><h4>Application history</h4>' +
+        applicationRecordHistory(app) + '</section>' +
         (app.status === "Approved" && !app.agent_remarks ? '<p class="notice good mt">Please wait 3–5 business days for installation scheduling.</p>' : '') +
         (app.status === "Rejected" && !app.agent_remarks ? '<p class="notice bad mt">Your application could not be approved. Contact PIGEM for help.</p>' : '') +
         (app.agent_remarks
           ? '<div class="msg info show" style="margin-bottom:12px;"><b>Verification Team Note:</b><br>' + escapeHtml(app.agent_remarks) + '</div>'
           : '') +
         ((frontImg || backImg)
-          ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">' +
+          ? '<section class="application-detail-section"><h4>Submitted requirements</h4><div class="application-detail-grid">' +
               (frontImg ? '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;"><div style="font-size:11px;font-weight:700;margin-bottom:4px;">Front of Valid ID</div><img src="' + escapeHtml(frontImg) + '" alt="Front ID" style="max-height:120px;margin:0 auto;border-radius:6px;object-fit:contain;" /></div>' : '') +
               (backImg ? '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;"><div style="font-size:11px;font-weight:700;margin-bottom:4px;">Back of Valid ID</div><img src="' + escapeHtml(backImg) + '" alt="Back ID" style="max-height:120px;margin:0 auto;border-radius:6px;object-fit:contain;" /></div>' : '') +
-            '</div>'
+            '</div></section>'
           : '') +
         '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
           '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Close</button>' +
         '</div>' +
       '</div>';
     openPopup(modalHtml, { closeOnBackdrop: true, closeOnEscape: true });
+    document.getElementById("popup-modal").addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePopup();
+    });
   }
 }
 

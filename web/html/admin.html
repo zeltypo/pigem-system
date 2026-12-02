@@ -53,6 +53,9 @@
       <button id="nav-reports" data-nav-label="Reports and Export" data-nav-target="reports" onclick="showTab('reports')">
         <span class="portal-nav-label" data-icon="reports">Reports</span>
       </button>
+      <button id="nav-applications" type="button" data-nav-label="Applications" data-nav-target="applications" onclick="showTab('applications')">
+        <span class="portal-nav-label" data-icon="applications">Applications</span>
+      </button>
       <button type="button" id="nav-calendar" data-nav-label="Calendar" data-nav-target="calendar" onclick="showTab('calendar')">
         <span class="portal-nav-label" data-icon="calendar">Calendar</span>
       </button>
@@ -67,24 +70,27 @@
 
       <section id="tab-overview">
         <p class="overview-state" data-overview-state role="status">Loading dashboard…</p>
+        <details class="overview-customize" data-customize-overview>
+          <summary>Customize Overview</summary>
+          <div class="overview-customize-panel card">
+            <fieldset><legend>Optional widgets</legend><div data-widget-options></div></fieldset>
+            <div class="row"><button type="button" class="btn btn-outline btn-sm" data-widget-reset>Restore defaults</button><button type="button" class="btn btn-primary btn-sm" data-widget-done>Done</button></div>
+          </div>
+        </details>
         <div class="overview-grid">
           <div class="overview-primary">
             <div class="overview-metrics">
               <button type="button" class="overview-metric" onclick="openAdminOverviewAccounts()"><span>User accounts</span><strong id="st-users">—</strong></button>
-              <button type="button" class="overview-metric" onclick="showTab('reports'); setReportSubTab('applications'); resetAdminReportFilters()"><span>Applications</span><strong id="st-apps">—</strong></button>
+              <button type="button" class="overview-metric" onclick="openAdminOverviewApplications()"><span>Applications</span><strong id="st-apps">—</strong></button>
               <button type="button" class="overview-metric" onclick="showTab('ai')"><span>Screening configuration</span><strong id="st-ai">—</strong></button>
               <button type="button" class="overview-metric" onclick="showTab('maintenance')"><span>Maintenance mode</span><strong id="st-maint">—</strong></button>
             </div>
-            <section class="card overview-panel">
-              <div class="overview-panel-head"><div><h2>Service checks</h2><p class="muted small">Latest reported check results</p></div><button type="button" class="link-btn" onclick="showTab('apis')">View services</button></div>
-              <div id="admin-services-overview"><p class="muted small" data-overview-loading>Loading data...</p></div>
-            </section>
             <section class="card overview-panel">
               <div class="overview-panel-head"><div><h2>Screening status</h2><p class="muted small">Current application counts</p></div></div>
               <div id="chart-admin-screening"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
             <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
-              <div class="overview-panel-head"><div><h2>Recorded technical activity</h2><p class="muted small">Past 7 days · entries in the loaded audit log</p></div><button type="button" class="link-btn" data-hide-widget aria-label="Hide activity chart">Hide</button></div>
+              <div class="overview-panel-head"><div><h2>Recorded technical activity</h2><p class="muted small">Past 7 days · entries in the loaded audit log</p></div></div>
               <div id="admin-activity-trend"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
             <section class="card overview-panel">
@@ -94,14 +100,20 @@
           </div>
           <aside class="overview-widgets" aria-label="Overview widgets">
             <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
-              <div class="overview-panel-head"><h2>Calendar</h2><button type="button" class="link-btn" data-hide-widget aria-label="Hide calendar">Hide</button></div>
+              <div class="overview-panel-head"><h2>Calendar</h2></div>
               <div data-calendar-compact></div>
             </section>
-            <section class="card overview-panel" data-restore-widgets hidden aria-label="Hidden widgets">
-              <h2>Hidden widgets</h2><div data-restore-list></div>
+            <section class="card overview-panel">
+              <div class="overview-panel-head"><div><h2>Service checks</h2><p class="muted small">Latest reported check results</p></div><button type="button" class="link-btn" onclick="showTab('apis')">View services</button></div>
+              <div id="admin-services-overview"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </aside>
         </div>
+      </section>
+      <section id="tab-applications" class="card overview-panel hidden" aria-labelledby="admin-applications-title">
+        <h2 id="admin-applications-title">Application monitoring</h2>
+        <p class="muted small">Reference, status, and screening information from loaded application records.</p>
+        <div id="admin-applications-list" class="application-record-list"><p class="muted" role="status">Loading applications...</p></div>
       </section>
       <section id="tab-calendar" class="hidden" aria-label="Calendar">
         <div data-calendar-workspace></div>
@@ -412,6 +424,7 @@ window.SYSTEM = "admin";
   <script src="../js/portal-shell.js"></script>
   <script src="../js/dash-ui.js"></script>
   <script src="../js/portal-overview.js"></script>
+  <script src="../js/application-workspace.js"></script>
 
   <script src="../js/admin.js"></script>
 </body>

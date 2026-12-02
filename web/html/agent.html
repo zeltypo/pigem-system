@@ -77,10 +77,16 @@
 
     <main id="main-content" class="dash-main" tabindex="-1">
 
-      
 
       <section id="tab-overview">
         <p class="overview-state" data-overview-state role="status">Loading dashboard…</p>
+        <details class="overview-customize" data-customize-overview>
+          <summary>Customize Overview</summary>
+          <div class="overview-customize-panel card">
+            <fieldset><legend>Optional widgets</legend><div data-widget-options></div></fieldset>
+            <div class="row"><button type="button" class="btn btn-outline btn-sm" data-widget-reset>Restore defaults</button><button type="button" class="btn btn-primary btn-sm" data-widget-done>Done</button></div>
+          </div>
+        </details>
         <div class="overview-grid">
           <div class="overview-primary">
             <div class="overview-metrics">
@@ -93,12 +99,8 @@
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('rejected')"><span>Rejected</span><strong id="st-rejected">—</strong></button>
             </div>
             <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
-              <div class="overview-panel-head"><div><h2>Assigned application intake</h2><p class="muted small">Past 7 days · submissions by Manila date</p></div><button type="button" class="link-btn" data-hide-widget aria-label="Hide activity chart">Hide</button></div>
+              <div class="overview-panel-head"><div><h2>Assigned application intake</h2><p class="muted small">Past 7 days · submissions by Manila date</p></div></div>
               <div id="chart-agent-intake"><p class="muted small" data-overview-loading>Loading data...</p></div>
-            </section>
-            <section class="card overview-panel">
-              <div class="overview-panel-head"><div><h2>Recent queue records</h2><p class="muted small">Applications visible in your work queues</p></div></div>
-              <div id="agent-recent"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
             <section class="card overview-panel">
               <div class="overview-panel-head"><div><h2>Queue distribution</h2><p class="muted small">Current application counts</p></div></div>
@@ -107,11 +109,12 @@
           </div>
           <aside class="overview-widgets" aria-label="Overview widgets">
             <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
-              <div class="overview-panel-head"><h2>Calendar</h2><button type="button" class="link-btn" data-hide-widget aria-label="Hide calendar">Hide</button></div>
+              <div class="overview-panel-head"><h2>Calendar</h2></div>
               <div data-calendar-compact></div>
             </section>
-            <section class="card overview-panel" data-restore-widgets hidden aria-label="Hidden widgets">
-              <h2>Hidden widgets</h2><div data-restore-list></div>
+            <section class="card overview-panel">
+              <div class="overview-panel-head"><div><h2>Recent queue records</h2><p class="muted small">Applications visible in your work queues</p></div></div>
+              <div id="agent-recent"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </aside>
         </div>
@@ -149,7 +152,7 @@
         </div>
 
         <div id="agent-personal-link" class="card hidden" style="margin-bottom:14px"></div>
-        <div id="agent-cards-box"></div>
+        <div id="agent-cards-box" class="application-record-list"><p class="muted" role="status">Loading applications...</p></div>
       </section>
 
 
@@ -227,7 +230,7 @@
     </main>
   </div>
 
-  <div id="app-detail-modal" class="modal hidden">
+  <div id="app-detail-modal" class="modal hidden application-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="det-title">
     <div class="modal-box wide">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--line)">
         <div>
@@ -285,6 +288,7 @@ window.SYSTEM = "staff";
   <script src="../js/portal-shell.js"></script>
   <script src="../js/dash-ui.js"></script>
   <script src="../js/portal-overview.js"></script>
+  <script src="../js/application-workspace.js"></script>
 
   <script src="../js/agent.js"></script>
 </body>

@@ -75,13 +75,13 @@ function initPortalShell(shell) {
         '</button>' +
         '<section id="portal-account" class="portal-header-panel" aria-label="Account menu" hidden>' +
           '<div class="portal-panel-heading"><h2 id="portal-account-name">Account</h2></div>' +
-          '<button type="button" class="portal-panel-action" data-open-profile="summary">My Profile</button>' +
-          '<button type="button" class="portal-panel-action" data-open-profile="settings">Account Settings</button>' +
+          '<button type="button" class="portal-panel-action" data-open-profile="summary">' + portalIcon("users") + 'My Profile</button>' +
+          '<button type="button" class="portal-panel-action" data-open-profile="settings">' + portalIcon("settings") + 'Account Settings</button>' +
           '<div class="portal-theme-row" role="group" aria-label="Theme">' +
             '<button type="button" data-theme-btn="light">Light</button><button type="button" data-theme-btn="dark">Dark</button>' +
           '</div>' +
-          '<a class="portal-panel-action" href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>' +
-          '<button type="button" class="portal-panel-action portal-logout" id="portal-logout">Logout</button>' +
+          '<a class="portal-panel-action" href="index.html#faq" target="_blank" rel="noopener">' + portalIcon("content") + 'Help and Support</a>' +
+          '<button type="button" class="portal-panel-action portal-logout" id="portal-logout">' + portalIcon("close") + 'Logout</button>' +
         '</section>' +
       '</div>' +
     '</div>';
@@ -298,7 +298,9 @@ function initPortalShell(shell) {
   rail.addEventListener("click", function (event) {
     const control = event.target.closest("[data-nav-target]");
     if (!control || control.matches(".dash-settings")) return;
-    if (customer) {
+    if (customer && control.dataset.navTarget === "applications") {
+      document.getElementById("customer-overview").classList.add("hidden");
+      document.getElementById("my-applications").classList.remove("hidden");
       destinations.forEach(function (item) { item.classList.toggle("active", item === control); });
       sync();
     }
@@ -321,6 +323,8 @@ function initPortalShell(shell) {
 
   function overview() {
     if (customer) {
+      document.getElementById("my-applications").classList.add("hidden");
+      document.getElementById("customer-overview").classList.remove("hidden");
       destinations.forEach(function (item) { item.classList.toggle("active", item.dataset.navTarget === "overview"); });
       sync();
     } else if (typeof window.showTab === "function") {

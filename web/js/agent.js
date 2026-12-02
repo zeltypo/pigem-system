@@ -367,6 +367,7 @@ async function refreshAgentData(silent) {
   })), "No recent queue records.");
   overviewCalendar.update(visibleApps, openAppDetail);
   overviewStatus();
+  showApplicationListError(false);
   renderCalendar("agent-report-calendar", allApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, currentAgent); }));
   if (!silent || activeBranch === "myqueue" || activeBranch === "reports") await renderAgentLinks();
 
@@ -376,6 +377,7 @@ async function refreshAgentData(silent) {
 
 function openAgentOverviewQueue(branch) {
   document.getElementById("q-filter").value = "";
+  resetApplicationList("agent-cards-box");
   showTab(branch);
   document.getElementById("main-content").focus();
 }
@@ -616,23 +618,14 @@ function isAppVisibleInAgentQueue(app, branch) {
 function renderAgentCards() {
   var box = document.getElementById("agent-cards-box");
   if (!box || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
-  var q = (document.getElementById("q-filter") ? document.getElementById("q-filter").value : "").trim().toLowerCase();
-
-  var filtered = [];
-  for (var i = 0; i < allApps.length; i++) {
-    var a = allApps[i];
-    if (!isAppVisibleInAgentQueue(a, activeBranch)) continue;
-
-    if (q) {
-      var hay = ((a.full_name || "") + " " + (a.reference_no || "") + " " + (a.city || "") + " " + (a.email || "")).toLowerCase();
-      if (hay.indexOf(q) === -1) continue;
-    }
-    filtered.push(a);
-  }
-
+  var q = document.getElementById("q-filter");
+  var filtered = applicationListPage(box, allApps.filter(app => isAppVisibleInAgentQueue(app, activeBranch)), renderAgentCards, {
+    search: q, scope: activeBranch,
+    fields: app => [app.full_name, app.reference_no || app.ref_no, app.city, app.email]
+  });
   if (filtered.length === 0) {
     box.innerHTML = '<div class="card muted" style="text-align:center; padding:28px">' +
-      (q ? 'No applications match your search. Try a different name, reference number, city, or email.'
+      (q.value ? 'No applications match your search. Try a different name, reference number, city, or email.'
          : 'No applications in this view right now.') + '</div>';
     return;
   }
@@ -698,7 +691,7 @@ function renderAgentCards() {
     return '<div class="q-card agent-queue-item queue-tone-' + tone + '"><div class="agent-queue-header"><details class="agent-queue-toggle" data-id="' + id + '"' + (expandedSummaryCards[app.id] ? " open" : "") +
       ' ontoggle="expandedSummaryCards[this.dataset.id] = this.open; if(this.open && !getAgentAppIdCheck(findAppById(this.dataset.id), true)) checkAgentQueueDocument(this.dataset.id)">' +
       '<summary aria-controls="queue-details-' + id + '"><strong>' + escapeHtml(app.full_name) + '</strong><span>' + escapeHtml(app.reference_no) + '</span></summary></details>' +
-      '<div class="agent-queue-header-action">' + correctionBadge + control + publish + '</div></div>' +
+       '<div class="agent-queue-header-action">' + correctionBadge + '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openAppDetail(this.dataset.id)">View details</button>' + control + publish + '</div></div>' +
       '<div class="agent-queue-details" id="queue-details-' + id + '">' +
         '<div class="agent-screening-note">' +
           '<div class="row between" style="align-items:center; gap:8px; flex-wrap:wrap">' +
@@ -832,6 +825,7 @@ async function openAppDetail(appId, mode, requestedStatus) {
   activeIdImgMode = "cropped";
   pendingProofDataUrl = "";
   pendingProofFile = null;
+  var opener = document.activeElement;
   await renderDetailModalContent();
   var statusSelect = document.getElementById("det-status-select");
   if (statusSelect && requestedStatus) {
@@ -840,12 +834,12 @@ async function openAppDetail(appId, mode, requestedStatus) {
     if (statusRemarks && requestedStatus !== record.status) statusRemarks.value = "";
     onStatusSelectChange();
   }
-  document.getElementById("app-detail-modal").classList.remove("hidden");
+  openApplicationDialog("app-detail-modal", closeDetailModal, opener);
 
 }
 
 function closeDetailModal() {
-  document.getElementById("app-detail-modal").classList.add("hidden");
+  closeApplicationDialog("app-detail-modal");
 }
 
 function switchCopyMode(mode, section) {
@@ -1767,7 +1761,7 @@ async function renderDetailModalContent(updateResultsOnly) {
             '<div><span>Subdivision and Brgy</span><b>' + escapeHtml([personalData.subdivision, personalData.barangay].filter(Boolean).join(", ") || "-") + '</b></div>' +
             '<div><span>City and Province</span><b>' + escapeHtml([personalData.city, personalData.province].filter(Boolean).join(", ") || "-") + '</b></div>' +
             '<div><span>Nearest Landmark</span><b>' + escapeHtml(personalData.landmark || "-") + '</b></div>' +
-            '<div><span>Pinned Coordinates</span><b>' + escapeHtml((personalData.latitude != null ? personalData.latitude : "-") + ", " + (personalData.longitude != null ? personalData.longitude : "-")) + '</b></div>' +
+            '<div><span>Recorded service location</span><b>' + applicationLocation(personalData) + '</b></div>' +
             '<div><span>Service Coverage</span><b>' + (typeof getCoverageBadgeHtml === "function" ? getCoverageBadgeHtml(app, true) : "-") + '</b></div>' +
           '</div>' +
         '</div>' +
@@ -1784,6 +1778,7 @@ async function renderDetailModalContent(updateResultsOnly) {
         '<div data-photo-container data-photo-side="front" data-photo="' + escapeHtml(frontIdPhotoUrl) + '" style="border:1px solid var(--line); border-radius:10px; padding:10px; background:var(--soft); text-align:center">' +
           '<div style="font-size:11.5px; font-weight:700; margin-bottom:6px">' + "FRONT ID" + '</div>' +
           (frontIdPhotoUrl ? '<img src="' + escapeHtml(displayedFrontUrl) + '" alt="Front ID" style="max-height:280px; max-width:100%; margin:0 auto; border-radius:6px; object-fit:contain; cursor:pointer" onclick="window.open(this.src, \'_blank\')" title="Click to open full size in new tab" />' +
+            '<button type="button" class="btn btn-outline btn-sm mt" onclick="window.open(this.parentElement.querySelector(&quot;img&quot;).src, &quot;_blank&quot;, &quot;noopener&quot;)">Enlarge front</button> ' +
             '<button type="button" class="btn btn-outline btn-sm mt" data-side="front" onclick="downloadAgentIdPhoto(this.dataset.side)">Download front</button>' +
             '<div class="small muted" role="status" data-photo-status></div>' : '<span class="muted">No front photo uploaded</span>') +
         '</div>' +
@@ -1791,7 +1786,8 @@ async function renderDetailModalContent(updateResultsOnly) {
           '<div style="font-size:11.5px; font-weight:700; margin-bottom:6px">' + "BACK ID" + '</div>' +
           (displayedBackUrl
             ? '<img src="' + escapeHtml(displayedBackUrl) + '" alt="Back ID" style="max-height:280px; max-width:100%; margin:0 auto; border-radius:6px; object-fit:contain; cursor:pointer" onclick="window.open(this.src, \'_blank\')" title="Click to open full size in new tab" />'
-              + '<button type="button" class="btn btn-outline btn-sm mt" data-side="back" onclick="downloadAgentIdPhoto(this.dataset.side)">Download back</button>' +
+              + '<button type="button" class="btn btn-outline btn-sm mt" onclick="window.open(this.parentElement.querySelector(&quot;img&quot;).src, &quot;_blank&quot;, &quot;noopener&quot;)">Enlarge back</button> ' +
+            '<button type="button" class="btn btn-outline btn-sm mt" data-side="back" onclick="downloadAgentIdPhoto(this.dataset.side)">Download back</button>' +
             '<div class="small muted" role="status" data-photo-status></div>'
             : '<span class="muted small" style="display:block; padding:54px 0">No Back ID uploaded</span>') +
         '</div>' +
@@ -1800,8 +1796,8 @@ async function renderDetailModalContent(updateResultsOnly) {
       '</div>';
   var recommendation = '<section id="document-check-results">' +
       ((frontIdPhotoUrl || idBackPhotoUrl)
-        ? '<div class="agent-screening-note"><b>' + (agentScreeningAvailable() ? 'Screening recommendation' : 'Manual Review Mode (Fallback Active)') + '</b><div class="small muted">' +
-          (agentScreeningAvailable() ? 'Check the findings before requesting a correction.' : 'Automated screening is offline or paused. Compare the ID photos and applicant details manually below.') + '</div>' +
+        ? '<div class="agent-screening-note"><b>' + (agentScreeningAvailable() ? 'Preliminary automated findings' : 'Manual Review Mode (Fallback Active)') + '</b><div class="small muted">' +
+          (agentScreeningAvailable() ? 'Review the findings and original documents. The provider makes the final decision.' : 'Automated screening is offline or paused. Compare the ID photos and applicant details manually below.') + '</div>' +
           '<div class="small" data-id-text-result role="status" style="white-space:pre-wrap; overflow-wrap:anywhere" data-front="' + escapeHtml(frontIdPhotoUrl) +
           '" data-back="' + escapeHtml(idBackPhotoUrl) + '" data-name="' + escapeHtml(viewData.full_name || app.full_name || "") +
           '" data-birth="' + escapeHtml(viewData.birth_date || "") + '" data-number="' + escapeHtml(viewData.id_number || "") +
@@ -1919,7 +1915,9 @@ async function renderDetailModalContent(updateResultsOnly) {
         '</details>');
   var detailHtml = agentDetailMode === "status" ? statusSection :
     agentDetailMode === "correction" ? recommendation + correctionSection :
-      (copySwitcher ? '<div class="agent-copy-toolbar"><b>Application copy</b>' + copySwitcher + '</div>' : '') + recommendation + photosSection + applicantSection;
+      (copySwitcher ? '<div class="agent-copy-toolbar"><b>Application copy</b>' + copySwitcher + '</div>' : '') + '<div class="application-detail-grid"><div>' + recommendation + photosSection +
+      '</div><div>' + applicantSection + '<section class="application-detail-section"><h3>Application history</h3>' +
+      applicationRecordHistory(app) + '</section></div></div>';
   if (activeDetailAppId !== app.id) return;
   if (updateResultsOnly) {
     var template = document.createElement("template");

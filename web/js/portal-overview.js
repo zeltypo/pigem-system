@@ -36,6 +36,11 @@ function overviewStatus(message = "") {
   if (notice && notice.textContent !== message) notice.textContent = message;
 }
 
+function overviewActivityTitle(value) {
+  const title = String(value || "Operational activity").replace(/\s+/g, " ").trim();
+  return title.length > 85 ? title.slice(0, 82).trimEnd() + "..." : title;
+}
+
 const overviewListMarkup = new WeakMap();
 
 function overviewList(id, items, empty) {
@@ -55,9 +60,20 @@ function overviewList(id, items, empty) {
   box.querySelectorAll("[data-overview-item]").forEach((button, i) => { button.onclick = actions[i].action; });
 }
 
-function overviewChart(id, rows, empty) {
-  if (rows.some(row => row.value > 0)) renderBars(id, rows);
-  else overviewList(id, [], empty);
+function overviewChart(id, rows, empty, chronological = false) {
+  const node = document.getElementById(id);
+  const max = Math.max(0, ...rows.map(row => row.value));
+  if (!max) return overviewList(id, [], empty);
+  overviewListMarkup.delete(node);
+  const step = Math.max(1, Math.ceil(max / 4));
+  const ticks = Array.from({length: Math.max(4, Math.ceil(max / step)) + 1}, (_, i) => i * step);
+  const limit = ticks.at(-1);
+  const html = '<div class="overview-chart' + (chronological ? ' overview-chart-time' : '') + '"><div class="overview-axis" aria-hidden="true">' +
+    ticks.reverse().map(tick => '<span>' + tick + '</span>').join("") + '</div><div class="overview-columns" style="--columns:' +
+    rows.length + '">' + rows.map(row => '<div class="overview-column"><div class="overview-column-plot">' +
+    '<span style="--value:' + row.value / limit * 100 + '%;--series:' + row.color + '">' + row.value + '</span></div>' +
+    '<span class="overview-column-label">' + escapeHtml(row.label) + '</span></div>').join("") + '</div></div>';
+  if (node.innerHTML !== html) node.innerHTML = html;
 }
 
 function overviewTrend(id, records, empty) {
@@ -69,7 +85,7 @@ function overviewTrend(id, records, empty) {
   });
   overviewChart(id, Array.from(days, ([date, value]) => ({
     label: date.slice(5).replace("-", "/"), value, color: "#087da5"
-  })), empty);
+  })), empty, true);
 }
 
 function initOverviewCalendar() {
@@ -84,24 +100,21 @@ function initOverviewCalendar() {
   let state = "loading";
   let preferenceKey = "";
   const widgets = Array.from(document.querySelectorAll("[data-overview-widget]"));
-  const restore = document.querySelector("[data-restore-widgets]");
-  const restoreList = restore.querySelector("[data-restore-list]");
+  const customize = document.querySelector("[data-customize-overview]");
+  const options = customize.querySelector("[data-widget-options]");
   let hidden = [];
+  widgets.forEach(widget => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = widget.dataset.overviewWidget;
+    label.append(input, " " + widget.dataset.widgetName);
+    options.append(label);
+  });
 
   function renderPreferences() {
-    restoreList.replaceChildren();
-    widgets.forEach(widget => {
-      const key = widget.dataset.overviewWidget;
-      widget.hidden = hidden.includes(key);
-      if (!widget.hidden) return;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "link-btn";
-      button.textContent = "Restore " + widget.dataset.widgetName;
-      button.onclick = () => { save(hidden.filter(item => item !== key)); widget.querySelector("[data-hide-widget]").focus(); };
-      restoreList.append(button);
-    });
-    restore.hidden = !restoreList.childElementCount;
+    widgets.forEach(widget => { widget.hidden = hidden.includes(widget.dataset.overviewWidget); });
+    options.querySelectorAll("input").forEach(input => { input.checked = !hidden.includes(input.value); });
   }
 
   function save(values) {
@@ -111,6 +124,20 @@ function initOverviewCalendar() {
     }
     renderPreferences();
   }
+
+  options.addEventListener("change", () => save(Array.from(options.querySelectorAll("input:not(:checked)"), input => input.value)));
+  customize.querySelector("[data-widget-reset]").onclick = () => save([]);
+  customize.querySelector("[data-widget-done]").onclick = () => {
+    customize.open = false;
+    customize.querySelector("summary").focus();
+  };
+  customize.addEventListener("keydown", event => {
+    if (event.key === "Escape" && customize.open) {
+      customize.open = false;
+      customize.querySelector("summary").focus();
+      event.preventDefault();
+    }
+  });
 
   function identify(user) {
     if (!user) return;
@@ -124,13 +151,6 @@ function initOverviewCalendar() {
     } catch {}
     renderPreferences();
   }
-
-  widgets.forEach(widget => {
-    widget.querySelector("[data-hide-widget]").onclick = () => {
-      save([...hidden, widget.dataset.overviewWidget]);
-      restoreList.lastElementChild?.focus();
-    };
-  });
 
   function open(date = selected) {
     selected = date;
@@ -179,19 +199,16 @@ function initOverviewCalendar() {
     }
 
     function activities() {
-      const days = view === "Agenda" ? Array.from(byDay.keys()).filter(key =>
-        key >= selected && key.slice(0, 7) === selected.slice(0, 7)).sort() : [selected];
-      if (!days.some(day => byDay.has(day))) {
-        return '<p class="muted">' + (state === "loading" ? "Loading activities…" :
-          state === "error" ? "Activities could not be loaded. Refresh to retry." :
-          view === "Agenda" ? "No activities for the rest of this month." : "No activities for this date.") + "</p>";
+      const items = byDay.get(selected) || [];
+      if (!items.length) {
+        return '<p class="muted">' + (state === "loading" ? "Loading activities." :
+          state === "error" ? "Activities could not be loaded. Refresh to retry." : "No activities for this date.") + "</p>";
       }
-      return days.map(day => (view === "Agenda" ? "<h4>" + overviewDayFormat.format(overviewDate(day)) + "</h4>" : "") +
-        (byDay.get(day) || []).map(record => {
-          const text = '<strong>' + escapeHtml(record.title) + '</strong><small>' + escapeHtml(record.detail) + '</small>';
-          if (!record.action) return '<div class="overview-record"><span>' + text + '</span></div>';
-          return '<button class="overview-record" type="button" data-calendar-record="' + records.indexOf(record) + '"><span>' + text + '</span></button>';
-        }).join("")).join("");
+      return items.map(record => {
+        const text = '<strong>' + escapeHtml(record.title) + '</strong><small>' + escapeHtml(record.detail) + '</small>';
+        if (!record.action) return '<div class="overview-record"><span>' + text + '</span></div>';
+        return '<button class="overview-record" type="button" data-calendar-record="' + records.indexOf(record) + '"><span>' + text + '</span></button>';
+      }).join("");
     }
 
     const compactHtml = header(compactDate, true) + grid(compactDate, false) +
@@ -199,10 +216,10 @@ function initOverviewCalendar() {
       '<button type="button" class="btn btn-outline btn-sm calendar-open" data-calendar-open>Open full calendar</button>';
     const workspaceHtml = '<section class="card overview-panel"><div class="overview-panel-head"><div><h2 tabindex="-1">Calendar</h2>' +
       '<p class="muted small">Philippine time (Asia/Manila)</p></div><button type="button" class="btn btn-outline btn-sm" data-calendar-today>Today</button></div>' +
-      '<div class="calendar-views" role="group" aria-label="Calendar view">' + ["Month", "Week", "Agenda"].map(mode =>
+      '<div class="calendar-views" role="group" aria-label="Calendar view">' + ["Month", "Week"].map(mode =>
         '<button type="button" class="btn btn-outline btn-sm" data-calendar-view="' + mode + '" aria-pressed="' + (view === mode) + '">' + mode + "</button>").join("") + "</div>" +
       '<div class="calendar-workspace-grid"><div>' + header(selected, false) +
-      (view === "Agenda" ? '<label>Start date <input type="date" data-agenda-date value="' + selected + '"></label>' : grid(selected, view === "Week")) +
+      grid(selected, view === "Week") +
       '</div><div class="calendar-activities"><h3>' + overviewDayFormat.format(overviewDate(selected)) + '</h3>' +
       (state === "error" && byDay.size ? '<p class="muted small">Could not update activities. Showing last loaded data.</p>' : "") + activities() + '</div></div></section>';
     if (compact.innerHTML !== compactHtml) compact.innerHTML = compactHtml;
@@ -232,13 +249,6 @@ function initOverviewCalendar() {
 
   compact.addEventListener("click", click);
   workspace.addEventListener("click", click);
-  workspace.addEventListener("change", event => {
-    if (!event.target.matches("[data-agenda-date]")) return;
-    const key = overviewDateKey(event.target.value);
-    if (key) selected = key;
-    render();
-    workspace.querySelector("[data-agenda-date]").focus();
-  });
   render();
   return {
     open, identify,
@@ -269,6 +279,7 @@ document.querySelectorAll(".overview-metric").forEach(button => {
 
 function showOverviewLoadError() {
   overviewStatus("Could not refresh the dashboard. Refresh the page to retry. Previously loaded information may still be shown.");
+  showApplicationListError(true);
   document.querySelectorAll("[data-overview-loading]").forEach(note => { note.textContent = "Data unavailable."; });
   overviewCalendar?.fail();
 }

@@ -35,7 +35,7 @@ window.addEventListener("DOMContentLoaded", async function () {
   await refreshAdminData().catch(showOverviewLoadError);
   initDashUI(currentAdmin, adminApps, openAdminApplicationReport);
   setInterval(async function () {
-    if (document.hidden || !["overview", "ai", "calendar"].includes(activeAdminTab)) return;
+    if (document.hidden || !["overview", "ai", "calendar", "applications"].includes(activeAdminTab)) return;
     var tag = document.activeElement && document.activeElement.tagName;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
     try { await refreshAdminData(); } catch (error) { showOverviewLoadError(); }
@@ -48,6 +48,7 @@ async function refreshAdminData() {
   adminUsers = await dbListUsers();
   adminNotifs = await dbListMyNotifications(currentAdmin);
   updateDashSearchApps(adminApps);
+  renderAdminApplicationWorkspace();
 
   var aiOn = isAiEnabled();
   var maintOn = isMaintenanceOn();
@@ -92,6 +93,7 @@ async function refreshAdminData() {
   await renderAdminLogs();
   renderAdminReport();
   overviewStatus();
+  showApplicationListError(false);
 }
 
 function openAdminOverviewAccounts() {
@@ -103,7 +105,7 @@ function openAdminOverviewAccounts() {
 
 function showTab(tab) {
   activeAdminTab = tab;
-  var tabs = ["overview", "calendar", "maintenance", "ai", "apis", "accounts", "logs", "reports"];
+  var tabs = ["overview", "calendar", "applications", "maintenance", "ai", "apis", "accounts", "logs", "reports"];
   for (var i = 0; i < tabs.length; i++) {
     var btn = document.getElementById("nav-" + tabs[i]);
     if (btn) btn.classList.toggle("active", tabs[i] === tab);
@@ -792,7 +794,7 @@ async function renderAdminLogs() {
   var logs = await dbListLogs();
   overviewTrend("admin-activity-trend", logs, "No recorded activity in the past 7 days.");
   overviewCalendar.update(adminApps, openAdminApplicationReport, logs.map(log => ({
-    timestamp: log.created_at, title: log.action || "Technical activity", detail: "Audit log"
+    timestamp: log.created_at, title: overviewActivityTitle(log.action), detail: "Audit log"
   })));
   var hist = await dbListLoginHistory();
   var aiList = await dbListAiLogs();
@@ -894,6 +896,27 @@ function setReportSubTab(sub) {
   }
   populateReportStatusFilter(sub);
   renderAdminReport();
+}
+
+function openAdminOverviewApplications() {
+  resetApplicationList("admin-applications-list");
+  renderAdminApplicationWorkspace();
+  showTab("applications");
+  document.getElementById("main-content").focus();
+}
+
+function renderAdminApplicationWorkspace() {
+  const box = document.getElementById("admin-applications-list");
+  const screeningLabels = { queued: "Waiting", running: "In progress", completed: "Check completed", failed: "Manual review needed" };
+  const items = applicationListPage(box, adminApps, renderAdminApplicationWorkspace, {
+    fields: app => [app.reference_no || app.ref_no, app.plan_name]
+  });
+  overviewList(box.id, items.map(app => ({
+    title: app.reference_no || app.ref_no || "Application",
+    detail: [app.status, app.plan_name, "Screening: " + (screeningLabels[app.screening?.background_state] || "No background status"),
+      formatDate(app.created_at)].filter(Boolean).join(" · "),
+    action: () => openAdminApplicationReport(app.id)
+  })), "No loaded applications match these filters.");
 }
 
 function openAdminApplicationReport(id) {

@@ -170,10 +170,11 @@ async function refreshManagerData() {
   ], "No applications to summarize.");
   overviewTrend("chart-mgr-intake", mgrApps, "No submissions in the past 7 days.");
   overviewCalendar.update(mgrApps, openMgrAppModal, mgrLogs.map(log => ({
-    timestamp: log.created_at, title: log.action || "Operational activity",
+    timestamp: log.created_at, title: overviewActivityTitle(log.action),
     detail: log.actor_username ? "@" + log.actor_username : "Activity log"
   })));
   overviewStatus();
+  showApplicationListError(false);
   renderCalendar("mgr-report-calendar", mgrApps);
   renderMgrRecentActivities();
 
@@ -185,6 +186,7 @@ async function refreshManagerData() {
 
 function openManagerOverviewQueue(tab) {
   document.getElementById("mgr-filter").value = "";
+  resetApplicationList("mgr-apps-list");
   showTab(tab);
   document.getElementById("main-content").focus();
 }
@@ -311,21 +313,18 @@ function finishCmsAndDisableMaintenance() {
 function renderManagerApps() {
   var box = document.getElementById("mgr-apps-list");
   if (!box) return;
-  var q = (document.getElementById("mgr-filter") ? document.getElementById("mgr-filter").value : "").trim().toLowerCase();
-
-  var list = [];
-  for (var i = 0; i < mgrApps.length; i++) {
-    var a = mgrApps[i];
-    if (activeMgrTab === "app-encoding" && a.status !== "Encoding") continue;
-    if (activeMgrTab === "app-override" && a.status !== "Needs Correction") continue;
-    if (activeMgrTab === "app-approved" && a.status !== "Approved" && a.status !== "Submitted to Provider") continue;
-    if (activeMgrTab === "app-rejected" && a.status !== "Rejected") continue;
-    if (q) {
-      var hay = ((a.full_name || "") + " " + (a.reference_no || "") + " " + (a.assigned_agent || "") + " " + (a.city || "")).toLowerCase();
-      if (hay.indexOf(q) === -1) continue;
-    }
-    list.push(a);
-  }
+  var tab = activeMgrTab;
+  var applications = mgrApps.filter(app => {
+    if (tab === "app-encoding") return app.status === "Encoding";
+    if (tab === "app-override") return app.status === "Needs Correction";
+    if (tab === "app-approved") return ["Approved", "Submitted to Provider"].includes(app.status);
+    if (tab === "app-rejected") return app.status === "Rejected";
+    return true;
+  });
+  var list = applicationListPage(box, applications, renderManagerApps, {
+    search: document.getElementById("mgr-filter"), scope: tab,
+    fields: app => [app.full_name, app.reference_no || app.ref_no, app.assigned_agent, app.city]
+  });
 
   if (list.length === 0) {
     box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No matching applications found in this view.</div>';
@@ -359,7 +358,7 @@ function renderManagerApps() {
             '</div>' +
             scrNote +
           '</div>' +
-          '<button type="button" class="btn btn-red btn-sm" onclick="openMgrAppModal(\'' + escapeHtml(app.id) + '\')">Manage / Override</button>' +
+          '<button type="button" class="btn btn-red btn-sm" onclick="openMgrAppModal(\'' + escapeHtml(app.id) + '\')">View details</button>' +
         '</div>' +
       '</div>';
   }
@@ -411,8 +410,8 @@ function openMgrAppModal(appId) {
 
   document.getElementById("mgr-modal-title").textContent = app.reference_no + " - " + app.full_name;
   document.getElementById("mgr-modal-body").innerHTML =
-    '<div class="grid-2">' +
-      '<div class="kv">' +
+    '<div class="application-detail-grid">' +
+      '<div><section class="application-detail-section"><h4>Application and contact</h4><div class="kv">'  +
         '<div><span>Internal Status</span><b>' + statusBadge(app.status) + '</b></div>' +
         '<div><span>Customer View</span><b>' + customerStatusBadge(app.status) + '</b></div>' +
         '<div><span>Document Check</span><b id="mgr-check-badge">' + getMgrScreeningBadge(app) + '</b></div>' +
@@ -422,9 +421,10 @@ function openMgrAppModal(appId) {
         '<div><span>Email and Mobile</span><b>' + escapeHtml(app.email + " / " + app.phone) + '</b></div>' +
         '<div><span>Primary ID</span><b>' + escapeHtml(app.id_type + " - " + app.id_number) + '</b></div>' +
         '<div><span>Address</span><b>' + escapeHtml((app.street || "") + ", " + (app.barangay || "") + ", " + (app.city || "")) + '</b></div>' +
-        docLinksHtml +
-      '</div>' +
-      '<div>' +
+      '</div>' + applicationLocation(app) + '</section><section class="application-detail-section"><h4>Submitted documents</h4>' +
+        (docLinksHtml || '<p class="muted small">No document preview is available.</p>') +
+      '</section><section class="application-detail-section"><h4>Application history</h4>' + applicationRecordHistory(app) + '</section></div>' +
+      '<section class="application-detail-section"><h4>Assignment and provider review</h4>' +
         '<div class="field"><label>Assign / Reassign Verification Agent</label><select id="mgr-assign-agent">' + agentOpts + '</select></div>' +
         '<div class="field">' +
           '<label>Application Status</label>' +
@@ -439,14 +439,14 @@ function openMgrAppModal(appId) {
         '</div>' +
         '<div class="field"><label>Manager Remarks</label><textarea id="mgr-remarks" rows="2">' + escapeHtml(app.agent_remarks || "") + '</textarea></div>' +
         '<button type="button" class="btn btn-red" style="width:100%" onclick="saveMgrOverride()">Save Assignment and Status Override</button>' +
-      '</div>' +
+      '</section>' +
     '</div>';
 
-  document.getElementById("mgr-modal").classList.remove("hidden");
+  openApplicationDialog("mgr-modal", closeMgrModal);
 }
 
 function closeMgrModal() {
-  document.getElementById("mgr-modal").classList.add("hidden");
+  closeApplicationDialog("mgr-modal");
 }
 
 async function saveMgrOverride() {
@@ -1389,7 +1389,7 @@ function renderMgrRecentActivities() {
     };
   });
   const logs = mgrLogs.slice(0, 5).map(log => ({
-    title: log.action || "Operational activity",
+    title: overviewActivityTitle(log.action),
     detail: [log.actor_username && "@" + log.actor_username, log.created_at && formatDate(log.created_at)].filter(Boolean).join(" · ")
   }));
   overviewList("mgr-overview-workload", agents, "No agent accounts are available.");

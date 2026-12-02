@@ -2497,3 +2497,55 @@ button.overview-record { cursor: pointer; }
 @media (min-width: 1050px) {
   .calendar-workspace-grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 }
+
+.overview-customize { margin: 0 0 12px; }
+.overview-customize summary { width: fit-content; cursor: pointer; color: var(--accent); font-weight: 650; }
+.overview-customize-panel { margin-top: 8px; max-width: 420px; padding: 12px; }
+.overview-customize-panel fieldset { border: 0; margin: 0 0 12px; padding: 0; }
+.overview-customize-panel legend { font-weight: 650; }
+[data-widget-options] { display: flex; flex-wrap: wrap; gap: 5px 16px; }
+[data-widget-options] label { display: flex; align-items: center; gap: 7px; margin: 0; min-height: 34px; }
+[data-widget-options] input { width: auto; accent-color: var(--accent); }
+.overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.overview-metric { padding: 9px 11px; gap: 5px; }
+.overview-metric strong { font-size: 20px; }
+@media (min-width: 650px) {
+  .overview-metrics { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .overview-metric { grid-column: span 3; }
+  .overview-metrics:has(> :nth-child(7)) > :nth-child(n+5) { grid-column: span 4; }
+}
+.overview-chart { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 5px; font-size: 11px; }
+.overview-axis { display: flex; height: 92px; flex-direction: column; justify-content: space-between; text-align: end; color: var(--muted); }
+.overview-columns { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 5px; }
+.overview-column { min-width: 0; text-align: center; }
+.overview-column-plot { height: 92px; border-bottom: 1px solid var(--line); display: flex; align-items: end; justify-content: center; }
+.overview-column-plot span { width: min(90%, 37px); height: var(--value); background: var(--series); border-radius: 3px 3px 0 0; color: var(--text); font-weight: 700; display: grid; place-items: start center; text-shadow: 0 0 3px var(--card), 0 0 5px var(--card); }
+.overview-column-plot span[style^="--value:0%"] { background: transparent; min-height: 15px; }
+.overview-column-label { display: block; margin-top: 5px; color: var(--muted); }
+.calendar-activities { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.customer-monitor-grid, .application-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (min-width: 1024px) {
+  .customer-monitor-grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  .application-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.customer-monitor-grid ul { padding-inline-start: 18px; margin-block: 8px; }
+.customer-monitor-grid li { margin-block: 5px; }
+.customer-monitor-grid small, .customer-timeline small { display: block; color: var(--muted); }
+.customer-monitor-grid select { margin-bottom: 12px; }
+.customer-timeline { padding-inline-start: 21px; border-inline-start: 2px solid var(--accent-line); margin-block: 8px 16px; }
+.customer-timeline li { padding-block: 3px 6px; }
+.customer-timeline li[aria-current] { color: var(--accent); }
+.customer-next-step { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.customer-next-step .row { margin-top: 10px; }
+.application-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 10px 0; }
+.application-toolbar label { flex: 1 1 135px; max-width: 235px; min-width: 0; margin: 0; font-size: 12px; }
+.application-toolbar input, .application-toolbar select { width: 100%; font-size: 14px; }
+.application-pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 13px; padding-block: 8px; }
+.application-pager p { margin: 0; }
+.application-record-list .q-card { margin-block: 6px; padding: 11px; }
+.application-detail-section { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; overflow-wrap: anywhere; }
+.application-detail-section :is(h3, h4) { margin: 0 0 8px; }
+.application-detail-dialog .wide { width: min(1100px, 96vw); }
+#portal-account > .portal-panel-action { display: flex; align-items: center; gap: 8px; }
+#portal-account > .portal-panel-action svg { width: 16px; height: 16px; }
+#portal-account > .portal-logout { border-top: 1px solid var(--line); margin-top: 4px; }
