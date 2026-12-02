@@ -269,7 +269,7 @@ window.addEventListener("DOMContentLoaded", async function () {
   if (repMonthEl && typeof getLocalMonthIso === "function") repMonthEl.value = getLocalMonthIso();
   populateAgentReportFilters();
   await checkAgentScreeningService();
-  await refreshAgentData();
+  await refreshAgentData().catch(showOverviewLoadError);
   initDashUI(currentAgent, allApps, openAppDetail);
 
   setInterval(function () {
@@ -289,7 +289,7 @@ window.addEventListener("DOMContentLoaded", async function () {
     var isTyping = (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT");
 
     if (anyRunning || !isTyping) {
-      await refreshAgentData(true);
+      await refreshAgentData(true).catch(showOverviewLoadError);
       var modal = document.getElementById("app-detail-modal");
 
 
@@ -298,6 +298,7 @@ window.addEventListener("DOMContentLoaded", async function () {
 });
 
 async function refreshAgentData(silent) {
+  overviewCalendar.identify(currentAgent);
   var previousApp = findAppById(activeDetailAppId);
   var previousScreening = JSON.stringify(previousApp && previousApp.screening);
   allApps = await dbListAllApplications();
@@ -351,32 +352,21 @@ async function refreshAgentData(silent) {
   setTxt("st-approved", approvedCount);
   setTxt("st-rejected", rejectedCount);
 
-  if (!silent || activeBranch === "overview") {
-    renderPieChart("chart-agent-pie", [
-      { label: "Unclaimed", value: unclaimed, color: "#64748b" },
-      { label: "My Queue", value: myQueue, color: "#7c3aed" },
-      { label: "Claimed", value: myClaimed, color: "#2563eb" },
-      { label: "Encoding", value: encodingCount, color: "#0284c7" },
-      { label: "Needs Correction", value: fix, color: "#d97706" },
-      { label: "Approved", value: approvedCount, color: "#15803d" },
-      { label: "Rejected", value: rejectedCount, color: "#b91c1c" }
-    ], "Queue");
-    renderBars("chart-agent-bars", [
-      { label: "Unclaimed", value: unclaimed, color: "#64748b" },
-      { label: "My Queue", value: myQueue, color: "#7c3aed" },
-      { label: "Claimed", value: myClaimed, color: "#2563eb" },
-      { label: "Encoding", value: encodingCount, color: "#0284c7" },
-      { label: "Needs Correction", value: fix, color: "#d97706" },
-      { label: "Approved", value: approvedCount, color: "#15803d" },
-      { label: "Rejected", value: rejectedCount, color: "#b91c1c" }
-    ]);
-    var myApplications = allApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, currentAgent); });
-    var planCounts = getOverviewPlanCounts(myApplications);
-    renderColumns("chart-agent-cols", planCounts);
-    renderPieChart("chart-agent-plan-pie", planCounts, "Plans");
-    renderOverviewIntake("chart-agent-intake", myApplications);
-    renderCalendar("agent-calendar", myApplications);
-  }
+  var workQueues = ["queue", "myqueue", "claimed", "encoding", "correction", "approved", "rejected"];
+  var visibleApps = allApps.filter(app => workQueues.some(branch => isAppVisibleInAgentQueue(app, branch)));
+  var assigned = visibleApps.filter(app => isAssignedToStaff(app.assigned_agent, currentAgent));
+  var rows = [
+    ["Public queue", unclaimed], ["My queue", myQueue], ["Claimed", myClaimed],
+    ["Encoding", encodingCount], ["Needs correction", fix], ["Approved", approvedCount], ["Rejected", rejectedCount]
+  ];
+  overviewChart("chart-agent-bars", rows.map(([label, value]) => ({label, value, color: "#087da5"})), "No applications in your queues.");
+  overviewTrend("chart-agent-intake", assigned, "No assigned submissions in the past 7 days.");
+  overviewList("agent-recent", visibleApps.slice(0, 6).map(app => ({
+    title: app.reference_no || app.ref_no || "Application", detail: app.status || "Pending Review",
+    action: () => openAppDetail(app.id)
+  })), "No recent queue records.");
+  overviewCalendar.update(visibleApps, openAppDetail);
+  overviewStatus();
   renderCalendar("agent-report-calendar", allApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, currentAgent); }));
   if (!silent || activeBranch === "myqueue" || activeBranch === "reports") await renderAgentLinks();
 
@@ -384,11 +374,17 @@ async function refreshAgentData(silent) {
   if (activeBranch === "reports") renderAgentReport();
 }
 
+function openAgentOverviewQueue(branch) {
+  document.getElementById("q-filter").value = "";
+  showTab(branch);
+  document.getElementById("main-content").focus();
+}
+
 function showTab(branch) {
   if (branch === "encoded") branch = "encoding";
   if (branch === "links") branch = "myqueue";
   activeBranch = branch;
-  var navIds = ["overview", "queue", "myqueue", "claimed", "encoding", "correction", "approved", "rejected", "reports"];
+  var navIds = ["overview", "calendar", "queue", "myqueue", "claimed", "encoding", "correction", "approved", "rejected", "reports"];
   for (var i = 0; i < navIds.length; i++) {
     var btn = document.getElementById("nav-" + navIds[i]);
     if (btn) btn.classList.toggle("active", navIds[i] === branch);
@@ -406,6 +402,7 @@ function showTab(branch) {
   }
 
   document.getElementById("tab-overview").classList.toggle("hidden", branch !== "overview");
+  document.getElementById("tab-calendar").classList.toggle("hidden", branch !== "calendar");
   document.getElementById("agent-personal-link").classList.toggle("hidden", branch !== "myqueue");
   if (branch === "myqueue") renderAgentLinks();
   var repTabEl = document.getElementById("tab-reports");

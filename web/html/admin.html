@@ -19,7 +19,7 @@
   </div>
 
   <a class="skip-link no-print" href="#main-content">Skip to content</a>
-  <div class="portal-shell" data-workspace="Admin" data-search="Search accounts, applications, or sections" data-calendar="admin-overview-calendar">
+  <div class="portal-shell" data-workspace="Admin" data-search="Search accounts, applications, or sections" data-calendar="tab-calendar">
     <header class="portal-header no-print"></header>
     <nav id="dash-navigation" class="dash-side" aria-label="Admin navigation">
       <button id="nav-overview" data-nav-label="Overview" data-nav-target="overview" class="active" aria-current="page" onclick="showTab('overview')">
@@ -53,6 +53,9 @@
       <button id="nav-reports" data-nav-label="Reports and Export" data-nav-target="reports" onclick="showTab('reports')">
         <span class="portal-nav-label" data-icon="reports">Reports</span>
       </button>
+      <button type="button" id="nav-calendar" data-nav-label="Calendar" data-nav-target="calendar" onclick="showTab('calendar')">
+        <span class="portal-nav-label" data-icon="calendar">Calendar</span>
+      </button>
       <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" aria-haspopup="dialog" aria-expanded="false" onclick="toggleProfileDrawer(this)">
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
@@ -63,48 +66,45 @@
     <main id="main-content" class="dash-main" tabindex="-1">
 
       <section id="tab-overview">
-        <div class="overview-hero">
-          <div>
-            <h2>Admin Overview</h2>
-            <p>Real-time system performance, API readiness, account distribution, and application metrics.</p>
+        <p class="overview-state" data-overview-state role="status">Loading dashboard…</p>
+        <div class="overview-grid">
+          <div class="overview-primary">
+            <div class="overview-metrics">
+              <button type="button" class="overview-metric" onclick="openAdminOverviewAccounts()"><span>User accounts</span><strong id="st-users">—</strong></button>
+              <button type="button" class="overview-metric" onclick="showTab('reports'); setReportSubTab('applications'); resetAdminReportFilters()"><span>Applications</span><strong id="st-apps">—</strong></button>
+              <button type="button" class="overview-metric" onclick="showTab('ai')"><span>Screening configuration</span><strong id="st-ai">—</strong></button>
+              <button type="button" class="overview-metric" onclick="showTab('maintenance')"><span>Maintenance mode</span><strong id="st-maint">—</strong></button>
+            </div>
+            <section class="card overview-panel">
+              <div class="overview-panel-head"><div><h2>Service checks</h2><p class="muted small">Latest reported check results</p></div><button type="button" class="link-btn" onclick="showTab('apis')">View services</button></div>
+              <div id="admin-services-overview"><p class="muted small" data-overview-loading>Loading data...</p></div>
+            </section>
+            <section class="card overview-panel">
+              <div class="overview-panel-head"><div><h2>Screening status</h2><p class="muted small">Current application counts</p></div></div>
+              <div id="chart-admin-screening"><p class="muted small" data-overview-loading>Loading data...</p></div>
+            </section>
+            <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
+              <div class="overview-panel-head"><div><h2>Recorded technical activity</h2><p class="muted small">Past 7 days · entries in the loaded audit log</p></div><button type="button" class="link-btn" data-hide-widget aria-label="Hide activity chart">Hide</button></div>
+              <div id="admin-activity-trend"><p class="muted small" data-overview-loading>Loading data...</p></div>
+            </section>
+            <section class="card overview-panel">
+              <div class="overview-panel-head"><div><h2>Account distribution</h2><p class="muted small">Current accounts by role</p></div></div>
+              <div id="chart-admin-bars"><p class="muted small" data-overview-loading>Loading data...</p></div>
+            </section>
           </div>
+          <aside class="overview-widgets" aria-label="Overview widgets">
+            <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
+              <div class="overview-panel-head"><h2>Calendar</h2><button type="button" class="link-btn" data-hide-widget aria-label="Hide calendar">Hide</button></div>
+              <div data-calendar-compact></div>
+            </section>
+            <section class="card overview-panel" data-restore-widgets hidden aria-label="Hidden widgets">
+              <h2>Hidden widgets</h2><div data-restore-list></div>
+            </section>
+          </aside>
         </div>
-
-        <div class="grid-4" style="margin-bottom:20px">
-          <div class="stat"><div class="num" id="st-users">0</div><div class="lbl">User Accounts</div></div>
-          <div class="stat"><div class="num" id="st-apps">0</div><div class="lbl">Total Applications</div></div>
-          <div class="stat"><div class="num" id="st-ai">ON</div><div class="lbl">AI Screening Engine</div></div>
-          <div class="stat"><div class="num" id="st-maint">OFF</div><div class="lbl">Maintenance Mode</div></div>
-        </div>
-
-
-
-        <div class="report-charts-grid" style="margin-bottom:20px">
-          <div class="card">
-            <h3 style="margin-bottom:12px">Accounts Distribution</h3>
-            <div id="chart-admin-role-pie" style="margin-bottom:14px"></div>
-            <div id="chart-admin-bars"></div>
-          </div>
-          <div class="card">
-            <h3 style="margin-bottom:12px">Application Status Overview</h3>
-            <div id="chart-admin-app-pie" style="margin-bottom:14px"></div>
-            <div id="chart-admin-app-bars"></div>
-          </div>
-        </div>
-        <div class="report-charts-grid" style="margin-bottom:20px">
-          <div class="card">
-            <h3 style="margin-bottom:12px">New Applications · Last 7 Days</h3>
-            <div id="chart-admin-intake"></div>
-          </div>
-          <div class="card">
-            <h3 style="margin-bottom:12px">Background Screening Status</h3>
-            <div id="chart-admin-screening"></div>
-          </div>
-        </div>
-        <div class="card">
-          <h3 style="margin-bottom:12px">Monthly Activity Calendar</h3>
-          <div id="admin-overview-calendar"></div>
-        </div>
+      </section>
+      <section id="tab-calendar" class="hidden" aria-label="Calendar">
+        <div data-calendar-workspace></div>
       </section>
 
       <section id="tab-maintenance" class="hidden">
@@ -411,6 +411,7 @@ window.SYSTEM = "admin";
   <script src="../js/pdf-export.js"></script>
   <script src="../js/portal-shell.js"></script>
   <script src="../js/dash-ui.js"></script>
+  <script src="../js/portal-overview.js"></script>
 
   <script src="../js/admin.js"></script>
 </body>

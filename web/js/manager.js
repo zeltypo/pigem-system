@@ -111,7 +111,7 @@ window.addEventListener("DOMContentLoaded", async function () {
   if (repMonthEl && typeof getLocalMonthIso === "function") repMonthEl.value = getLocalMonthIso();
   populateMgrReportFilters();
   await checkMgrScreeningService();
-  await refreshManagerData();
+  await refreshManagerData().catch(showOverviewLoadError);
   loadAllCmsEditors();
   initDashUI(currentManager, mgrApps, openMgrAppModal);
 
@@ -130,7 +130,7 @@ window.addEventListener("DOMContentLoaded", async function () {
     var activeTag = document.activeElement ? document.activeElement.tagName : "";
     var isTyping = (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT");
     if (!isTyping) {
-      await refreshManagerData();
+      await refreshManagerData().catch(showOverviewLoadError);
       var modal = document.getElementById("mgr-modal");
 
     }
@@ -138,6 +138,7 @@ window.addEventListener("DOMContentLoaded", async function () {
 });
 
 async function refreshManagerData() {
+  overviewCalendar.identify(currentManager);
   mgrApps = await dbListAllApplications();
   var openApplication = findMgrApp(activeMgrAppId);
   var badge = document.getElementById("mgr-check-badge");
@@ -152,30 +153,27 @@ async function refreshManagerData() {
   mgrLogs = typeof dbListLogs === "function" ? await dbListLogs() : [];
   updateDashSearchApps(mgrApps);
 
-  var { pending, fix, approved, rejected } = getOverviewStatusCounts(mgrApps);
+  var encoding = mgrApps.filter(app => app.status === "Encoding").length;
+  var fix = mgrApps.filter(app => app.status === "Needs Correction").length;
+  var approved = mgrApps.filter(app => ["Approved", "Submitted to Provider"].includes(app.status)).length;
+  var rejected = mgrApps.filter(app => app.status === "Rejected").length;
   document.getElementById("st-total").textContent = mgrApps.length;
-  document.getElementById("st-pending").textContent = pending;
+  document.getElementById("st-pending").textContent = encoding;
   document.getElementById("st-fix").textContent = fix;
   document.getElementById("st-approved").textContent = approved;
-
-  if (typeof renderPieChart === "function") {
-    renderPieChart("chart-mgr-pie", [
-      { label: "Pending / Encoding", value: pending, color: "#2563eb" },
-      { label: "Needs Correction", value: fix, color: "#d97706" },
-      { label: "Approved", value: approved, color: "#15803d" },
-      { label: "Rejected", value: rejected, color: "#dc2626" }
-    ], "Apps");
-  }
-
-  renderBars("chart-mgr-bars", [
-    { label: "Pending / Encoding", value: pending, color: "#2563eb" },
-    { label: "Needs Correction", value: fix, color: "#d97706" },
-    { label: "Approved", value: approved, color: "#15803d" },
-    { label: "Rejected", value: rejected, color: "#dc2626" }
-  ]);
-  renderColumns("chart-mgr-cols", getOverviewPlanCounts(mgrApps));
-  renderOverviewIntake("chart-mgr-intake", mgrApps);
-  renderCalendar("mgr-calendar", mgrApps);
+  overviewChart("chart-mgr-bars", [
+    { label: "Other statuses", value: mgrApps.length - encoding - fix - approved - rejected, color: "#64748b" },
+    { label: "Encoding", value: encoding, color: "#2563eb" },
+    { label: "Needs correction", value: fix, color: "#b45309" },
+    { label: "Approved / submitted", value: approved, color: "#15803d" },
+    { label: "Rejected", value: rejected, color: "#b91c1c" }
+  ], "No applications to summarize.");
+  overviewTrend("chart-mgr-intake", mgrApps, "No submissions in the past 7 days.");
+  overviewCalendar.update(mgrApps, openMgrAppModal, mgrLogs.map(log => ({
+    timestamp: log.created_at, title: log.action || "Operational activity",
+    detail: log.actor_username ? "@" + log.actor_username : "Activity log"
+  })));
+  overviewStatus();
   renderCalendar("mgr-report-calendar", mgrApps);
   renderMgrRecentActivities();
 
@@ -185,11 +183,17 @@ async function refreshManagerData() {
   if (activeMgrTab === "reports") renderMgrReport();
 }
 
+function openManagerOverviewQueue(tab) {
+  document.getElementById("mgr-filter").value = "";
+  showTab(tab);
+  document.getElementById("main-content").focus();
+}
+
 function showTab(tab) {
   if (tab === "app-encoded") tab = "app-approved";
   activeMgrTab = tab;
   var allNavs = [
-    "overview",
+    "overview", "calendar",
     "app-all", "app-encoding", "app-override", "app-approved", "app-rejected",
     "agent-perf", "agent-links",
     "cms-banners", "cms-assets", "cms-about", "cms-plans", "cms-faqs",
@@ -210,6 +214,7 @@ function showTab(tab) {
   var isCmsView = (tab.indexOf("cms-") === 0);
 
   document.getElementById("tab-overview").classList.toggle("hidden", tab !== "overview");
+  document.getElementById("tab-calendar").classList.toggle("hidden", tab !== "calendar");
   document.getElementById("tab-apps").classList.toggle("hidden", !isAppView);
   document.getElementById("tab-agent-perf").classList.toggle("hidden", tab !== "agent-perf");
   document.getElementById("tab-agent-links").classList.toggle("hidden", tab !== "agent-links");
@@ -1376,39 +1381,19 @@ async function sendManagerPromoBroadcast() {
 }
 
 function renderMgrRecentActivities() {
-  var box = document.getElementById("mgr-recent-activities");
-  if (!box) return;
-  var agentUsers = (mgrUsers || []).filter(function (u) { return u.role === "agent"; });
-  var agentHtml = "";
-  for (var i = 0; i < agentUsers.length; i++) {
-    var ag = agentUsers[i];
-    var handled = mgrApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, ag); });
-    var appCount = handled.filter(function (a) { return a.status === "Approved" || a.status === "Submitted to Provider"; }).length;
-    var activeCount = handled.filter(function (a) { return a.status === "Under Agent Review" || a.status === "Encoding" || a.status === "Needs Correction"; }).length;
-    agentHtml +=
-      '<div style="padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-soft);min-width:190px;flex:1;">' +
-        '<b>' + escapeHtml(ag.full_name || ("@" + ag.username)) + '</b>' +
-        '<div class="small muted" style="margin-top:3px;">Active: <b>' + activeCount + '</b> &bull; Approved: <b>' + appCount + '</b></div>' +
-      '</div>';
-  }
-  var logs = (mgrLogs || []).slice(0, 8);
-  var logHtml = "";
-  if (logs.length === 0) {
-    logHtml = '<div class="muted small" style="padding:8px 0;">No recent activity entries recorded yet.</div>';
-  } else {
-    for (var l = 0; l < logs.length; l++) {
-      var item = logs[l];
-      var actor = item.actor_username ? ("@" + item.actor_username) : (item.actor_email || "system");
-      logHtml +=
-        '<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px;">' +
-          '<span><b>' + escapeHtml(actor) + '</b> &mdash; ' + escapeHtml(item.action || "") + '</span>' +
-          '<span class="muted" style="white-space:nowrap;">' + formatDate(item.created_at) + '</span>' +
-        '</div>';
-    }
-  }
-  box.innerHTML =
-    (agentHtml ? '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' + agentHtml + '</div>' : '') +
-    '<div>' + logHtml + '</div>';
+  const agents = mgrUsers.filter(user => user.role === "agent").slice(0, 5).map(user => {
+    const assigned = mgrApps.filter(app => isAssignedToStaff(app.assigned_agent, user));
+    return {
+      title: user.full_name || user.username || "Agent",
+      detail: assigned.length + (assigned.length === 1 ? " assigned application" : " assigned applications")
+    };
+  });
+  const logs = mgrLogs.slice(0, 5).map(log => ({
+    title: log.action || "Operational activity",
+    detail: [log.actor_username && "@" + log.actor_username, log.created_at && formatDate(log.created_at)].filter(Boolean).join(" · ")
+  }));
+  overviewList("mgr-overview-workload", agents, "No agent accounts are available.");
+  overviewList("mgr-overview-activity", logs, "No recent activity entries are available.");
 }
 
 function setMgrReportSubTab(subTab) {

@@ -58,7 +58,7 @@ function initPortalShell(shell) {
       '</div>' +
     '</div>' +
     '<div class="top-actions">' +
-      (calendar ? '<a class="portal-control portal-calendar" href="#' + calendar.id + '" aria-label="Overview calendar" title="Overview calendar">' + portalIcon("calendar") + '</a>' : '') +
+      (calendar ? '<a class="portal-control portal-calendar" href="#' + calendar.id + '" aria-label="Calendar" title="Calendar">' + portalIcon("calendar") + '</a>' : '') +
       '<div class="portal-header-anchor">' +
         '<button id="notif-btn" type="button" class="portal-control" aria-controls="portal-notifications" aria-expanded="false" aria-label="Notifications" title="Notifications">' + portalIcon("bell") + '<span id="notif-count" class="badge badge-red hidden" aria-hidden="true">0</span></button>' +
         '<section id="portal-notifications" class="portal-header-panel" aria-labelledby="portal-notification-heading" hidden>' +
@@ -334,8 +334,9 @@ function initPortalShell(shell) {
 
   if (calendar) header.querySelector('a[href="#' + calendar.id + '"]').addEventListener("click", function (event) {
     event.preventDefault();
-    overview();
-    focusAnchor(calendar);
+    closePhone(false);
+    closeFlyout();
+    overviewCalendar.open();
   });
   opener.addEventListener("click", function () { setPhoneOpen(true, false, true); });
   rail.querySelector(".portal-close-nav").addEventListener("click", function () { closePhone(); });

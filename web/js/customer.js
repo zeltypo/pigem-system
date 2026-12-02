@@ -265,14 +265,32 @@ function customerApplicationStatus(app) {
   return getCustomerStatus(app.status);
 }
 
+function renderCustomerProgress() {
+  const box = document.getElementById("customer-progress-summary");
+  const recent = [...myApps].sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
+  const priority = recent.filter(app => customerApplicationStatus(app) === "Needs Correction");
+  const shown = [...priority, ...recent.filter(app => !priority.includes(app))].slice(0, 3);
+  const instructions = {
+    "Needs Correction": "Update the requested information so your application can continue.",
+    Processing: "We are reviewing your application. Check here for updates.",
+    Approved: "Your application was approved. Open the details for the latest information.",
+    Rejected: "Open your application for details about the decision."
+  };
+  overviewList("customer-progress-summary", shown.map(app => {
+    const status = customerApplicationStatus(app);
+    return {
+      title: status + " · " + (app.reference_no || app.ref_no || "Application"),
+      detail: instructions[status] + ((app.updated_at || app.created_at) ? " " + formatDate(app.updated_at || app.created_at) : ""),
+      action: () => status === "Needs Correction" ? openCustomerCorrection(app.id) : selectMyApp(app.id, true)
+    };
+  }), "Once you submit an application, its status and next steps will appear here.");
+  box.classList.toggle("customer-has-correction", priority.length > 0);
+}
+
 function renderAppList() {
   var listEl = document.getElementById("cust-app-list");
   if (!listEl) return;
-  var counts = { Processing: 0, Approved: 0, Rejected: 0 };
-  myApps.forEach(function (app) { counts[getCustomerStatus(app.status)]++; });
-  document.getElementById("cust-app-status-counts").innerHTML = Object.entries(counts).map(function (entry) {
-    return '<div><dt>' + entry[0] + '</dt><dd>' + entry[1] + '</dd></div>';
-  }).join("");
+  renderCustomerProgress();
   if (myApps.length === 0) {
     listEl.innerHTML =
       '<div class="muted" style="padding:18px 0; text-align:center">' +
@@ -306,9 +324,11 @@ function renderAppList() {
 }
 
 async function loadMyApplications() {
+  var failed = false;
   try {
     myApps = await dbListApplicationsForCustomer(currentCustomer || "");
   } catch (e) {
+    failed = true;
     myApps = myApps || [];
   }
   if (typeof updateDashSearchApps === "function") {
@@ -316,6 +336,8 @@ async function loadMyApplications() {
   }
 
   renderAppList();
+  if (failed) showOverviewLoadError();
+  else overviewStatus();
   showCustomerLoginUpdates();
 }
 

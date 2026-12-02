@@ -32,17 +32,18 @@ window.addEventListener("DOMContentLoaded", async function () {
   if (mEl && !mEl.value) mEl.value = getLocalMonthIso();
 
   populateReportStatusFilter("api");
-  await refreshAdminData();
+  await refreshAdminData().catch(showOverviewLoadError);
   initDashUI(currentAdmin, adminApps, openAdminApplicationReport);
   setInterval(async function () {
-    if (document.hidden || !["overview", "ai"].includes(activeAdminTab)) return;
+    if (document.hidden || !["overview", "ai", "calendar"].includes(activeAdminTab)) return;
     var tag = document.activeElement && document.activeElement.tagName;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
-    try { await refreshAdminData(); } catch (error) {}
+    try { await refreshAdminData(); } catch (error) { showOverviewLoadError(); }
   }, 10000);
 });
 
 async function refreshAdminData() {
+  overviewCalendar.identify(currentAdmin);
   adminApps = await dbListAllApplications();
   adminUsers = await dbListUsers();
   adminNotifs = await dbListMyNotifications(currentAdmin);
@@ -62,52 +63,26 @@ async function refreshAdminData() {
     rCounts[r] = (rCounts[r] || 0) + 1;
   }
 
-  var { pending, fix, approved, rejected } = getOverviewStatusCounts(adminApps);
-
-  if (typeof renderPieChart === "function") {
-    renderPieChart("chart-admin-role-pie", [
-      { label: "Customers", value: rCounts.customer, color: "#64748b" },
-      { label: "Agents", value: rCounts.agent, color: "#2563eb" },
-      { label: "Managers", value: rCounts.manager, color: "#d97706" },
-      { label: "Admin", value: rCounts.admin, color: "#c8102e" }
-    ], "Accounts");
-
-    renderPieChart("chart-admin-app-pie", [
-      { label: "Pending / Encoding", value: pending, color: "#2563eb" },
-      { label: "Needs Correction", value: fix, color: "#d97706" },
-      { label: "Approved", value: approved, color: "#15803d" },
-      { label: "Rejected", value: rejected, color: "#dc2626" }
-    ], "Apps");
-  }
-
-  renderBars("chart-admin-bars", [
+  overviewChart("chart-admin-bars", [
     { label: "Customers", value: rCounts.customer, color: "#64748b" },
     { label: "Agents", value: rCounts.agent, color: "#2563eb" },
-    { label: "Managers", value: rCounts.manager, color: "#d97706" },
-    { label: "Admins", value: rCounts.admin, color: "#c8102e" }
-  ]);
-  renderBars("chart-admin-app-bars", [
-    { label: "Pending / Encoding", value: pending, color: "#2563eb" },
-    { label: "Needs Correction", value: fix, color: "#d97706" },
-    { label: "Approved", value: approved, color: "#15803d" },
-    { label: "Rejected", value: rejected, color: "#dc2626" }
-  ]);
+    { label: "Managers", value: rCounts.manager, color: "#7c3aed" },
+    { label: "Admins", value: rCounts.admin, color: "#087da5" }
+  ], "No accounts to summarize.");
 
-  renderOverviewIntake("chart-admin-intake", adminApps);
   var screeningCounts = { queued: 0, running: 0, completed: 0, failed: 0, other: 0 };
   adminApps.forEach(function (app) {
     var state = app.screening?.background_state;
     if (["queued", "running", "completed", "failed"].includes(state)) screeningCounts[state]++;
     else screeningCounts.other++;
   });
-  renderBars("chart-admin-screening", [
+  overviewChart("chart-admin-screening", [
     { label: "Waiting", value: screeningCounts.queued, color: "#64748b" },
     { label: "Checking", value: screeningCounts.running, color: "#2563eb" },
     { label: "Completed", value: screeningCounts.completed, color: "#15803d" },
     { label: "Manual review", value: screeningCounts.failed, color: "#b45309" },
     { label: "No background status", value: screeningCounts.other, color: "#6b7280" }
-  ]);
-  renderCalendar("admin-overview-calendar", adminApps);
+  ], "No application screening records are available.");
   renderCalendar("admin-full-calendar", adminApps);
 
   renderMaintState();
@@ -116,12 +91,19 @@ async function refreshAdminData() {
   renderAdminUsers();
   await renderAdminLogs();
   renderAdminReport();
+  overviewStatus();
+}
+
+function openAdminOverviewAccounts() {
+  document.getElementById("acc-search-input").value = "";
+  showTab("accounts");
+  setAccountSubTab("all");
+  document.getElementById("main-content").focus();
 }
 
 function showTab(tab) {
-  if (tab === "calendar") tab = "reports";
   activeAdminTab = tab;
-  var tabs = ["overview", "maintenance", "ai", "apis", "accounts", "logs", "reports"];
+  var tabs = ["overview", "calendar", "maintenance", "ai", "apis", "accounts", "logs", "reports"];
   for (var i = 0; i < tabs.length; i++) {
     var btn = document.getElementById("nav-" + tabs[i]);
     if (btn) btn.classList.toggle("active", tabs[i] === tab);
@@ -302,6 +284,8 @@ async function checkApiHealth() {
   ];
 
   lastApiReportRows = items;
+  overviewList("admin-services-overview", items.map(item => ({title: item.name, detail: item.status})),
+    "No service check results are available.");
   if (!box) return;
 
   var html = "";
@@ -806,6 +790,10 @@ function classifyLogCategory(text) {
 
 async function renderAdminLogs() {
   var logs = await dbListLogs();
+  overviewTrend("admin-activity-trend", logs, "No recorded activity in the past 7 days.");
+  overviewCalendar.update(adminApps, openAdminApplicationReport, logs.map(log => ({
+    timestamp: log.created_at, title: log.action || "Technical activity", detail: "Audit log"
+  })));
   var hist = await dbListLoginHistory();
   var aiList = await dbListAiLogs();
 

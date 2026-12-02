@@ -27,10 +27,11 @@
       </button>
     </nav>
     <main id="main-content" class="dash-main" tabindex="-1">
-      <div class="customer-overview">
-        <h1>Application overview</h1>
-        <dl id="cust-app-status-counts" class="customer-status-counts" aria-label="Application status summary"></dl>
-      </div>
+      <section class="card overview-panel customer-overview" aria-labelledby="customer-progress-title">
+        <div class="overview-panel-head"><h2 id="customer-progress-title">Application progress</h2><a class="link-btn" href="index.html#faq">Help and support</a></div>
+        <p class="overview-state" data-overview-state role="status">Loading your applications…</p>
+        <div id="customer-progress-summary"></div>
+      </section>
       <section id="my-applications" class="card" aria-labelledby="customer-applications-title">
         <h2 id="customer-applications-title">My Applications</h2>
         <div id="cust-app-list" class="mt"></div>
@@ -73,6 +74,7 @@ window.SYSTEM = "customer";
 
   <script src="../js/portal-shell.js"></script>
   <script src="../js/dash-ui.js"></script>
+  <script src="../js/portal-overview.js"></script>
 
   <script src="../js/phone-transfer.js"></script>
   <script src="../js/customer.js"></script>

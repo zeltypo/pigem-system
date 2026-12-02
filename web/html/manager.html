@@ -19,7 +19,7 @@
   </div>
 
   <a class="skip-link no-print" href="#main-content">Skip to content</a>
-  <div class="portal-shell" data-workspace="Manager" data-search="Search application, agent, or section" data-calendar="mgr-calendar">
+  <div class="portal-shell" data-workspace="Manager" data-search="Search application, agent, or section" data-calendar="tab-calendar">
     <header class="portal-header no-print"></header>
     <nav id="dash-navigation" class="dash-side" aria-label="Manager navigation">
       <button id="nav-overview" data-nav-label="Manager Overview" data-nav-target="overview" class="active" aria-current="page" onclick="showTab('overview')">
@@ -91,6 +91,9 @@
         <span class="portal-nav-label" data-icon="reports">Reports</span>
       </button>
 
+      <button type="button" id="nav-calendar" data-nav-label="Calendar" data-nav-target="calendar" onclick="showTab('calendar')">
+        <span class="portal-nav-label" data-icon="calendar">Calendar</span>
+      </button>
       <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" aria-haspopup="dialog" aria-expanded="false" onclick="toggleProfileDrawer(this)">
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
@@ -103,46 +106,44 @@
 
 
       <section id="tab-overview">
-        <div class="overview-hero">
-          <div>
-            <h2>Manager Overview</h2>
-            <p>Real-time application volume, pipeline distribution, recent agent activities, and plan analytics.</p>
+        <p class="overview-state" data-overview-state role="status">Loading dashboard…</p>
+        <div class="overview-grid">
+          <div class="overview-primary">
+            <div class="overview-metrics">
+              <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-all')"><span>All applications</span><strong id="st-total">—</strong></button>
+              <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-encoding')"><span>Encoding</span><strong id="st-pending">—</strong></button>
+              <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-override')"><span>Needs correction</span><strong id="st-fix">—</strong></button>
+              <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-approved')"><span>Approved / submitted</span><strong id="st-approved">—</strong></button>
+            </div>
+            <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
+              <div class="overview-panel-head"><div><h2>Application intake</h2><p class="muted small">Past 7 days · submissions by Manila date</p></div><button type="button" class="link-btn" data-hide-widget aria-label="Hide activity chart">Hide</button></div>
+              <div id="chart-mgr-intake"><p class="muted small" data-overview-loading>Loading data...</p></div>
+            </section>
+            <section class="card overview-panel">
+              <div class="overview-panel-head"><div><h2>Status distribution</h2><p class="muted small">Current application counts</p></div></div>
+              <div id="chart-mgr-bars"><p class="muted small" data-overview-loading>Loading data...</p></div>
+            </section>
+            <section class="card overview-panel">
+              <div class="overview-panel-head"><div><h2>Agent workload and activity</h2></div><button type="button" class="link-btn" onclick="showTab('agent-perf')">Agent workload</button></div>
+              <div class="overview-activity-grid">
+                <div><h3>Assigned workload</h3><div id="mgr-overview-workload"><p class="muted small" data-overview-loading>Loading data...</p></div></div>
+                <div><h3>Recent activity</h3><div id="mgr-overview-activity"><p class="muted small" data-overview-loading>Loading data...</p></div></div>
+              </div>
+            </section>
           </div>
+          <aside class="overview-widgets" aria-label="Overview widgets">
+            <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
+              <div class="overview-panel-head"><h2>Calendar</h2><button type="button" class="link-btn" data-hide-widget aria-label="Hide calendar">Hide</button></div>
+              <div data-calendar-compact></div>
+            </section>
+            <section class="card overview-panel" data-restore-widgets hidden aria-label="Hidden widgets">
+              <h2>Hidden widgets</h2><div data-restore-list></div>
+            </section>
+          </aside>
         </div>
-
-        <div class="grid-4" style="margin-bottom:20px">
-          <div class="stat"><div class="num" id="st-total">0</div><div class="lbl">Total Applications</div></div>
-          <div class="stat"><div class="num" id="st-pending">0</div><div class="lbl">Pending / Encoding</div></div>
-          <div class="stat"><div class="num" id="st-fix">0</div><div class="lbl">Needs Correction</div></div>
-          <div class="stat"><div class="num" id="st-approved">0</div><div class="lbl">Approved</div></div>
-        </div>
-
-
-
-        <div class="report-charts-grid" style="margin-bottom:20px">
-          <div class="card">
-            <h3 style="margin-bottom:12px">Pipeline Status Distribution</h3>
-            <div id="chart-mgr-pie" style="margin-bottom:14px"></div>
-            <div id="chart-mgr-bars"></div>
-          </div>
-          <div class="card">
-            <h3 style="margin-bottom:12px">Applications by Plan</h3>
-            <div id="chart-mgr-cols"></div>
-          </div>
-        </div>
-        <div class="card" style="margin-bottom:20px">
-          <h3 style="margin-bottom:12px">New Applications · Last 7 Days</h3>
-          <div id="chart-mgr-intake"></div>
-        </div>
-        <div class="card" style="margin-bottom:20px">
-          <h3 style="margin-bottom:12px">Recent Agent Activities &amp; Productivity</h3>
-          <div id="mgr-recent-activities"></div>
-        </div>
-
-        <div class="card">
-          <h3 style="margin-bottom:12px">Monthly Application Calendar</h3>
-          <div id="mgr-calendar"></div>
-        </div>
+      </section>
+      <section id="tab-calendar" class="hidden" aria-label="Calendar">
+        <div data-calendar-workspace></div>
       </section>
 
       <section id="tab-apps" class="hidden">
@@ -586,6 +587,7 @@ window.SYSTEM = "staff";
   <script src="../js/pdf-export.js"></script>
   <script src="../js/portal-shell.js"></script>
   <script src="../js/dash-ui.js"></script>
+  <script src="../js/portal-overview.js"></script>
 
   <script src="../js/manager.js"></script>
 </body>
