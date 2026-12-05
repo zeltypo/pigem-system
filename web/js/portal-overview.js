@@ -50,7 +50,8 @@ function overviewList(id, items, empty) {
     const tag = item.action ? "button" : "div";
     const attrs = item.action ? ' type="button" data-overview-item' : "";
     return "<" + tag + attrs + ' class="overview-record"><span><strong>' + escapeHtml(item.title) +
-      '</strong><small>' + escapeHtml(item.detail || "") + "</small></span></" + tag + ">";
+      '</strong>' + (item.detail ? '<small>' + escapeHtml(item.detail) + '</small>' : '') +
+      (item.metadata || []).map(value => '<small>' + escapeHtml(value) + '</small>').join("") + "</span></" + tag + ">";
   }).join("") : '<p class="muted small">' + escapeHtml(empty) + "</p>";
   if (overviewListMarkup.get(box) !== html) {
     box.innerHTML = html;
@@ -70,9 +71,13 @@ function overviewChart(id, rows, empty, chronological = false) {
   const limit = ticks.at(-1);
   const html = '<div class="overview-chart' + (chronological ? ' overview-chart-time' : '') + '"><div class="overview-axis" aria-hidden="true">' +
     ticks.reverse().map(tick => '<span>' + tick + '</span>').join("") + '</div><div class="overview-columns" style="--columns:' +
-    rows.length + '">' + rows.map(row => '<div class="overview-column"><div class="overview-column-plot">' +
-    '<span style="--value:' + row.value / limit * 100 + '%;--series:' + row.color + '">' + row.value + '</span></div>' +
-    '<span class="overview-column-label">' + escapeHtml(row.label) + '</span></div>').join("") + '</div></div>';
+    rows.length + '">' + rows.map(row => {
+      const percent = row.value / limit * 100;
+      return '<div class="overview-column"><div class="overview-column-plot" style="--value:' + percent +
+        '%;--series:' + row.color + '"><span class="overview-bar" aria-hidden="true"></span><strong class="overview-bar-value' +
+        (percent >= 30 ? ' is-inside' : '') + '">' + row.value + '</strong></div>' +
+        '<span class="overview-column-label">' + escapeHtml(row.label) + '</span></div>';
+    }).join("") + '</div></div>';
   if (node.innerHTML !== html) node.innerHTML = html;
 }
 

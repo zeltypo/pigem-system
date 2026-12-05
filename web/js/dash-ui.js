@@ -278,6 +278,13 @@ function renderNotifBellState() {
       for (var i = 0; i < Math.min(dashNotifItems.length, 20); i++) {
         var n = dashNotifItems[i];
         var isUnread = !n.is_read;
+        if (dashCurrentUser?.role === "customer") {
+          h += '<button type="button" class="portal-panel-action notif-item-clickable' + (isUnread ? ' notif-unread' : '') +
+            '" data-customer-notification="' + i + '" onclick="onNotificationItemClick(' + i + ', true, this)"><strong>' + escapeHtml(n.title || "Notification") +
+            '</strong><small>' + escapeHtml(formatDate(n.created_at)) + (isUnread ? ' · Unread' : '') +
+            '</small><span>View notification</span></button>';
+          continue;
+        }
         var isExpanded = (_expandedNotifIndex === i);
         h += '<div class="notif-item-clickable' + (isUnread ? ' notif-unread' : '') + '" onclick="onNotificationItemClick(' + i + ', false)">' +
           '<div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:3px;">' +
@@ -346,7 +353,7 @@ async function markAllDashNotificationsRead() {
   renderNotifBellState();
 }
 
-function onNotificationItemClick(index, navigateOut) {
+function onNotificationItemClick(index, navigateOut, opener) {
   var item = dashNotifItems[index];
   if (!item) return;
 
@@ -356,6 +363,12 @@ function onNotificationItemClick(index, navigateOut) {
   }
   _expandedNotifIndex = (_expandedNotifIndex === index && !navigateOut) ? -1 : index;
   renderNotifBellState();
+
+  if (dashCurrentUser?.role === "customer") {
+    if (navigateOut) showCustomerNotificationDetail(item, opener ?
+      document.querySelector('[data-customer-notification="' + index + '"]') : null);
+    return;
+  }
 
   if (!navigateOut) {
     return;

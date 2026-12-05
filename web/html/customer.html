@@ -39,6 +39,14 @@
     </main>
   </div>
 
+  <dialog id="customer-notification-detail" class="customer-notification-detail" aria-labelledby="customer-notification-title">
+    <form method="dialog"><button type="submit" class="btn btn-outline btn-sm" autofocus>Close</button></form>
+    <h2 id="customer-notification-title"></h2>
+    <time class="muted small"></time>
+    <p data-notification-reference class="small" hidden></p>
+    <p data-notification-message></p>
+    <button type="button" class="btn btn-primary" data-notification-action hidden></button>
+  </dialog>
   <div id="notif-modal" class="modal hidden">
     <div class="modal-box">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">

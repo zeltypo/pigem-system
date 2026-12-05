@@ -2294,7 +2294,7 @@ async function renderAgentLinks() {
       box.innerHTML = heading + '<span class="badge badge-yellow">Waiting for manager approval</span>';
     } else {
       var url = _getPortalBaseUrl() + "/apply.html?agent=" + encodeURIComponent(link.code);
-      box.innerHTML = heading + '<p class="muted">Share this link. Applications submitted through it will appear in My Queue.</p><input readonly aria-label="My application link" value="' + escapeHtml(url) + '"><button type="button" class="btn btn-red btn-sm" data-url="' + escapeHtml(url) + '" onclick="navigator.clipboard.writeText(this.dataset.url).then(function(){showAlert(\'Copied\',\'Application link copied.\')})">Copy Application Link</button>';
+      box.innerHTML = heading + '<p class="muted">Share this link. Applications submitted through it will appear in My Queue.</p><div class="agent-referral-controls"><input readonly aria-label="My application link" value="' + escapeHtml(url) + '"><button type="button" class="btn btn-primary btn-sm" data-url="' + escapeHtml(url) + '" onclick="navigator.clipboard.writeText(this.dataset.url).then(function(){showAlert(\'Copied\',\'Application link copied.\')})">Copy Application Link</button></div>';
     }
   } catch (error) {
     box.innerHTML = '<p>Application link unavailable. Please refresh.</p>';

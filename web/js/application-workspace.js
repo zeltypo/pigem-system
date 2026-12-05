@@ -5,7 +5,8 @@ function applicationListPage(box, records, render, settings = {}) {
     toolbar.className = "application-toolbar";
     toolbar.innerHTML = (settings.search ? "" : '<label>Search<input type="search" placeholder="Reference or plan"></label>') +
       '<label>Status<select data-app-status><option value="">All statuses</option></select></label>' +
-      '<label>Sort<select data-app-sort><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="reference">Reference</option></select></label>';
+      '<label>Sort<select data-app-sort><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="reference">Reference</option></select></label>' +
+      (settings.pageSizes ? '<label>Rows per page<select data-app-size><option>8</option><option>16</option><option>32</option></select></label>' : '');
     const pager = document.createElement("div");
     pager.className = "application-pager";
     pager.innerHTML = '<p role="status" data-app-count></p><div class="row"><button type="button" class="btn btn-outline btn-sm" data-app-prev>Previous</button><button type="button" class="btn btn-outline btn-sm" data-app-next>Next</button></div>';
@@ -31,7 +32,8 @@ function applicationListPage(box, records, render, settings = {}) {
     state.options = options;
   }
   if (state.scope !== settings.scope) { state.status.value = ""; state.scope = settings.scope; }
-  const key = JSON.stringify([query, state.status.value, state.sort.value, state.scope]);
+  const size = Number(state.toolbar.querySelector("[data-app-size]")?.value || 8);
+  const key = JSON.stringify([query, state.status.value, state.sort.value, state.scope, size]);
   if (state.key !== key) { state.page = 0; state.key = key; }
   const allowed = state.status.value;
   const fields = settings.fields || (app => [app.reference_no || app.ref_no, app.plan_name]);
@@ -41,7 +43,6 @@ function applicationListPage(box, records, render, settings = {}) {
   matching.sort((a, b) => state.sort.value === "reference" ?
     String(a.reference_no || a.ref_no || "").localeCompare(String(b.reference_no || b.ref_no || ""), undefined, {numeric: true}) :
     (state.sort.value === "oldest" ? date(a) - date(b) : date(b) - date(a)));
-  const size = 8;
   const pages = Math.max(1, Math.ceil(matching.length / size));
   state.page = Math.max(0, Math.min(pages - 1, state.page));
   const count = records.length;

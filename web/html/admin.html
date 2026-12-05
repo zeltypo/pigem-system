@@ -110,11 +110,17 @@
           </aside>
         </div>
       </section>
-      <section id="tab-applications" class="card overview-panel hidden" aria-labelledby="admin-applications-title">
+      <section id="tab-applications" class="card overview-panel admin-applications hidden" aria-labelledby="admin-applications-title">
         <h2 id="admin-applications-title">Application monitoring</h2>
         <p class="muted small">Reference, status, and screening information from loaded application records.</p>
         <div id="admin-applications-list" class="application-record-list"><p class="muted" role="status">Loading applications...</p></div>
       </section>
+      <dialog id="admin-application-detail" class="customer-notification-detail" aria-labelledby="admin-application-detail-title">
+        <form method="dialog"><button type="submit" class="btn btn-outline btn-sm" autofocus>Close</button></form>
+        <h2 id="admin-application-detail-title"></h2>
+        <dl class="admin-application-summary"></dl>
+        <button type="button" class="btn btn-primary" data-open-application-report>Open matching report record</button>
+      </dialog>
       <section id="tab-calendar" class="hidden" aria-label="Calendar">
         <div data-calendar-workspace></div>
       </section>

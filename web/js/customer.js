@@ -216,6 +216,47 @@ window.openDashTabById = function (tabId, targetId) {
   }
 };
 
+function showCustomerNotificationDetail(item, opener) {
+  const dialog = document.getElementById("customer-notification-detail");
+  const reference = dialog.querySelector("[data-notification-reference]");
+  const action = dialog.querySelector("[data-notification-action]");
+  const stamp = dialog.querySelector("time");
+  const application = item.target_id ? findMyApp(item.target_id) : null;
+  const ref = application?.reference_no || application?.ref_no;
+  const validTime = item.created_at && Number.isFinite(Date.parse(item.created_at));
+  const canCorrect = application && customerApplicationStatus(application) === "Needs Correction";
+  dialog.querySelector("h2").textContent = item.title || "Notification";
+  dialog.querySelector("[data-notification-message]").textContent = item.message || "";
+  stamp.textContent = validTime ? formatDate(item.created_at) : "";
+  if (validTime) stamp.dateTime = item.created_at;
+  else stamp.removeAttribute("datetime");
+  reference.textContent = ref ? "Application " + ref : "";
+  reference.hidden = !ref;
+  action.hidden = !application;
+  action.textContent = canCorrect ? "View Correction Request" : "View Application";
+  let navigating = false;
+  action.onclick = () => {
+    const current = findMyApp(item.target_id);
+    if (!current) { action.hidden = true; return; }
+    navigating = true;
+    document.getElementById("notif-modal").classList.add("hidden");
+    dialog.close();
+    document.getElementById("notif-btn")?.focus();
+    if (customerApplicationStatus(current) === "Needs Correction") openCustomerCorrection(current.id);
+    else selectMyApp(current.id, true);
+  };
+  dialog.addEventListener("close", () => {
+    if (navigating) return;
+    const target = opener?.isConnected && opener.getClientRects().length ? opener :
+      document.querySelector("#notif-modal:not(.hidden) button") || document.getElementById("notif-btn");
+    target?.focus();
+  }, { once: true });
+  dialog.onkeydown = event => {
+    if (event.key === "Escape") event.stopPropagation();
+  };
+  if (!dialog.open) dialog.showModal();
+}
+
 window.PORTAL_ALLOWED_ROLES = ["customer"];
 
 window.addEventListener("DOMContentLoaded", async function () {

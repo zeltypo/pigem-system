@@ -542,14 +542,16 @@ function getManagerHeaderAgents(matches) {
     .slice(0, 6).map(user => ({
       title: user.full_name || user.username || "Agent",
       detail: user.username ? "@" + user.username : "",
-      select: () => {
-        showTab("agent-perf");
-        const input = document.getElementById("mgr-agent-search");
-        input.value = user.username || user.full_name || "";
-        renderAgentPerformance();
-        input.focus();
-      }
+      select: () => openManagerAgentWorkload(user)
     }));
+}
+
+function openManagerAgentWorkload(user) {
+  showTab("agent-perf");
+  const input = document.getElementById("mgr-agent-search");
+  input.value = user.username || user.full_name || "";
+  renderAgentPerformance();
+  input.focus();
 }
 
 function renderAgentPerformance() {
@@ -1385,13 +1387,27 @@ function renderMgrRecentActivities() {
     const assigned = mgrApps.filter(app => isAssignedToStaff(app.assigned_agent, user));
     return {
       title: user.full_name || user.username || "Agent",
-      detail: assigned.length + (assigned.length === 1 ? " assigned application" : " assigned applications")
+      detail: assigned.length + (assigned.length === 1 ? " assigned application" : " assigned applications"),
+      action: () => openManagerAgentWorkload(user)
     };
   });
-  const logs = mgrLogs.slice(0, 5).map(log => ({
-    title: overviewActivityTitle(log.action),
-    detail: [log.actor_username && "@" + log.actor_username, log.created_at && formatDate(log.created_at)].filter(Boolean).join(" · ")
-  }));
+  const references = new Map();
+  mgrApps.forEach(app => {
+    const ref = app.reference_no || app.ref_no;
+    if (ref) references.set(ref, references.has(ref) ? null : app);
+  });
+  const logs = mgrLogs.slice(0, 5).map(log => {
+    const description = String(log.action || "Operational activity");
+    const matches = [...new Set(description.match(/[\w-]+/g) || [])].filter(token => references.get(token));
+    const ref = matches.length === 1 ? matches[0] : "";
+    const app = references.get(ref);
+    return {
+      title: overviewActivityTitle(description.split(" (")[0]),
+      detail: ref ? "Application " + ref : "",
+      metadata: [log.actor_username && "@" + log.actor_username, log.created_at && formatDate(log.created_at)].filter(Boolean),
+      action: app ? () => openMgrAppModal(app.id) : null
+    };
+  });
   overviewList("mgr-overview-workload", agents, "No agent accounts are available.");
   overviewList("mgr-overview-activity", logs, "No recent activity entries are available.");
 }

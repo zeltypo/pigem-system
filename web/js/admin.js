@@ -909,14 +909,50 @@ function renderAdminApplicationWorkspace() {
   const box = document.getElementById("admin-applications-list");
   const screeningLabels = { queued: "Waiting", running: "In progress", completed: "Check completed", failed: "Manual review needed" };
   const items = applicationListPage(box, adminApps, renderAdminApplicationWorkspace, {
-    fields: app => [app.reference_no || app.ref_no, app.plan_name]
+    fields: app => [app.reference_no || app.ref_no, app.plan_name],
+    pageSizes: true
   });
-  overviewList(box.id, items.map(app => ({
-    title: app.reference_no || app.ref_no || "Application",
-    detail: [app.status, app.plan_name, "Screening: " + (screeningLabels[app.screening?.background_state] || "No background status"),
-      formatDate(app.created_at)].filter(Boolean).join(" · "),
-    action: () => openAdminApplicationReport(app.id)
-  })), "No loaded applications match these filters.");
+  const rows = items.map((app, index) => {
+    const columns = [app.reference_no || app.ref_no || "—", app.plan_name || "—", app.status || "—",
+      screeningLabels[app.screening?.background_state] || "No background status", formatDate(app.created_at)];
+    return '<tr>' + columns.map((value, i) => '<td' + (i === 0 ? ' class="admin-app-reference"' : '') + '>' +
+      escapeHtml(value) + '</td>').join("") + '<td><button type="button" class="btn btn-outline btn-sm" data-open-admin-application="' +
+      index + '" aria-label="' + escapeHtml("View details for " + columns[0]) + '">View details</button></td></tr>';
+  }).join("");
+  const html = '<table><thead><tr><th scope="col">Reference</th><th scope="col">Plan</th><th scope="col">Status</th>' +
+    '<th scope="col">Screening</th><th scope="col">Submitted</th><th scope="col">Action</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="6">No loaded applications match these filters.</td></tr>') + '</tbody></table>';
+  if (box.applicationTableMarkup !== html) {
+    const previous = box.contains(document.activeElement) ? document.activeElement.dataset.openAdminApplication : null;
+    box.innerHTML = html;
+    box.applicationTableMarkup = html;
+    if (previous != null) box.querySelector('[data-open-admin-application="' + previous + '"]')?.focus({preventScroll: true});
+  }
+  box.querySelectorAll("[data-open-admin-application]").forEach(button => {
+    button.onclick = () => showAdminApplicationDetail(items[Number(button.dataset.openAdminApplication)], screeningLabels);
+  });
+}
+
+function showAdminApplicationDetail(app, screeningLabels) {
+  const dialog = document.getElementById("admin-application-detail");
+  dialog.querySelector("h2").textContent = app.reference_no || app.ref_no || "Application";
+  const summary = dialog.querySelector("dl");
+  summary.replaceChildren();
+  Object.entries({
+    Plan: app.plan_name || "—", Status: app.status || "—", Screening: screeningLabels[app.screening?.background_state] || "No background status",
+    Submitted: formatDate(app.created_at)
+  }).forEach(([label, value]) => {
+    const term = document.createElement("dt");
+    const detail = document.createElement("dd");
+    term.textContent = label;
+    detail.textContent = value;
+    summary.append(term, detail);
+  });
+  dialog.querySelector("[data-open-application-report]").onclick = () => {
+    dialog.close();
+    openAdminApplicationReport(app.id);
+  };
+  dialog.showModal();
 }
 
 function openAdminApplicationReport(id) {
@@ -925,9 +961,11 @@ function openAdminApplicationReport(id) {
   showTab("reports");
   setReportSubTab("applications");
   resetAdminReportFilters();
-  const reference = app.reference_no || app.ref_no;
-  const row = Array.from(document.querySelectorAll("#report-table-wrap tbody tr"))
-    .find(item => reference && item.cells[0]?.textContent.trim() === reference);
+  const reference = String(app.reference_no || app.ref_no || "-").trim();
+  const rows = document.querySelectorAll("#report-table-wrap tbody tr");
+  const candidate = rows[adminApps.indexOf(app)];
+  const row = candidate?.cells[0]?.textContent.trim() === reference ? candidate : null;
+  if (row) row.setAttribute("data-selected-application", "");
   const target = row || document.getElementById("main-content");
   target.tabIndex = -1;
   target.focus();
