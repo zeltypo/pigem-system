@@ -677,8 +677,17 @@ function verifyRecoveryPinCode() {
   const password = document.getElementById("rec-new-pw");
   const confirmation = document.getElementById("rec-new-pw2");
   [password, confirmation].forEach(input => input.addEventListener("input", () => {
-    validatePasswordConfirmation(password, confirmation);
+    validateRecoveryPasswordConfirmation(password, confirmation);
   }));
+}
+
+function validateRecoveryPasswordConfirmation(password, confirmation) {
+  if (confirmation.value && confirmation.value !== password.value) {
+    setFieldError(confirmation, "Passwords do not match.");
+    return false;
+  }
+  clearFieldError(confirmation);
+  return true;
 }
 
 function fillRecoveredLogin(val) {
@@ -701,7 +710,7 @@ async function confirmResetPassword() {
     setFieldError(confirmation, "Confirm your new password.");
     return;
   }
-  if (!validatePasswordConfirmation(password, confirmation)) return;
+  if (!validateRecoveryPasswordConfirmation(password, confirmation)) return;
 
   if (typeof isStrongPassword === "function" && !isStrongPassword(pw)) {
     if (typeof setFieldError === "function") setFieldError("rec-new-pw", "Password must be at least 8 characters with uppercase, lowercase, number, and special symbol.");
