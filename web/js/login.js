@@ -662,11 +662,11 @@ function verifyRecoveryPinCode() {
     '<p class="small muted mt">Identity verified for <b>' + escapeHtml(info.maskedEmail) + "</b>. Enter your new password below.</p>" +
     '<div class="mt">' +
       '<label for="rec-new-pw">New Password</label>' +
-      '<input id="rec-new-pw" type="password" data-pw-check="1" placeholder="Create strong password">' +
+      '<input id="rec-new-pw" type="password" autocomplete="new-password" data-pw-check="1" placeholder="Create strong password">' +
     "</div>" +
     '<div class="mt">' +
       '<label for="rec-new-pw2">Confirm New Password</label>' +
-      '<input id="rec-new-pw2" type="password" placeholder="Repeat new password">' +
+      '<input id="rec-new-pw2" type="password" autocomplete="new-password" placeholder="Repeat new password">' +
     "</div>" +
     '<div class="row between mt-big">' +
       '<button type="button" class="btn" onclick="closePopup()">Cancel</button>' +
@@ -674,6 +674,11 @@ function verifyRecoveryPinCode() {
     "</div>",
     { showCloseX: true, closeOnBackdrop: true }
   );
+  const password = document.getElementById("rec-new-pw");
+  const confirmation = document.getElementById("rec-new-pw2");
+  [password, confirmation].forEach(input => input.addEventListener("input", () => {
+    validatePasswordConfirmation(password, confirmation);
+  }));
 }
 
 function fillRecoveredLogin(val) {
@@ -689,18 +694,19 @@ async function confirmResetPassword() {
   }
   var info = _recoveryState.account;
   if (!info) return;
-  var pw = document.getElementById("rec-new-pw").value;
-  var pw2 = document.getElementById("rec-new-pw2").value;
+  var password = document.getElementById("rec-new-pw");
+  var confirmation = document.getElementById("rec-new-pw2");
+  var pw = password.value;
+  if (!confirmation.value) {
+    setFieldError(confirmation, "Confirm your new password.");
+    return;
+  }
+  if (!validatePasswordConfirmation(password, confirmation)) return;
 
   if (typeof isStrongPassword === "function" && !isStrongPassword(pw)) {
     if (typeof setFieldError === "function") setFieldError("rec-new-pw", "Password must be at least 8 characters with uppercase, lowercase, number, and special symbol.");
     return;
   }
-  if (pw !== pw2) {
-    if (typeof setFieldError === "function") setFieldError("rec-new-pw2", "New Password and Confirm Password do not match.");
-    return;
-  }
-
   try {
     await dbFinishPasswordReset(info.email, info.code, pw);
     loginAttempts = 0;

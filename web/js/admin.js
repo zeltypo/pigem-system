@@ -84,7 +84,7 @@ async function refreshAdminData() {
     { label: "Manual review", value: screeningCounts.failed, color: "#b45309" },
     { label: "No background status", value: screeningCounts.other, color: "#6b7280" }
   ], "No application screening records are available.");
-  renderCalendar("admin-full-calendar", adminApps);
+  renderDatedApplicationReport("admin-full-calendar", adminApps);
 
   renderMaintState();
   await renderAiState();
@@ -1019,10 +1019,10 @@ function openAdminApplicationReport(id) {
   showTab("reports");
   setReportSubTab("applications");
   resetAdminReportFilters();
-  const reference = String(app.reference_no || app.ref_no || "-").trim();
-  const rows = document.querySelectorAll("#report-table-wrap tbody tr");
-  const candidate = rows[adminApps.indexOf(app)];
-  const row = candidate?.cells[0]?.textContent.trim() === reference ? candidate : null;
+  const wrap = document.getElementById("report-table-wrap");
+  const index = adminApps.indexOf(app);
+  renderReportTable(wrap, getActiveReportData(), -1, index);
+  const row = wrap.querySelector("[data-report-row=\"" + index + "\"]");
   if (row) row.setAttribute("data-selected-application", "");
   const target = row || document.getElementById("main-content");
   target.tabIndex = -1;
@@ -1035,6 +1035,10 @@ function onReportTimeframeChange() {
   var mWrap = document.getElementById("rep-month-wrap");
   if (dWrap) dWrap.classList.toggle("hidden", tf !== "daily");
   if (mWrap) mWrap.classList.toggle("hidden", tf !== "monthly");
+  document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
+  if (tf === "yearly" && !document.getElementById("rep-year").value) {
+    document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
+  }
   renderAdminReport();
 }
 
@@ -1048,9 +1052,7 @@ function matchesReportTimeframe(isoDateStr) {
 function getActiveReportData() {
   var filterVal = document.getElementById("rep-filter-status") ? document.getElementById("rep-filter-status").value : "all";
   var tf = document.getElementById("rep-timeframe") ? document.getElementById("rep-timeframe").value : "all";
-  var tfLabel = tf === "daily"
-    ? ("Daily (" + (document.getElementById("rep-date").value || getLocalTodayIso()) + ")")
-    : (tf === "monthly" ? ("Monthly (" + (document.getElementById("rep-month").value || getLocalMonthIso()) + ")") : "All Time");
+  var tfLabel = getReportTimeframeLabel(tf, document.getElementById("rep-date").value, document.getElementById("rep-month").value);
 
   if (activeReportSubTab === "api") {
     var apiRows = lastApiReportRows.filter(function (item) {
@@ -1078,7 +1080,7 @@ function getActiveReportData() {
       ],
       columns: ["Service / Endpoint", "Health Status", "Checked Date", "Technical Detail"],
       rows: apiRows.map(function (it) {
-        return [it.name, it.status, formatDate(it.checked_at), it.detail];
+        return [it.name, it.status, formatReportDate(it.checked_at), it.detail];
       }),
       badges: apiRows.map(function (it) { return it.badge; })
     };
@@ -1122,7 +1124,7 @@ function getActiveReportData() {
           u.role === "customer" ? (u.email || "-") : "Internal (Username Only)",
           String(u.role || "").toUpperCase(),
           u.active ? "Active" : "Disabled",
-          u.created_at ? formatDate(u.created_at) : "-"
+          u.created_at ? formatReportDate(u.created_at) : "-"
         ];
       }),
       badges: []
@@ -1135,10 +1137,7 @@ function getActiveReportData() {
     if (filterVal === "Approved") return a.status === "Approved" || a.status === "Submitted to Provider";
     return a.status === filterVal;
   });
-  var aPend = appRows.filter(function (a) { return a.status === "Pending Review" || a.status === "Under Agent Review" || a.status === "Encoding"; }).length;
-  var aFix = appRows.filter(function (a) { return a.status === "Needs Correction"; }).length;
-  var aApp = appRows.filter(function (a) { return a.status === "Approved" || a.status === "Submitted to Provider"; }).length;
-  var aRej = appRows.filter(function (a) { return a.status === "Rejected"; }).length;
+  var statuses = reportApplicationStatuses(appRows);
 
   return {
     title: "Applications Report",
@@ -1146,18 +1145,8 @@ function getActiveReportData() {
     pieTitle: "Applications by Status",
     barTitle: "Application Volume Summary",
     pieCenter: "Apps",
-    pieSlices: [
-      { label: "Pending / Encoding", value: aPend, color: "#2563eb" },
-      { label: "Needs Correction", value: aFix, color: "#d97706" },
-      { label: "Approved", value: aApp, color: "#15803d" },
-      { label: "Rejected", value: aRej, color: "#dc2626" }
-    ],
-    barRows: [
-      { label: "Pending / Encoding", value: aPend, color: "#2563eb" },
-      { label: "Needs Correction", value: aFix, color: "#d97706" },
-      { label: "Approved", value: aApp, color: "#15803d" },
-      { label: "Rejected", value: aRej, color: "#dc2626" }
-    ],
+    pieSlices: statuses,
+    barRows: statuses,
     columns: ["Reference No.", "Applicant Name", "Plan", "City", "Assigned Agent", "Status", "Submitted At"],
     rows: appRows.map(function (a) {
       return [
@@ -1167,7 +1156,7 @@ function getActiveReportData() {
         a.city || "-",
         a.assigned_agent || "Unassigned",
         a.status || "-",
-        formatDate(a.created_at)
+        formatReportDate(a.created_at)
       ];
     }),
     badges: []
@@ -1193,6 +1182,7 @@ function resetAdminReportFilters() {
   var dEl = document.getElementById("rep-date");
   var mEl = document.getElementById("rep-month");
   var fEl = document.getElementById("rep-filter-status");
+  document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
   if (tfEl) tfEl.value = "all";
   if (dEl) dEl.value = getLocalTodayIso();
   if (mEl) mEl.value = getLocalMonthIso();

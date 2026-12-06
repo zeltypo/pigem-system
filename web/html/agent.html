@@ -157,13 +157,12 @@
 
 
 
-      <section id="tab-reports" class="hidden">
-        <div class="card" style="margin-bottom:18px"><h3>Application Calendar Report</h3><div id="agent-report-calendar"></div></div>
+      <section id="tab-reports" class="hidden reports-workspace">
         <div class="card" style="margin-bottom:18px">
           <div class="row between" style="align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Agent Reports and Analytics</h2>
-              <p class="muted" style="font-size:13px">Review verification volume, handled applications, and referral link performance with daily or monthly filters.</p>
+              <p class="muted" style="font-size:13px">Review your applications, assigned work, and referral links.</p>
             </div>
           </div>
 
@@ -175,11 +174,12 @@
 
           <div class="report-controls no-print">
             <div class="field">
-              <label for="rep-timeframe">Timeframe</label>
+              <label for="rep-timeframe">Report period</label>
               <select id="rep-timeframe" onchange="onAgentReportTimeframeChange()">
                 <option value="all">All Time</option>
                 <option value="daily">Daily Report</option>
                 <option value="monthly">Monthly Report</option>
+                <option value="yearly">Yearly Report</option>
               </select>
             </div>
             <div class="field hidden" id="rep-date-wrap">
@@ -189,6 +189,10 @@
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>
               <input id="rep-month" type="month" onchange="renderAgentReport()" />
+            </div>
+            <div class="field hidden" id="rep-year-wrap">
+              <label for="rep-year">Year</label>
+              <input id="rep-year" type="number" min="1900" max="9999" step="1" onchange="renderAgentReport()" />
             </div>
             <div class="field">
               <label for="rep-filter-status">Filter</label>
@@ -201,11 +205,13 @@
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px;vertical-align:-2px;"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print Report
               </button>
               <button type="button" class="btn btn-dark btn-sm" onclick="downloadFormattedAgentReport()">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px;vertical-align:-2px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Download Report
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px;vertical-align:-2px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Download PDF
               </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="exportAgentReportCsv()">Export CSV</button>
             </div>
           </div>
 
+          <p class="small muted" data-report-load-state role="status">Loading report records…</p>
           <div id="rep-summary-header" class="notice mt" style="margin-bottom:16px"></div>
 
           <div class="report-charts-grid">
@@ -219,11 +225,16 @@
             </div>
           </div>
 
-          <div class="table-wrap" id="report-table-wrap"></div>
+          <div class="table-wrap" id="report-table-wrap" tabindex="0" aria-label="Report records"></div>
 
           <div class="row no-print" style="justify-content:flex-end; margin-top:14px">
             <button type="button" class="btn btn-outline btn-sm" onclick="resetAgentReportFilters()">Reset Filters</button>
           </div>
+        </div>
+        <div class="card dated-report-card">
+          <h2>Assigned applications by date</h2>
+          <p class="small muted">Choose a period to see the applications received in Manila time.</p>
+          <div id="agent-report-calendar"></div>
         </div>
       </section>
 

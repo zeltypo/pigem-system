@@ -597,16 +597,9 @@ function renderProfileDrawer(user) {
   const newPassword = box.querySelector("#prof-pw-new");
   const confirmation = box.querySelector("#prof-pw-confirm");
   [newPassword, confirmation].forEach(input => {
-    input.addEventListener("input", () => validateProfilePasswordConfirmation(newPassword, confirmation));
+    input.addEventListener("input", () => validatePasswordConfirmation(newPassword, confirmation));
   });
   reflectAccountSection();
-}
-
-function validateProfilePasswordConfirmation(newPassword, confirmation) {
-  const mismatch = confirmation.value !== "" && confirmation.value !== newPassword.value;
-  if (mismatch) setFieldError(confirmation, "Passwords do not match");
-  else clearFieldError(confirmation);
-  return !mismatch;
 }
 
 var pendingAvatarDataUrl = "";
@@ -685,7 +678,7 @@ async function confirmDirectProfilePassword() {
   var curPw = curEl ? curEl.value : "";
   var newPw = newEl ? newEl.value : "";
   var confirmEl = document.getElementById("prof-pw-confirm");
-  const matches = validateProfilePasswordConfirmation(newEl, confirmEl);
+  const matches = validatePasswordConfirmation(newEl, confirmEl);
   if (!curPw) {
     if (typeof setFieldError === "function") setFieldError("prof-pw-current", "Please enter your current password.");
     else showMsg("prof-pw-msg", "error", "Please enter your current password.");
@@ -863,6 +856,10 @@ function renderOverviewIntake(boxId, apps) {
 function renderBars(boxId, rows) {
   var box = document.getElementById(boxId);
   if (!box) return;
+  if (!rows.length || rows.every(row => !row.value)) {
+    box.innerHTML = '<p class="small muted">No matching values to chart.</p>';
+    return;
+  }
   var maxVal = 1;
   for (var i = 0; i < rows.length; i++) {
     if (rows[i].value > maxVal) maxVal = rows[i].value;
@@ -871,10 +868,12 @@ function renderBars(boxId, rows) {
   for (var j = 0; j < rows.length; j++) {
     var r = rows[j];
     var pct = Math.round((r.value / maxVal) * 100);
-    html += '<div class="bar-row">' +
+    var inside = pct >= 30 && r.value > 0;
+    html += '<div class="bar-row report-bar-row">' +
       '<span>' + escapeHtml(r.label) + '</span>' +
-      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%; background:' + (r.color || "#c8102e") + '"></div></div>' +
-      '<b>' + r.value + '</b>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%">' +
+      (inside ? '<b>' + escapeHtml(r.value) + '</b>' : '') + '</div></div>' +
+      (inside ? '<span></span>' : '<b>' + escapeHtml(r.value) + '</b>') +
       '</div>';
   }
   html += '</div>';
@@ -902,324 +901,193 @@ function renderColumns(boxId, cols) {
   box.innerHTML = html;
 }
 
-var _pigemCalendarState = {};
 
-function _getPigemCalendarState(boxId, apps) {
-  var now = new Date();
-  if (!_pigemCalendarState[boxId]) {
-    _pigemCalendarState[boxId] = {
-      year: now.getFullYear(),
-      month: now.getMonth(),
-      selectedDay: now.getDate(),
-      reportMode: "monthly",
-      showTable: false,
-      apps: apps || []
-    };
-  } else if (apps) {
-    _pigemCalendarState[boxId].apps = apps;
-  }
-  var st = _pigemCalendarState[boxId];
-  var maxDay = new Date(st.year, st.month + 1, 0).getDate();
-  if (st.selectedDay > maxDay) st.selectedDay = maxDay;
-  if (st.selectedDay < 1) st.selectedDay = 1;
-  return st;
+const datedApplicationReports = new Map();
+const reportDateTime = new Intl.DateTimeFormat("en-PH", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila"
+});
+
+function formatReportDate(value) {
+  return overviewDateKey(value) ? reportDateTime.format(new Date(value)) : "-";
 }
 
-function changePigemCalendarMonth(boxId, delta) {
-  var st = _getPigemCalendarState(boxId);
-  var nextDate = new Date(st.year, st.month + Number(delta || 0), 1);
-  st.year = nextDate.getFullYear();
-  st.month = nextDate.getMonth();
-  var maxDay = new Date(st.year, st.month + 1, 0).getDate();
-  if (st.selectedDay > maxDay) st.selectedDay = maxDay;
-  renderCalendar(boxId, st.apps);
+function datedReportPeriod(state) {
+  const input = state[state.period.value];
+  return input.validity.valid && input.value ? input.value : input.defaultValue;
 }
 
-function setPigemCalendarMonth(boxId, monthVal) {
-  var st = _getPigemCalendarState(boxId);
-  var m = parseInt(monthVal, 10);
-  if (!isNaN(m) && m >= 0 && m <= 11) {
-    st.month = m;
-    var maxDay = new Date(st.year, st.month + 1, 0).getDate();
-    if (st.selectedDay > maxDay) st.selectedDay = maxDay;
-    renderCalendar(boxId, st.apps);
-  }
-}
-
-function setPigemCalendarYear(boxId, yearVal) {
-  var st = _getPigemCalendarState(boxId);
-  var y = parseInt(yearVal, 10);
-  if (!isNaN(y) && y >= 2000 && y <= 2100) {
-    st.year = y;
-    var maxDay = new Date(st.year, st.month + 1, 0).getDate();
-    if (st.selectedDay > maxDay) st.selectedDay = maxDay;
-    renderCalendar(boxId, st.apps);
-  }
-}
-
-function resetPigemCalendarToday(boxId) {
-  var st = _getPigemCalendarState(boxId);
-  var now = new Date();
-  st.year = now.getFullYear();
-  st.month = now.getMonth();
-  st.selectedDay = now.getDate();
-  st.reportMode = "daily";
-  renderCalendar(boxId, st.apps);
-}
-
-function selectPigemCalendarDay(boxId, dayNum) {
-  var st = _getPigemCalendarState(boxId);
-  st.selectedDay = Number(dayNum) || 1;
-  st.reportMode = "daily";
-  renderCalendar(boxId, st.apps);
-}
-
-function setPigemCalendarReportMode(boxId, mode) {
-  var st = _getPigemCalendarState(boxId);
-  if (["daily", "monthly", "yearly"].indexOf(mode) !== -1) {
-    st.reportMode = mode;
-    renderCalendar(boxId, st.apps);
-  }
-}
-
-function onPigemCalendarDateInput(boxId, ymd) {
-  if (!ymd) return;
-  var parts = String(ymd).split("-");
-  if (parts.length !== 3) return;
-  var st = _getPigemCalendarState(boxId);
-  st.year = parseInt(parts[0], 10) || st.year;
-  st.month = Math.max(0, Math.min(11, (parseInt(parts[1], 10) || 1) - 1));
-  st.selectedDay = parseInt(parts[2], 10) || 1;
-  st.reportMode = "daily";
-  renderCalendar(boxId, st.apps);
-}
-
-function togglePigemCalendarReportTable(boxId) {
-  var st = _getPigemCalendarState(boxId);
-  st.showTable = !st.showTable;
-  renderCalendar(boxId, st.apps);
-}
-
-function _buildPigemCalendarReportPayload(boxId) {
-  var st = _getPigemCalendarState(boxId);
-  var monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  var list = Array.isArray(st.apps) ? st.apps : [];
-  var mode = st.reportMode || "monthly";
-  var ymdStr = st.year + "-" + String(st.month + 1).padStart(2, "0") + "-" + String(st.selectedDay).padStart(2, "0");
-
-  var matched = list.filter(function (a) {
-    if (!a || !a.created_at) return false;
-    var d = new Date(a.created_at);
-    if (isNaN(d.getTime())) return false;
-    if (mode === "daily") {
-      return d.getFullYear() === st.year && d.getMonth() === st.month && d.getDate() === st.selectedDay;
-    }
-    if (mode === "monthly") {
-      return d.getFullYear() === st.year && d.getMonth() === st.month;
-    }
-    if (mode === "yearly") {
-      return d.getFullYear() === st.year;
-    }
-    return true;
+function reportApplicationStatuses(apps) {
+  const counts = new Map();
+  const palette = ["#2563eb", "#15803d", "#d97706", "#dc2626", "#7c3aed", "#0284c7"];
+  apps.forEach(app => {
+    const label = app.status || "No status recorded";
+    counts.set(label, (counts.get(label) || 0) + 1);
   });
+  return Array.from(counts, ([label, value], i) => ({label, value, color: palette[i % palette.length]}));
+}
 
-  var label = mode === "daily"
-    ? ("Daily Report — " + monthNames[st.month] + " " + st.selectedDay + ", " + st.year + " (" + ymdStr + ")")
-    : (mode === "monthly"
-      ? ("Monthly Report — " + monthNames[st.month] + " " + st.year)
-      : ("Yearly Report — " + st.year));
-
-  var cntPend = matched.filter(function (a) { return a.status === "Pending Review" || a.status === "Under Agent Review"; }).length;
-  var cntEnc  = matched.filter(function (a) { return a.status === "Encoding"; }).length;
-  var cntFix  = matched.filter(function (a) { return a.status === "Needs Correction"; }).length;
-  var cntApp  = matched.filter(function (a) { return a.status === "Approved" || a.status === "Submitted to Provider" || a.status === "Installed"; }).length;
-  var cntRej  = matched.filter(function (a) { return a.status === "Rejected"; }).length;
-
-  var slices = [
-    { label: "Pending / Review", value: cntPend, color: "#2563eb" },
-    { label: "Encoding", value: cntEnc, color: "#0284c7" },
-    { label: "Needs Correction", value: cntFix, color: "#d97706" },
-    { label: "Approved", value: cntApp, color: "#15803d" },
-    { label: "Rejected", value: cntRej, color: "#dc2626" }
-  ];
-
-  var columns = ["Reference No.", "Applicant Name", "Plan", "City", "Assigned Agent", "Status", "Submitted At"];
-  var rows = matched.map(function (a) {
-    return [
-      a.reference_no || a.ref_no || "-",
-      a.full_name || "-",
-      a.plan_name || "-",
-      a.city || "-",
-      a.assigned_agent || "Unassigned",
-      a.status || "-",
-      typeof formatDate === "function" ? formatDate(a.created_at) : (a.created_at || "-")
-    ];
-  });
-
-  var fileSuffix = mode === "daily"
-    ? ymdStr
-    : (mode === "monthly" ? (st.year + "-" + String(st.month + 1).padStart(2, "0")) : String(st.year));
-
+function buildDatedApplicationReport(state) {
+  const mode = state.period.value;
+  const period = datedReportPeriod(state);
+  const status = state.status.value;
+  const matched = state.apps.filter(app => overviewDateKey(app.created_at).startsWith(period) &&
+    (!status || app.status === status));
   return {
-    title: "Calendar Applications Report (" + mode.charAt(0).toUpperCase() + mode.slice(1) + ")",
-    timeframeLabel: label,
-    mode: mode,
-    ymdStr: ymdStr,
-    matched: matched,
-    counts: { total: matched.length, pending: cntPend, encoding: cntEnc, correction: cntFix, approved: cntApp, rejected: cntRej },
-    slices: slices,
-    columns: columns,
-    rows: rows,
-    fileBase: "PIGEM-calendar-" + mode + "-" + fileSuffix
+    title: "Applications by date",
+    timeframeLabel: period + " · Asia/Manila" + (status ? " · " + status : ""),
+    matched,
+    slices: reportApplicationStatuses(matched),
+    columns: ["Reference No.", "Applicant Name", "Plan", "City", "Assigned Agent", "Status", "Submitted At"],
+    rows: matched.map(app => [app.reference_no || app.ref_no || "-", app.full_name || "-",
+      app.plan_name || "-", app.city || "-", app.assigned_agent || "Unassigned",
+      app.status || "-", formatReportDate(app.created_at)]),
+    fileBase: "PIGEM-applications-" + period
   };
 }
 
-function exportPigemCalendarReport(boxId, action) {
-  var payload = _buildPigemCalendarReportPayload(boxId);
-  if (action === "csv") {
-    exportReportToCsv(payload.columns, payload.rows, payload.fileBase + ".csv");
-    return;
-  }
-  if (action === "print") {
-    exportDashboardReport(payload.title, payload.timeframeLabel, payload.slices, payload.columns, payload.rows, payload.fileBase + ".pdf", true);
-    return;
-  }
-  exportDashboardReport(payload.title, payload.timeframeLabel, payload.slices, payload.columns, payload.rows, payload.fileBase + ".pdf", false);
-}
-
-function renderCalendar(boxId, apps) {
-  var box = document.getElementById(boxId);
+function renderDatedApplicationReport(boxId, apps) {
+  const box = document.getElementById(boxId);
   if (!box) return;
-  var simple = ["agent-calendar", "mgr-calendar", "admin-overview-calendar"].includes(boxId);
-  var st = _getPigemCalendarState(boxId, apps);
-  var now = new Date();
-  var year = st.year;
-  var month = st.month;
-  var monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  var firstDay = new Date(year, month, 1).getDay();
-  var daysInMonth = new Date(year, month + 1, 0).getDate();
-
-  var byDay = {};
-  var list = st.apps || [];
-  var minYear = Math.min(2024, now.getFullYear() - 2, year);
-  var maxYear = Math.max(now.getFullYear() + 2, year);
-  for (var i = 0; i < list.length; i++) {
-    var d = new Date(list[i].created_at);
-    if (!isNaN(d.getTime())) {
-      var dy = d.getFullYear();
-      if (dy < minYear) minYear = dy;
-      if (dy > maxYear) maxYear = dy;
-      if (dy === year && d.getMonth() === month) {
-        var dayNum = d.getDate();
-        byDay[dayNum] = (byDay[dayNum] || 0) + 1;
-      }
-    }
+  let state = datedApplicationReports.get(box);
+  if (!state) {
+    box.innerHTML = '<div class="report-controls"><label>Report period<select data-period>' +
+      '<option value="daily">Daily</option><option value="monthly" selected>Monthly</option><option value="yearly">Yearly</option></select></label>' +
+      '<label data-date-field>Date<input type="date" data-daily></label>' +
+      '<label data-date-field>Month<input type="month" data-monthly></label>' +
+      '<label data-date-field>Year<input type="number" min="1900" max="9999" step="1" data-yearly></label>' +
+      '<label>Status<select data-status aria-label="Application status"></select></label>' +
+      '<label class="check"><input type="checkbox" data-compare> Compare with previous period</label></div>' +
+      '<p class="report-total" role="status"></p><p class="small muted" data-comparison hidden></p><div class="dated-report-trend"></div>' +
+      '<div class="report-actions"><button type="button" class="btn btn-outline btn-sm" data-table-toggle aria-expanded="false">View Table</button>' +
+      '<button type="button" class="btn btn-outline btn-sm" data-export="csv">Export CSV</button>' +
+      '<button type="button" class="btn btn-outline btn-sm" data-export="print">Print</button>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-export="pdf">Download PDF</button></div>' +
+      '<div class="dated-report-results" hidden><div class="table-wrap" tabindex="0" aria-label="Application report table"></div></div>';
+    state = Object.fromEntries(["period", "daily", "monthly", "yearly", "status", "compare"].map(key =>
+      [key, box.querySelector("[data-" + key + "]")]));
+    datedApplicationReports.set(box, state);
+    const today = getLocalTodayIso();
+    state.daily.defaultValue = today;
+    state.monthly.defaultValue = today.slice(0, 7);
+    state.yearly.defaultValue = today.slice(0, 4);
+    box.addEventListener("change", event => {
+      if (Object.values(state).includes(event.target)) updateDatedApplicationReport(box, state);
+    });
+    const results = box.querySelector(".dated-report-results");
+    const toggle = box.querySelector("[data-table-toggle]");
+    toggle.onclick = () => {
+      results.hidden = !results.hidden;
+      toggle.setAttribute("aria-expanded", String(!results.hidden));
+      toggle.textContent = results.hidden ? "View Table" : "Hide Table";
+      if (!results.hidden) updateDatedApplicationReport(box, state);
+    };
+    box.querySelectorAll("[data-export]").forEach(button => {
+      button.onclick = () => {
+        const report = buildDatedApplicationReport(state);
+        const action = button.dataset.export;
+        if (action === "csv") exportReportToCsv(report.columns, report.rows, report.fileBase + ".csv");
+        else exportDashboardReport(report.title, report.timeframeLabel, report.slices,
+          report.columns, report.rows, report.fileBase + ".pdf", action === "print");
+      };
+    });
   }
-
-  var safeBoxId = escapeHtml(boxId);
-  var monthOpts = "";
-  for (var m = 0; m < 12; m++) {
-    monthOpts += '<option value="' + m + '"' + (m === month ? " selected" : "") + '>' + monthNames[m] + '</option>';
+  state.apps = apps;
+  const statuses = [...new Set(apps.map(app => app.status).filter(Boolean))].sort();
+  const options = '<option value="">All statuses</option>' + statuses.map(status =>
+    '<option value="' + escapeHtml(status) + '">' + escapeHtml(status) + '</option>').join("");
+  if (state.options !== options) {
+    const current = state.status.value;
+    state.status.innerHTML = options;
+    state.status.value = statuses.includes(current) ? current : "";
+    state.options = options;
   }
-  var yearOpts = "";
-  for (var y = minYear; y <= maxYear; y++) {
-    yearOpts += '<option value="' + y + '"' + (y === year ? " selected" : "") + '>' + y + '</option>';
-  }
-
-  var html =
-    '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">' +
-      '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-        '<button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px;font-weight:700" title="Previous Month" onclick="changePigemCalendarMonth(\'' + safeBoxId + '\', -1)">&larr; Prev</button>' +
-        '<select aria-label="Select Month" style="padding:5px 8px;border-radius:8px;border:1px solid var(--line);font-weight:700;background:var(--card);color:var(--text)" onchange="setPigemCalendarMonth(\'' + safeBoxId + '\', this.value)">' + monthOpts + '</select>' +
-        '<select aria-label="Select Year" style="padding:5px 8px;border-radius:8px;border:1px solid var(--line);font-weight:700;background:var(--card);color:var(--text)" onchange="setPigemCalendarYear(\'' + safeBoxId + '\', this.value)">' + yearOpts + '</select>' +
-        '<button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px;font-weight:700" title="Next Month" onclick="changePigemCalendarMonth(\'' + safeBoxId + '\', 1)">Next &rarr;</button>' +
-        '<button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px;font-size:11.5px" onclick="resetPigemCalendarToday(\'' + safeBoxId + '\')">Today</button>' +
-      '</div>' +
-      '<span class="muted" style="font-size:12px">Today: ' + monthNames[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear() + '</span>' +
-    '</div>';
-
-  if (simple) html = '<div class="row between" style="align-items:center;margin-bottom:10px">' +
-    '<button type="button" class="btn btn-outline btn-sm" aria-label="Previous month" onclick="changePigemCalendarMonth(\'' + safeBoxId + '\', -1)">&larr; Prev</button>' +
-    '<b>' + monthNames[month] + ' ' + year + '</b>' +
-    '<button type="button" class="btn btn-outline btn-sm" aria-label="Next month" onclick="changePigemCalendarMonth(\'' + safeBoxId + '\', 1)">Next &rarr;</button></div>';
-  html += '<div class="calendar">';
-  var dows = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-  for (var w = 0; w < 7; w++) {
-    html += '<div class="dow">' + dows[w] + '</div>';
-  }
-  for (var blank = 0; blank < firstDay; blank++) {
-    html += '<div class="day" style="opacity:0.35"></div>';
-  }
-  for (var day = 1; day <= daysInMonth; day++) {
-    var isToday = (year === now.getFullYear() && month === now.getMonth() && day === now.getDate());
-    var isSelected = (day === st.selectedDay);
-    var count = byDay[day] || 0;
-    var selStyle = isSelected
-      ? "cursor:pointer;outline:2px solid #c8102e;background:rgba(200,16,46,0.07);"
-      : "cursor:pointer;";
-    html += '<div class="day' + (isToday ? ' today' : '') + '"' + (simple ? '' : ' style="' + selStyle + '" title="View daily report" onclick="selectPigemCalendarDay(\'' + safeBoxId + '\', ' + day + ')"') + '>' +
-      '<b>' + day + '</b>' +
-      (count > 0 ? '<div class="dot">' + count + ' app' + (count > 1 ? 's' : '') + '</div>' : '') +
-      '</div>';
-  }
-  html += '</div>';
-
-  if (simple) { box.innerHTML = html; return; }
-  var rep = _buildPigemCalendarReportPayload(boxId);
-  var mode = rep.mode;
-
-  html +=
-    '<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
-        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-          '<b style="font-size:13px">Calendar Application Report:</b>' +
-          '<button type="button" class="btn btn-sm btn-selection" aria-pressed="\' + (mode === "daily") + \'" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'daily\')">Daily</button>' +
-          '<button type="button" class="btn btn-sm btn-selection" aria-pressed="\' + (mode === "monthly") + \'" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'monthly\')">Monthly</button>' +
-          '<button type="button" class="btn btn-sm btn-selection" aria-pressed="\' + (mode === "yearly") + \'" style="padding:3px 10px;font-size:12px" onclick="setPigemCalendarReportMode(\'' + safeBoxId + '\', \'yearly\')">Yearly</button>' +
-          (mode === "daily"
-            ? '<input type="date" aria-label="Select exact day" value="' + escapeHtml(rep.ymdStr) + '" style="padding:3px 8px;border-radius:6px;border:1px solid var(--line);font-size:12px" onchange="onPigemCalendarDateInput(\'' + safeBoxId + '\', this.value)" />'
-            : '') +
-        '</div>' +
-        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-          '<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="togglePigemCalendarReportTable(\'' + safeBoxId + '\')">' + (st.showTable ? "Hide Table" : "View Table (" + rep.counts.total + ")") + '</button>' +
-          '<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="exportPigemCalendarReport(\'' + safeBoxId + '\', \'csv\')">Export CSV</button>' +
-          '<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="exportPigemCalendarReport(\'' + safeBoxId + '\', \'print\')">Print</button>' +
-          '<button type="button" class="btn btn-primary btn-sm" style="padding:3px 10px;font-size:11.5px" onclick="exportPigemCalendarReport(\'' + safeBoxId + '\', \'pdf\')">Download PDF Report</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="small" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:var(--soft);border:1px solid var(--line)">' +
-        '<b>' + escapeHtml(rep.timeframeLabel) + ':</b>' +
-        '<span class="badge badge-gray">Total: ' + rep.counts.total + '</span>' +
-        '<span class="badge badge-blue">Pending/Review: ' + rep.counts.pending + '</span>' +
-        '<span class="badge badge-blue">Encoding: ' + rep.counts.encoding + '</span>' +
-        '<span class="badge badge-yellow">Needs Correction: ' + rep.counts.correction + '</span>' +
-        '<span class="badge badge-green">Approved: ' + rep.counts.approved + '</span>' +
-        '<span class="badge badge-red">Rejected: ' + rep.counts.rejected + '</span>' +
-      '</div>';
-
-  if (st.showTable) {
-    html += '<div class="table-wrap" style="margin-top:8px;max-height:240px;overflow:auto"><table><thead><tr>';
-    for (var c = 0; c < rep.columns.length; c++) {
-      html += '<th>' + escapeHtml(rep.columns[c]) + '</th>';
-    }
-    html += '</tr></thead><tbody>';
-    if (!rep.rows.length) {
-      html += '<tr><td colspan="' + rep.columns.length + '" class="muted" style="text-align:center;padding:12px">No applications recorded for this ' + escapeHtml(mode) + ' period.</td></tr>';
-    } else {
-      for (var r = 0; r < rep.rows.length; r++) {
-        html += '<tr>';
-        for (var k = 0; k < rep.rows[r].length; k++) {
-          html += '<td>' + (k === 0 ? '<b>' + escapeHtml(rep.rows[r][k]) + '</b>' : escapeHtml(rep.rows[r][k])) + '</td>';
-        }
-        html += '</tr>';
-      }
-    }
-    html += '</tbody></table></div>';
-  }
-
-  html += '</div>';
-  box.innerHTML = html;
+  updateDatedApplicationReport(box, state);
 }
+
+function updateDatedApplicationReport(box, state) {
+  const mode = state.period.value;
+  ["daily", "monthly", "yearly"].forEach(key => {
+    state[key].parentElement.hidden = key !== mode;
+  });
+  const report = buildDatedApplicationReport(state);
+  box.querySelector(".report-total").textContent = report.rows.length + " matching applications · " + report.timeframeLabel;
+  const comparison = box.querySelector("[data-comparison]");
+  comparison.hidden = !state.compare.checked;
+  if (state.compare.checked) {
+    const period = datedReportPeriod(state);
+    const previous = mode === "yearly" ? String(Number(period) - 1) :
+      mode === "monthly" ? shiftOverviewDate(period + "-01", 0, -1).slice(0, 7) : shiftOverviewDate(period, -1);
+    const previousTotal = state.apps.filter(app => overviewDateKey(app.created_at).startsWith(previous) &&
+      (!state.status.value || app.status === state.status.value)).length;
+    comparison.textContent = previous + ": " + previousTotal + " matching applications. Comparison uses submitted dates and current statuses.";
+  }
+  renderReportTrend(box.querySelector(".dated-report-trend"), report.matched, mode, datedReportPeriod(state));
+  const results = box.querySelector(".dated-report-results");
+  if (!results.hidden) renderReportTable(results.querySelector(".table-wrap"), report, -1);
+}
+
+function renderReportTrend(box, records, mode, period) {
+  if (!records.length) {
+    box.innerHTML = '<p class="small muted">No applications match this period and status.</p>';
+    return;
+  }
+  if (mode === "daily") {
+    box.replaceChildren();
+    return;
+  }
+  const count = mode === "yearly" ? 12 : new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).getUTCDate();
+  const buckets = Array(count).fill(0);
+  records.forEach(record => {
+    const key = overviewDateKey(record.created_at);
+    const index = Number(mode === "yearly" ? key.slice(5, 7) : key.slice(8, 10)) - 1;
+    if (index >= 0 && index < count) buckets[index]++;
+  });
+  const max = Math.max(1, ...buckets);
+  const x = index => 22 + index * 556 / Math.max(1, count - 1);
+  const y = value => 98 - value * 80 / max;
+  const points = buckets.map((value, index) => x(index) + "," + y(value)).join(" ");
+  const labels = buckets.map((value, index) =>
+    '<li>' + (mode === "yearly" ? new Date(Date.UTC(2020, index, 1)).toLocaleString("en", {month: "short", timeZone: "UTC"}) : index + 1) +
+    ': ' + value + '</li>').join("");
+  box.innerHTML = '<h3>Applications received by ' + (mode === "yearly" ? "month" : "day") + '</h3>' +
+    '<svg viewBox="0 0 600 112" aria-hidden="true"><path d="M22 18V98H578" fill="none" stroke="currentColor" />' +
+    '<text x="0" y="22">' + max + '</text><text x="4" y="101">0</text>' +
+    '<polyline points="' + points + '" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" />' +
+    '</svg><div class="row between small muted"><span>' + (mode === "yearly" ? "Jan" : "Day 1") +
+    '</span><span>' + (mode === "yearly" ? "Dec" : "Day " + count) + '</span></div>' +
+    '<details><summary>Show chart values</summary><ul>' + labels + '</ul></details>';
+}
+
+function getLocalTodayIso() {
+  return overviewDateKey(Date.now());
+}
+
+function getLocalMonthIso() {
+  return getLocalTodayIso().slice(0, 7);
+}
+
+function reportYear() {
+  const year = document.getElementById("rep-year");
+  return year?.validity.valid && /^\d{4}$/.test(year.value) ? year.value : getLocalTodayIso().slice(0, 4);
+}
+
+function getReportTimeframeLabel(mode, day, month) {
+  if (mode === "daily") return "Daily (" + (day || getLocalTodayIso()) + ") · Asia/Manila";
+  if (mode === "monthly") return "Monthly (" + (month || getLocalMonthIso()) + ") · Asia/Manila";
+  if (mode === "yearly") return "Yearly (" + reportYear() + ") · Asia/Manila";
+  return "All dates · Asia/Manila";
+}
+
+function matchesReportTimeframeValue(value, mode, day, month) {
+  if (mode === "all") return true;
+  const key = overviewDateKey(value);
+  if (mode === "daily") return key === (day || getLocalTodayIso());
+  if (mode === "monthly") return key.startsWith(month || getLocalMonthIso());
+  if (mode === "yearly") return key.startsWith(reportYear());
+  return true;
+}
+
+
 
 window.addEventListener("DOMContentLoaded", function () {
   var splash = document.getElementById("splash");
@@ -1230,41 +1098,14 @@ window.addEventListener("DOMContentLoaded", function () {
   }
 });
 
-function getLocalTodayIso() {
-  var d = new Date();
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-}
-
-function getLocalMonthIso() {
-  var d = new Date();
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-}
-
-function getReportTimeframeLabel(tfMode, exactDate, monthStr) {
-  if (tfMode === "daily") return "Daily (" + (exactDate || getLocalTodayIso()) + ")";
-  if (tfMode === "monthly") return "Monthly (" + (monthStr || getLocalMonthIso()) + ")";
-  return "All Time";
-}
-
-function matchesReportTimeframeValue(isoStr, tfMode, exactDate, monthStr) {
-  if (tfMode === "all") return true;
-  if (!isoStr) return false;
-  var d = new Date(isoStr);
-  if (isNaN(d.getTime())) return false;
-  var localYmd = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  if (tfMode === "daily") return localYmd === (exactDate || getLocalTodayIso());
-  if (tfMode === "monthly") return localYmd.slice(0, 7) === (monthStr || getLocalMonthIso());
-  return true;
-}
-
 function renderDashReportView(opts) {
   var data = opts.data || {};
   var sumEl = document.getElementById(opts.summaryId);
   if (sumEl) {
-    sumEl.innerHTML = "<b>" + escapeHtml(data.title || "Report") + "</b> &mdash; Timeframe: <b>" +
-      escapeHtml(data.timeframeLabel || "All Time") + "</b> &bull; Total Matching Records: <b>" +
-      ((data.rows || []).length) + "</b>" +
-      (opts.actorLabel ? (" &bull; Generated by <b>" + escapeHtml(opts.actorLabel) + "</b>") : "");
+    sumEl.innerHTML = '<div><strong>' + (data.rows || []).length + '</strong><span>Matching records</span></div>' +
+      '<div><strong>' + escapeHtml(data.title || "Report") + '</strong><span>' +
+      escapeHtml(data.timeframeLabel || "All dates") + '</span></div>' +
+      (opts.actorLabel ? '<div><strong>' + escapeHtml(opts.actorLabel) + '</strong><span>Generated by</span></div>' : '');
   }
 
   var pTitle = document.getElementById(opts.pieTitleId);
@@ -1277,39 +1118,85 @@ function renderDashReportView(opts) {
 
   var wrap = document.getElementById(opts.tableWrapId);
   if (!wrap) return;
-  var cols = data.columns || [];
-  var rows = data.rows || [];
-  var badges = data.badges || [];
-  var badgeCol = typeof opts.badgeColIdx === "number" ? opts.badgeColIdx : -1;
-
-  var th = "<thead><tr>";
-  for (var c = 0; c < cols.length; c++) {
-    th += "<th>" + escapeHtml(cols[c]) + "</th>";
-  }
-  th += "</tr></thead>";
-
-  var tb = "<tbody>";
-  if (rows.length === 0) {
-    tb += '<tr><td colspan="' + Math.max(1, cols.length) + '" class="muted">No records found for this date/filter combination.</td></tr>';
-  } else {
-    for (var r = 0; r < rows.length; r++) {
-      tb += "<tr>";
-      for (var k = 0; k < rows[r].length; k++) {
-        var val = rows[r][k];
-        if (k === badgeCol && badges[r]) {
-          tb += '<td><span class="badge ' + badges[r] + '">' + escapeHtml(val) + '</span></td>';
-        } else if (k === 0) {
-          tb += '<td><b>' + escapeHtml(val) + '</b></td>';
-        } else {
-          tb += '<td>' + escapeHtml(val) + '</td>';
-        }
-      }
-      tb += "</tr>";
-    }
-  }
-  tb += "</tbody>";
-  wrap.innerHTML = "<table>" + th + tb + "</table>";
+  renderReportTable(wrap, data, opts.badgeColIdx);
 }
+
+
+function renderReportTable(wrap, data, badgeCol, focusIndex) {
+  let state = wrap.reportTable;
+  if (!state) {
+    const controls = document.createElement("div");
+    controls.className = "report-table-controls no-print";
+    controls.innerHTML = '<label>Search report rows<input type="search"></label>' +
+      '<label>Sort by<select data-sort></select></label>' +
+      '<label>Rows per page<select data-size><option>10</option><option>25</option><option>50</option></select></label>';
+    const pager = document.createElement("div");
+    pager.className = "application-pager no-print";
+    pager.innerHTML = '<p role="status"></p><div class="report-actions">' +
+      '<button type="button" class="btn btn-outline btn-sm">Previous</button>' +
+      '<button type="button" class="btn btn-outline btn-sm">Next</button></div>';
+    wrap.before(controls);
+    wrap.after(pager);
+    state = wrap.reportTable = {controls, pager, page: 0};
+    const update = (reset = false) => {
+      if (reset) state.page = 0;
+      renderReportTable(wrap, state.data, state.badgeCol);
+    };
+    controls.oninput = () => update(true);
+    pager.querySelector("button:first-child").onclick = () => { state.page--; update(); };
+    pager.querySelector("button:last-child").onclick = () => { state.page++; update(); };
+  }
+  state.data = data;
+  state.badgeCol = badgeCol;
+  const columns = data.columns || [];
+  const rows = data.rows || [];
+  const sort = state.controls.querySelector("[data-sort]");
+  const key = JSON.stringify([data.title, data.timeframeLabel]);
+  const search = state.controls.querySelector("input");
+  if (state.key !== key) {
+    sort.innerHTML = '<option value="">Report order</option>' + columns.map((label, index) =>
+      '<option value="' + index + '">' + escapeHtml(label) + ' (A–Z)</option>').join("");
+    state.key = key;
+    state.page = 0;
+    search.value = "";
+  }
+  if (focusIndex != null) {
+    search.value = "";
+    sort.value = "";
+  }
+  const query = search.value.trim().toLowerCase();
+  const matched = rows.map((row, index) => ({row, index})).filter(({row}) =>
+    !query || row.some(value => String(value ?? "").toLowerCase().includes(query)));
+  if (sort.value !== "") {
+    const col = Number(sort.value);
+    matched.sort((a, b) => String(a.row[col] ?? "").localeCompare(String(b.row[col] ?? ""), undefined, {numeric: true}));
+  }
+  const size = Number(state.controls.querySelector("[data-size]").value);
+  const pages = Math.max(1, Math.ceil(matched.length / size));
+  if (focusIndex != null) state.page = Math.floor(focusIndex / size);
+  state.page = Math.min(pages - 1, Math.max(0, state.page));
+  state.pager.querySelector("p").textContent = matched.length + " matching of " + rows.length +
+    " report rows · Page " + (state.page + 1) + " of " + pages +
+    (query ? " · Exports use report filters and include all report rows." : "");
+  state.pager.querySelector("button:first-child").disabled = state.page === 0;
+  state.pager.querySelector("button:last-child").disabled = state.page === pages - 1;
+  const body = matched.slice(state.page * size, (state.page + 1) * size).map(({row, index}) =>
+    '<tr data-report-row="' + index + '">' + row.map((value, i) => {
+      const badge = data.badges?.[index];
+      const content = i === badgeCol && badge ? '<span class="badge ' + escapeHtml(badge) + '">' + escapeHtml(value) + '</span>' :
+        escapeHtml(value);
+      return '<td>' + content + '</td>';
+    }).join("") + '</tr>').join("");
+  const html = '<table><thead><tr>' + columns.map(label => '<th scope="col">' + escapeHtml(label) + '</th>').join("") +
+    '</tr></thead><tbody>' + (body || '<tr><td colspan="' + Math.max(1, columns.length) +
+    '" class="muted">No rows match. Try another date, status, or search term.</td></tr>') + '</tbody></table>';
+  if (state.markup !== html) {
+    wrap.innerHTML = html;
+    state.markup = html;
+  }
+}
+
+
 
 function exportReportToCsv(columns, rows, filename) {
   var safeName = (filename || "PIGEM-report.csv").replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -1317,7 +1204,9 @@ function exportReportToCsv(columns, rows, filename) {
   var csvRows = [(columns || []).map(function (h) { return '"' + String(h || "").replace(/"/g, '""') + '"'; }).join(",")];
   for (var i = 0; i < (rows || []).length; i++) {
     csvRows.push((rows[i] || []).map(function (v) {
-      return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+      var cell = String(v == null ? "" : v);
+      if (/^[\s\uFEFF]*[=+@-]/.test(cell) && cell !== "-") cell = "'" + cell;
+      return '"' + cell.replace(/"/g, '""') + '"';
     }).join(","));
   }
   var csvContent = "\uFEFF" + csvRows.join("\r\n");

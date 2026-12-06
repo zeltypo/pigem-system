@@ -1577,6 +1577,63 @@ html[data-theme="dark"] .notice.ok {
   margin: 0;
   min-width: 150px;
 }
+
+.reports-workspace .report-controls { align-items: end; }
+.reports-workspace label { margin-bottom: 0; min-width: 0; }
+.reports-workspace select, .reports-workspace input { margin-top: 4px; }
+.reports-workspace #rep-summary-header {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+.reports-workspace #rep-summary-header span { display: block; color: var(--muted); font-size: .85rem; }
+.report-table-controls, .report-actions {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.report-table-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  margin: 12px 0 8px;
+}
+.reports-workspace .report-table-controls :is(input, select),
+.reports-workspace .report-controls :is(input, select) { min-width: 0; width: 100%; }
+.reports-workspace .report-controls input[type="checkbox"] { width: auto; margin: 0; }
+.reports-workspace .table-wrap { max-width: 100%; overflow-x: auto; }
+.dated-report-card, .dated-report-results { margin-top: 16px; }
+.dated-report-card .report-controls, .dated-report-trend, .dated-report-card .report-actions { margin-top: 10px; }
+.dated-report-trend { max-width: 680px; }
+.dated-report-trend svg { width: 100%; display: block; color: var(--accent); }
+.dated-report-trend svg text { fill: var(--text); font-size: 12px; }
+.dated-report-trend ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); padding-left: 18px; }
+.report-bar-row .bar-track { height: 24px; }
+.report-bar-row .bar-fill {
+  background: #155e75;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: .75rem;
+}
+.cms-banner-previews, .cms-local-banners, .promo-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.cms-banner-previews figure, .cms-local-banners figure { margin: 0; overflow-wrap: anywhere; }
+.cms-banner-previews img, .cms-local-banners img {
+  width: 100%;
+  aspect-ratio: 16 / 5;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--bg-soft);
+}
+.cms-banner-previews figure + figure img { max-width: 240px; aspect-ratio: 2 / 1; }
+.cms-slide-card, .cms-plan-card { margin: 8px 0 12px; }
+.cms-slide-card select, .cms-plan-card .grid-3 { margin-top: 6px; }
+.cms-slide-card [data-banner-status], .promo-preview-grid { overflow-wrap: anywhere; }
 .report-charts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));

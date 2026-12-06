@@ -34,6 +34,11 @@ function shiftOverviewDate(key, days, months = 0) {
 function overviewStatus(message = "") {
   const notice = document.querySelector("[data-overview-state]");
   if (notice && notice.textContent !== message) notice.textContent = message;
+  const reportNotice = document.querySelector("[data-report-load-state]");
+  if (reportNotice) {
+    reportNotice.textContent = message ? "Could not refresh records. Reload to retry. Previously loaded records may still appear." : "";
+    reportNotice.hidden = !message;
+  }
 }
 
 function overviewActivityTitle(value) {

@@ -791,6 +791,13 @@ function attachPasswordRegexChecklist(inputEl) {
   });
 }
 
+function validatePasswordConfirmation(newPassword, confirmation) {
+  const mismatch = confirmation.value !== "" && confirmation.value !== newPassword.value;
+  if (mismatch) setFieldError(confirmation, "Passwords do not match");
+  else clearFieldError(confirmation);
+  return !mismatch;
+}
+
 function setFieldError(inputOrId, message) {
   var el = typeof inputOrId === "string" ? document.getElementById(inputOrId) : inputOrId;
   if (!el) return;

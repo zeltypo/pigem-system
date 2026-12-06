@@ -320,11 +320,7 @@
         </div>
       </section>
 
-      <section id="tab-reports" class="hidden">
-        <div class="card">
-          <h2 style="font-size:20px; margin-bottom:12px">System Application Calendar</h2>
-          <div id="admin-full-calendar"></div>
-        </div>
+      <section id="tab-reports" class="hidden reports-workspace">
         <div class="card" style="margin-bottom:18px;margin-top:18px">
           <div class="row between" style="align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
             <div>
@@ -341,11 +337,12 @@
 
           <div class="report-controls no-print">
             <div class="field">
-              <label for="rep-timeframe">Timeframe</label>
+              <label for="rep-timeframe">Report period</label>
               <select id="rep-timeframe" onchange="onReportTimeframeChange()">
                 <option value="all">All Time</option>
                 <option value="daily">Daily Report</option>
                 <option value="monthly">Monthly Report</option>
+                <option value="yearly">Yearly Report</option>
               </select>
             </div>
             <div class="field hidden" id="rep-date-wrap">
@@ -355,6 +352,10 @@
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>
               <input id="rep-month" type="month" onchange="renderAdminReport()" />
+            </div>
+            <div class="field hidden" id="rep-year-wrap">
+              <label for="rep-year">Year</label>
+              <input id="rep-year" type="number" min="1900" max="9999" step="1" onchange="renderAdminReport()" />
             </div>
             <div class="field">
               <label for="rep-filter-status">Filter</label>
@@ -367,7 +368,7 @@
                 <img data-img="icons/printer.png" src="/api/assets/icons/printer.png" alt="Print" class="icon-img" />Print Report
               </button>
               <button type="button" class="btn btn-dark btn-sm" onclick="downloadFormattedAdminReport()">
-                <img data-img="icons/downloads.png" src="/api/assets/icons/downloads.png" alt="Download Report" class="icon-img" />Download Report
+                <img data-img="icons/downloads.png" src="/api/assets/icons/downloads.png" alt="Download Report" class="icon-img" />Download PDF
               </button>
               <button type="button" class="btn btn-primary btn-sm" onclick="exportActiveReportCsv()">
                 <img data-img="icons/downloads.png" src="/api/assets/icons/downloads.png" alt="Download CSV" class="icon-img" />Download CSV
@@ -375,6 +376,7 @@
             </div>
           </div>
 
+          <p class="small muted" data-report-load-state role="status">Loading report records…</p>
           <div id="rep-summary-header" class="notice mt" style="margin-bottom:16px"></div>
 
           <div class="report-charts-grid">
@@ -388,11 +390,16 @@
             </div>
           </div>
 
-          <div class="table-wrap" id="report-table-wrap"></div>
+          <div class="table-wrap" id="report-table-wrap" tabindex="0" aria-label="Report records"></div>
 
           <div class="row no-print" style="justify-content:flex-end; margin-top:14px">
             <button id="btn-report-reset" type="button" class="btn btn-outline btn-sm" onclick="resetAdminReportFilters()">Reset Filters</button>
           </div>
+        </div>
+        <div class="card dated-report-card">
+          <h2>Applications by date</h2>
+          <p class="small muted">Choose a period to see the applications received in Manila time.</p>
+          <div id="admin-full-calendar"></div>
         </div>
       </section>
 

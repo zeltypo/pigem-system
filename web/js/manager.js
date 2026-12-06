@@ -175,7 +175,7 @@ async function refreshManagerData() {
   })));
   overviewStatus();
   showApplicationListError(false);
-  renderCalendar("mgr-report-calendar", mgrApps);
+  renderDatedApplicationReport("mgr-report-calendar", mgrApps);
   renderMgrRecentActivities();
 
   renderManagerApps();
@@ -912,13 +912,7 @@ function loadAllCmsEditors(skipBucketRefresh) {
   var activeCount = Math.min(4, Math.max(1, Number(c.hero_slide_count || 3)));
   if (countEl) {
     countEl.value = String(activeCount);
-    countEl.onchange = function () {
-      var nextCnt = Math.min(4, Math.max(1, parseInt(countEl.value, 10) || 3));
-      var latest = getSiteContent();
-      var latestLib = latest.asset_library || DEFAULT_CONTENT.asset_library;
-      renderSlideEditorList("cms-home-slides", "home", ensureFourSlides(latest.home_slides, DEFAULT_CONTENT.hero_slides), latestLib.Banners || [], nextCnt);
-      renderSlideEditorList("cms-about-slides", "about", ensureFourSlides(latest.about_slides, DEFAULT_CONTENT.about_slides), latestLib.Banners || [], nextCnt);
-    };
+    countEl.onchange = refreshBannerPreviews;
   }
 
   c.home_slides = ensureFourSlides(c.home_slides, DEFAULT_CONTENT.hero_slides);
@@ -937,32 +931,34 @@ function loadAllCmsEditors(skipBucketRefresh) {
 
   var plansBox = document.getElementById("cms-plans-list");
   var plansHtml = "";
-  var plans = c.plans || [];
+  var plans = getActivePlans();
   for (var i = 0; i < plans.length; i++) {
     var p = plans[i];
     plansHtml +=
-      '<div class="card" style="margin-bottom:12px; background:var(--soft)">' +
+      '<article class="card cms-plan-card" data-plan-editor-id="' + escapeHtml(p.id) + '">' +
+        '<h3>' + escapeHtml(p.name) + '</h3><p class="small muted">Plan ID: ' + escapeHtml(p.id) +
+        (p.active === false ? ' · Hidden' : ' · Available') + '</p>' +
         '<div class="grid-3">' +
-          '<div class="field"><label>Plan Name</label><input id="pl-name-' + i + '" type="text" value="' + escapeHtml(p.name) + '" /></div>' +
-          '<div class="field"><label>Speed (e.g. 100 Mbps)</label><input id="pl-speed-' + i + '" type="text" value="' + escapeHtml(p.speed) + '" /></div>' +
-          '<div class="field"><label>Monthly Price (₱)</label><input id="pl-price-' + i + '" type="number" value="' + escapeHtml(p.price) + '" /></div>' +
+          '<div class="field"><label for="pl-name-' + i + '">Plan name</label><input id="pl-name-' + i + '" type="text" value="' + escapeHtml(p.name) + '" /></div>' +
+          '<div class="field"><label for="pl-speed-' + i + '">Speed (Mbps)</label><input id="pl-speed-' + i + '" type="text" value="' + escapeHtml(p.speed) + '" /></div>' +
+          '<div class="field"><label for="pl-price-' + i + '">Monthly price (₱)</label><input id="pl-price-' + i + '" type="number" value="' + escapeHtml(p.price) + '" /></div>' +
         '</div>' +
-        '<div class="field"><label>Features (comma-separated)</label><input id="pl-feat-' + i + '" type="text" value="' + escapeHtml((p.features || []).join(", ")) + '" /></div>' +
-      '</div>';
+        '<div class="field"><label for="pl-feat-' + i + '">Features (separate with commas)</label><input id="pl-feat-' + i + '" type="text" value="' + escapeHtml((p.features || CONFIG.PLAN_INCLUSIONS).join(", ")) + '" /></div>' +
+      '</article>';
   }
   plansBox.innerHTML = plansHtml;
 
   renderFaqEditorRows(c.faqs || []);
+  refreshBannerPreviews();
+  renderPromotionPreview();
 }
 
 function renderSlideEditorList(boxId, prefix, slides, savedBanners, activeCount) {
   var box = document.getElementById(boxId);
   if (!box) return;
-  var countLimit = Number(activeCount || (document.getElementById("cms-hero-slide-count") ? document.getElementById("cms-hero-slide-count").value : 3) || 3);
   var html = "";
   for (var i = 0; i < slides.length; i++) {
     var s = slides[i];
-    var isShownOnSite = (i < countLimit);
     var currentImg = s.image || "";
     var allChoices = (savedBanners || []).slice();
     if (currentImg && allChoices.indexOf(currentImg) === -1) allChoices.unshift(currentImg);
@@ -975,25 +971,94 @@ function renderSlideEditorList(boxId, prefix, slides, savedBanners, activeCount)
       optionsHtml += '<option value="' + escapeHtml(path) + '" ' + sel + '>' + escapeHtml(label) + '</option>';
     }
 
-    html +=
-      '<div class="card" style="margin-bottom:10px; background:var(--soft); opacity:' + (isShownOnSite ? '1' : '0.55') + '">' +
-        '<div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap">' +
-          '<img id="' + prefix + '-prev-' + i + '" src="' + escapeHtml(getImageUrl(currentImg)) + '" onerror="imageFallback(this, \'' + escapeHtml(currentImg) + '\')" alt="Slide ' + (i + 1) + '" style="width:160px; height:auto; max-height:96px; object-fit:contain; border-radius:8px; border:1px solid var(--line); background:#111" />' +
-          '<div style="flex:1; min-width:240px">' +
-            '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">' +
-              '<b>Slide #' + (i + 1) + '</b>' +
-              '<span class="badge ' + (isShownOnSite ? 'badge-green' : 'badge-gray') + '">' + (isShownOnSite ? 'Active' : 'Hidden') + '</span>' +
-            '</div>' +
-            '<div class="field" style="margin-bottom:0">' +
-              '<label>Banner Picture (' + allChoices.length + ' available)</label>' +
-              '<select id="' + prefix + '-img-' + i + '" onchange="document.getElementById(\'' + prefix + '-prev-' + i + '\').src = getImageUrl(this.value)">' + optionsHtml + '</select>' +
-            '</div>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
+    const fieldId = prefix + "-img-" + i;
+    html += '<article class="card cms-slide-card" data-banner-slide="' + i + '">' +
+      '<div class="row between"><h4>Slide ' + (i + 1) + '</h4><span class="badge" data-banner-status></span></div>' +
+      '<label for="' + fieldId + '">Banner image</label>' +
+      '<select id="' + fieldId + '" data-published-image="' + escapeHtml(currentImg) +
+        '" data-published-count="' + activeCount + '">' + optionsHtml + '</select>' +
+      '<p class="small muted" data-banner-empty>No image selected.</p>' +
+      '<div class="cms-banner-previews"><figure><figcaption>Desktop</figcaption><img alt="Desktop banner preview"></figure>' +
+      '<figure><figcaption>Mobile</figcaption><img alt="Mobile banner preview"></figure></div></article>';
   }
   box.innerHTML = html;
+  box.onchange = refreshBannerPreviews;
 }
+
+
+function refreshBannerPreviews() {
+  const editor = document.getElementById("tab-cms-banners");
+  const count = Number(document.getElementById("cms-hero-slide-count").value);
+  editor.querySelectorAll("[data-banner-slide]").forEach(card => {
+    const selection = card.querySelector("select");
+    const path = selection.value;
+    const changed = path !== selection.dataset.publishedImage;
+    const enabled = Number(card.dataset.bannerSlide) < count;
+    const status = card.querySelector("[data-banner-status]");
+    status.textContent = (enabled ? "Included" : "Hidden") + (changed || count !== Number(selection.dataset.publishedCount) ? " · Unsaved" : " · Published settings");
+    card.querySelectorAll("img").forEach(image => {
+      const url = getImageUrl(path);
+      image.hidden = !url;
+      if (url) image.src = url;
+      else image.removeAttribute("src");
+    });
+    card.querySelector("[data-banner-empty]").hidden = Boolean(path);
+  });
+}
+
+function cancelBannerEdits() {
+  const editor = document.getElementById("tab-cms-banners");
+  const selections = editor.querySelectorAll("[data-published-image]");
+  if (!selections.length) return;
+  document.getElementById("cms-hero-slide-count").value = selections[0].dataset.publishedCount;
+  selections.forEach(select => { select.value = select.dataset.publishedImage; });
+  const input = document.getElementById("cms-upload-banner-file");
+  input.value = "";
+  renderLocalBannerPreviews(input);
+  refreshBannerPreviews();
+  showMsg("cms-banners-msg", "info", "Unsaved banner edits cleared.");
+}
+
+function renderLocalBannerPreviews(input) {
+  const list = document.getElementById("cms-local-banners");
+  list.querySelectorAll("img").forEach(img => URL.revokeObjectURL(img.src));
+  list.replaceChildren();
+  Array.from(input.files).filter(file => file.type.startsWith("image/")).forEach(file => {
+    const figure = document.createElement("figure");
+    const image = document.createElement("img");
+    const caption = document.createElement("figcaption");
+    image.src = URL.createObjectURL(file);
+    image.alt = "";
+    caption.textContent = file.name;
+    figure.append(image, caption);
+    list.append(figure);
+  });
+}
+
+function renderPromotionPreview() {
+  const saved = getSiteContent().announcement;
+  document.getElementById("promo-current").textContent = saved.active ? saved.headline + " — " + saved.body : "No announcement is published.";
+  document.getElementById("promo-preview-title").textContent = document.getElementById("promo-headline").value.trim() || "No headline";
+  document.getElementById("promo-preview-body").textContent = document.getElementById("promo-body").value.trim() || "No message";
+}
+
+async function saveCmsEditor(section, messageId, success, save, onSaved) {
+  const button = document.querySelector("#" + section + " [data-cms-save]");
+  if (button.disabled) return;
+  button.disabled = true;
+  showMsg(messageId, "info", "Saving changes…");
+  try {
+    await save();
+    if (onSaved) onSaved();
+    showMsg(messageId, "ok", success);
+  } catch {
+    showMsg(messageId, "error", "Changes could not be saved. Check your connection and try again.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+
 
 function renderMediaAssetsEditor(c) {
   var lib = c.asset_library || DEFAULT_CONTENT.asset_library;
@@ -1106,6 +1171,7 @@ async function uploadNewBucketAsset(category, fileInputId, msgId) {
     }
     }
     inp.value = "";
+    if (category === "Banners") renderLocalBannerPreviews(inp);
     loadAllCmsEditors();
     showMsg(msgId, "ok", uploaded + " image(s) uploaded. Ready to select and preview.");
   } catch (e) {
@@ -1146,73 +1212,63 @@ function getCheckedAssetValues(groupName) {
 }
 
 async function saveBannersCms() {
-  var c = getSiteContent();
-  var countEl = document.getElementById("cms-hero-slide-count");
-  var slideCount = countEl ? Math.min(4, Math.max(1, parseInt(countEl.value, 10) || 3)) : 3;
-  c.hero_slide_count = slideCount;
-  var nextHome = [];
-  var nextAbout = [];
-
-  for (var i = 0; i < 4; i++) {
-    var hImg = document.getElementById("home-img-" + i);
-    nextHome.push({ image: hImg ? hImg.value.trim() : "" });
-  }
-  for (var j = 0; j < 4; j++) {
-    var aImg = document.getElementById("about-img-" + j);
-    nextAbout.push({ image: aImg ? aImg.value.trim() : "" });
-  }
-  c.home_slides = nextHome;
-  c.about_slides = nextAbout;
-  saveSiteContent(c);
-  try {
-    if (typeof dbSaveLiveWebsiteContent === "function") {
-      await dbSaveLiveWebsiteContent(getWebsiteContent());
-    }
-    dbAddLog(getStaffIdentifier(currentManager), "Updated Hero Banner settings (" + slideCount + " active slides) in Website Content (CMS)");
-    showMsg("cms-banners-msg", "ok", "Hero Banners saved to Supabase (" + slideCount + " slide(s) active)! Click 'Preview Live Website' to inspect.");
-  } catch (e) {
-    showMsg("cms-banners-msg", "error", "Could not save banners to Supabase: " + (e.message || e));
-  }
+  const count = Number(document.getElementById("cms-hero-slide-count").value);
+  const slides = prefix => Array.from({length: 4}, (_, index) => ({
+    image: document.getElementById(prefix + "-img-" + index).value.trim()
+  }));
+  await saveCmsEditor("tab-cms-banners", "cms-banners-msg", "Banner settings saved.", async () => {
+    const content = getWebsiteContent();
+    const heroSlides = slides("home");
+    const aboutSlides = slides("about");
+    const mergeSlides = (existing, selections) => selections.map((slide, i) => ({...existing?.[i], ...slide}));
+    await saveWebsiteContent({...content, hero_slide_count: count,
+      hero_slides: mergeSlides(content.hero_slides, heroSlides),
+      about_slides: mergeSlides(content.about_slides, aboutSlides)});
+    dbAddLog(getStaffIdentifier(currentManager), "Updated homepage and About banner settings");
+  }, () => {
+    document.querySelectorAll("#tab-cms-banners [data-published-image]").forEach(select => {
+      select.dataset.publishedImage = select.value;
+      select.dataset.publishedCount = String(count);
+    });
+    refreshBannerPreviews();
+  });
 }
 
 async function saveAboutCms() {
-  var c = getSiteContent();
-  c.about_lead = document.getElementById("cms-about-lead").value.trim();
-  c.about_story_1 = document.getElementById("cms-about-s1").value.trim();
-  c.about_story_2 = document.getElementById("cms-about-s2").value.trim();
-  c.contact_email = document.getElementById("cms-contact-email").value.trim();
-  c.contact_phone = document.getElementById("cms-contact-phone").value.trim();
-  c.contact_address = document.getElementById("cms-contact-addr").value.trim();
-  await saveSiteContent(c);
-  if (typeof dbSaveLiveWebsiteContent === "function") {
-    try { await dbSaveLiveWebsiteContent(getWebsiteContent()); } catch (e) {}
-  }
-  dbAddLog(getStaffIdentifier(currentManager), "Updated About PIGEM text in Website Content (CMS)");
-  showMsg("cms-about-msg", "ok", "About PIGEM and Contact information saved!");
+  const value = id => document.getElementById("cms-" + id).value.trim();
+  await saveCmsEditor("tab-cms-about", "cms-about-msg", "Company and contact information saved.", async () => {
+    const content = getWebsiteContent();
+    await saveWebsiteContent({...content,
+      about: {...content.about, mission: value("about-lead"), story: value("about-s1"), story2: value("about-s2")},
+      contact_email: value("contact-email"), contact_phone: value("contact-phone"), contact_address: value("contact-addr")});
+    dbAddLog(getStaffIdentifier(currentManager), "Updated company and contact information");
+  });
 }
 
 async function savePlansCms() {
-  var c = getSiteContent();
-  for (var i = 0; i < c.plans.length; i++) {
-    c.plans[i].name = document.getElementById("pl-name-" + i).value.trim();
-    c.plans[i].speed = document.getElementById("pl-speed-" + i).value.trim();
-    c.plans[i].price = Number(document.getElementById("pl-price-" + i).value) || c.plans[i].price;
-    var feats = document.getElementById("pl-feat-" + i).value.split(",");
-    var cleanFeats = [];
-    for (var f = 0; f < feats.length; f++) {
-      if (feats[f].trim()) cleanFeats.push(feats[f].trim());
-    }
-    c.plans[i].features = cleanFeats;
+  const plans = getActivePlans();
+  const cards = [...document.querySelectorAll("[data-plan-editor-id]")];
+  if (plans.length !== cards.length || cards.some((card, i) => card.dataset.planEditorId !== String(plans[i].id))) {
+    showMsg("cms-plans-msg", "error", "The plan list changed. Reopen the editor before saving.");
+    return;
   }
-  await saveSiteContent(c);
-  if (typeof dbSaveLivePlans === "function") {
-    try { await dbSaveLivePlans(c.plans); } catch (e) {}
+  const field = (name, index) => document.getElementById("pl-" + name + "-" + index).value.trim();
+  const edited = plans.map((plan, index) => ({
+    ...plan,
+    name: field("name", index),
+    speed: Number(field("speed", index).replace(/\s*Mbps$/i, "")),
+    price: Number(field("price", index)),
+    features: field("feat", index).split(",").map(feature => feature.trim()).filter(Boolean)
+  }));
+  if (edited.some(plan => !plan.name || !Number.isSafeInteger(plan.speed) || plan.speed <= 0 ||
+      !Number.isFinite(plan.price) || plan.price <= 0)) {
+    showMsg("cms-plans-msg", "error", "Enter a plan name, a positive whole-number speed, and a positive monthly price.");
+    return;
   }
-  if (typeof dbSaveLiveWebsiteContent === "function") {
-    try { await dbSaveLiveWebsiteContent(getWebsiteContent()); } catch (e) {}
-  }
-  dbAddLog(getStaffIdentifier(currentManager), "Updated Red Fiber Plans in Website Content (CMS)");
-  showMsg("cms-plans-msg", "ok", "Internet Plans saved!");
+  await saveCmsEditor("tab-cms-plans", "cms-plans-msg", "Plan changes submitted. Check the public plan cards to confirm.", async () => {
+    await saveActivePlans(edited);
+    dbAddLog(getStaffIdentifier(currentManager), "Updated internet plans");
+  }, () => cards.forEach((card, i) => { card.querySelector("h3").textContent = edited[i].name; }));
 }
 
 var currentEditingFaqs = [];
@@ -1250,20 +1306,19 @@ function syncFaqInputs() {
 
 async function saveFaqsCms() {
   syncFaqInputs();
-  var c = getSiteContent();
-  c.faqs = currentEditingFaqs.filter(function (item) { return item.q !== ""; });
-  await saveSiteContent(c);
-  if (typeof dbSaveLiveWebsiteContent === "function") {
-    try { await dbSaveLiveWebsiteContent(getWebsiteContent()); } catch (e) {}
-  }
-  dbAddLog(getStaffIdentifier(currentManager), "Updated FAQs in Website Content (CMS)");
-  showMsg("cms-faqs-msg", "ok", "FAQs saved!");
+  await saveCmsEditor("tab-cms-faqs", "cms-faqs-msg", "FAQs saved.", async () => {
+    await saveWebsiteContent({...getWebsiteContent(),
+      faqs: currentEditingFaqs.filter(item => item.q !== "")});
+    dbAddLog(getStaffIdentifier(currentManager), "Updated website FAQs");
+  });
 }
 
 function togglePromoTarget() {
   var t = document.getElementById("promo-target").value;
   var wrap = document.getElementById("promo-test-email-wrap");
   if (wrap) wrap.style.display = (t === "test") ? "block" : "none";
+  document.getElementById("btn-send-promo").textContent = t === "test" ? "Send preview email" :
+    t === "website_only" ? "Publish announcement" : "Publish and send email";
 }
 
 async function clearSiteAnnouncement() {
@@ -1275,6 +1330,7 @@ async function clearSiteAnnouncement() {
   }
   if (currentManager) dbAddLog(getStaffIdentifier(currentManager), "Cleared public website announcement banner");
   showMsg("promo-msg", "ok", "Public website announcement banner has been cleared.");
+  renderPromotionPreview();
 }
 
 async function sendManagerPromoBroadcast() {
@@ -1377,7 +1433,8 @@ async function sendManagerPromoBroadcast() {
     showMsg("promo-msg", "error", "Error: " + err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Publish and Dispatch Announcement";
+    togglePromoTarget();
+    renderPromotionPreview();
   }
 }
 
@@ -1449,6 +1506,10 @@ function onMgrReportTimeframeChange() {
   var mw = document.getElementById("rep-month-wrap");
   if (dw) dw.classList.toggle("hidden", tf !== "daily");
   if (mw) mw.classList.toggle("hidden", tf !== "monthly");
+  document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
+  if (tf === "yearly" && !document.getElementById("rep-year").value) {
+    document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
+  }
   renderMgrReport();
 }
 
@@ -1483,14 +1544,14 @@ function getMgrReportData() {
       };
     });
     return {
-      title: "Agent Productivity Report",
+      title: "Agent Workload Report",
       timeframeLabel: tfLabel,
-      pieTitle: "Applications Handled by Agent",
+      pieTitle: "Assigned Applications by Agent",
       barTitle: "Agent Workload Comparison",
       pieCenter: "Assigned",
       pieSlices: agentSlices,
       barRows: agentSlices,
-      columns: ["Agent Name", "Username", "Status", "Total Handled", "Approved", "Needs Correction", "Rejected"],
+      columns: ["Agent Name", "Username", "Status", "Assigned", "Approved", "Needs Correction", "Rejected"],
       rows: agents.map(function (ag) {
         var mine = scopedApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, ag); });
         return [
@@ -1498,7 +1559,7 @@ function getMgrReportData() {
           "@" + (ag.username || "-"),
           ag.active === false ? "Disabled" : "Active",
           String(mine.length),
-          String(mine.filter(function (a) { return a.status === "Approved" || a.status === "Submitted to Provider"; }).length),
+          String(mine.filter(function (a) { return a.status === "Approved"; }).length),
           String(mine.filter(function (a) { return a.status === "Needs Correction"; }).length),
           String(mine.filter(function (a) { return a.status === "Rejected"; }).length)
         ];
@@ -1512,10 +1573,7 @@ function getMgrReportData() {
     if (filterVal === "all") return true;
     return String(a.status || "") === filterVal;
   });
-  var aPend = appRows.filter(function (a) { return a.status === "Pending Review" || a.status === "Under Agent Review" || a.status === "Encoding"; }).length;
-  var aFix = appRows.filter(function (a) { return a.status === "Needs Correction"; }).length;
-  var aApp = appRows.filter(function (a) { return a.status === "Approved" || a.status === "Submitted to Provider"; }).length;
-  var aRej = appRows.filter(function (a) { return a.status === "Rejected"; }).length;
+  var statuses = reportApplicationStatuses(appRows);
 
   return {
     title: "Applications Pipeline Report",
@@ -1523,18 +1581,8 @@ function getMgrReportData() {
     pieTitle: "Applications by Status",
     barTitle: "Application Volume Summary",
     pieCenter: "Apps",
-    pieSlices: [
-      { label: "Pending / Encoding", value: aPend, color: "#2563eb" },
-      { label: "Needs Correction", value: aFix, color: "#d97706" },
-      { label: "Approved", value: aApp, color: "#15803d" },
-      { label: "Rejected", value: aRej, color: "#dc2626" }
-    ],
-    barRows: [
-      { label: "Pending / Encoding", value: aPend, color: "#2563eb" },
-      { label: "Needs Correction", value: aFix, color: "#d97706" },
-      { label: "Approved", value: aApp, color: "#15803d" },
-      { label: "Rejected", value: aRej, color: "#dc2626" }
-    ],
+    pieSlices: statuses,
+    barRows: statuses,
     columns: ["Reference No.", "Applicant Name", "Plan", "City", "Assigned Agent", "Status", "Submitted At"],
     rows: appRows.map(function (a) {
       return [
@@ -1544,7 +1592,7 @@ function getMgrReportData() {
         a.city || "-",
         a.assigned_agent || "Unassigned",
         a.status || "-",
-        formatDate(a.created_at)
+        formatReportDate(a.created_at)
       ];
     }),
     badges: []
@@ -1569,6 +1617,7 @@ function resetMgrReportFilters() {
   var dEl = document.getElementById("rep-date");
   var mEl = document.getElementById("rep-month");
   var fEl = document.getElementById("rep-filter-status");
+  document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
   if (tfEl) tfEl.value = "all";
   if (dEl) dEl.value = getLocalTodayIso();
   if (mEl) mEl.value = getLocalMonthIso();

@@ -258,20 +258,21 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
             <div>
               <h3 style="font-size:16px"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="Upload" class="icon-img" />Upload New Banners</h3>
-              <p class="muted" style="font-size:12px">Upload custom promotional banners here. All uploaded banners stay saved in the media library for your hero slides.</p>
+              <p class="small muted">Choose image files. Use a wide image and keep important text away from the edges so it stays visible on phones.</p>
             </div>
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-              <input id="cms-upload-banner-file" aria-label="Upload banner images" type="file" accept="image/*" multiple style="max-width:240px" />
+              <input id="cms-upload-banner-file" aria-label="Upload banner images" type="file" accept="image/*" multiple onchange="renderLocalBannerPreviews(this)" style="max-width:240px" />
               <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Banners', 'cms-upload-banner-file', 'cms-banners-msg')">Upload</button>
             </div>
           </div>
+          <div id="cms-local-banners" class="cms-local-banners" aria-label="Selected images before upload"></div>
         </div>
 
         <div class="card" style="margin-bottom:18px">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
             <div>
-              <h2 style="font-size:20px">Hero Banner Slider Editor</h2>
-              <p class="muted" style="font-size:13px">Choose how many hero slides are displayed on the public website and assign any saved banner image from your saved banners.</p>
+              <h2>Website banners</h2>
+              <p class="small muted">Choose the number of slides and preview the images on desktop and mobile before saving.</p>
             </div>
             <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
               <div class="field" style="margin:0; min-width:165px;">
@@ -283,7 +284,8 @@
                   <option value="4">4 Slides</option>
                 </select>
               </div>
-              <button type="button" class="btn btn-primary" onclick="saveBannersCms()">Save All Banner Changes</button>
+              <button type="button" class="btn btn-outline" onclick="cancelBannerEdits()">Cancel edits</button>
+              <button type="button" class="btn btn-primary" data-cms-save onclick="saveBannersCms()">Save banners</button>
             </div>
           </div>
           <div id="cms-banners-msg" class="msg"></div>
@@ -394,7 +396,7 @@
             <div class="field"><label>Contact Phone</label><input id="cms-contact-phone" aria-label="Company contact phone numbers" type="text" /></div>
             <div class="field"><label>Office Address</label><input id="cms-contact-addr" aria-label="Company office address" type="text" /></div>
           </div>
-          <button type="button" class="btn btn-primary" onclick="saveAboutCms()">Save About and Contact Info</button>
+          <button type="button" class="btn btn-primary" data-cms-save onclick="saveAboutCms()">Save About and Contact Info</button>
         </div>
       </section>
 
@@ -405,7 +407,7 @@
               <h2 style="font-size:20px">Red Fiber Plans Editor</h2>
               <p class="muted" style="font-size:13px">Customize plan names, speeds, prices, and features shown on the Home and Application pages.</p>
             </div>
-            <button type="button" class="btn btn-primary" onclick="savePlansCms()">Save Plans</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="savePlansCms()">Save Plans</button>
           </div>
           <div id="cms-plans-msg" class="msg"></div>
           <div id="cms-plans-list"></div>
@@ -421,7 +423,7 @@
             </div>
             <div style="display:flex; gap:8px">
               <button type="button" class="btn btn-outline btn-sm" onclick="addFaqCmsRow()">+ Add FAQ</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="saveFaqsCms()">Save FAQs</button>
+              <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveFaqsCms()">Save FAQs</button>
             </div>
           </div>
           <div id="cms-faqs-msg" class="msg"></div>
@@ -431,70 +433,72 @@
 
       <section id="tab-promo-broadcast" class="hidden">
         <div class="card" style="margin-bottom:20px">
-          <h2 style="font-size:20px; margin-bottom:6px">Customer Announcements and Promotional Offers</h2>
-          <p class="muted" style="font-size:13px; margin-bottom:18px">
-            Publish service announcements and plan offers on the public website and dispatch emails via PIGEM Support Services exclusively to opted-in @gmail.com Customers.
-          </p>
+          <h2>Marketing and offers</h2>
+          <p class="small muted">Review the current announcement and preview your draft before choosing where to send it.</p>
+          <div class="promo-preview-grid mt">
+            <section class="notice"><h3>Published announcement</h3><p id="promo-current"></p></section>
+            <section class="notice"><h3>Draft preview</h3><b id="promo-preview-title"></b><p id="promo-preview-body"></p></section>
+          </div>
 
           <div id="promo-msg" class="msg"></div>
 
           <div class="grid-2" style="margin-bottom:14px">
             <div class="field">
-              <label>Announcement Headline / Subject</label>
-              <input id="promo-headline" aria-label="Promotional broadcast headline" type="text" value="Special Red Fiber Community Speed Boost" placeholder="e.g. Free Speed Upgrade for Dasmariñas Residents" />
+              <label for="promo-headline">Headline</label>
+              <input id="promo-headline" type="text" value="Special Red Fiber Community Speed Boost" oninput="renderPromotionPreview()" />
             </div>
             <div class="field">
-              <label>Delivery Channel</label>
-              <select id="promo-target" aria-label="Promotional broadcast target audience" onchange="togglePromoTarget()">
-                <option value="all">Website Banner + Email All Opted-In Gmail Customers</option>
-                <option value="website_only">Website and Customer Portal Banner Only (No Email)</option>
-                <option value="test">Preview Email to Single @gmail.com Customer</option>
+              <label for="promo-target">Delivery</label>
+              <select id="promo-target" onchange="togglePromoTarget()">
+                <option value="all">Website and email to opted-in customers</option>
+                <option value="website_only">Website and customer notifications</option>
+                <option value="test">Preview email to one Gmail address</option>
               </select>
             </div>
           </div>
 
           <div class="field" id="promo-test-email-wrap" style="margin-bottom:14px; display:none">
-            <label>Customer Gmail Address</label>
+            <label for="promo-recipient">Customer Gmail Address</label>
             <input id="promo-recipient" aria-label="Specific customer email recipient" type="email" value="" placeholder="customer@gmail.com" />
             <small class="muted" style="font-size:11.5px">Delivers exclusively to a valid @gmail.com Customer address.</small>
           </div>
 
           <div class="field" style="margin-bottom:14px">
-            <label>Announcement Message</label>
-            <textarea id="promo-body" aria-label="Promotional broadcast message body" rows="4" placeholder="Enter announcement text...">Enjoy upgraded pure fiber speeds, zero modem fees, and no lock-in period with PIGEM Combined Facilities Support Services.</textarea>
+            <label for="promo-body">Message</label>
+            <textarea id="promo-body" rows="4" oninput="renderPromotionPreview()">Enjoy upgraded pure fiber speeds, zero modem fees, and no lock-in period with PIGEM Combined Facilities Support Services.</textarea>
           </div>
 
           <div class="row" style="justify-content:flex-end; gap:10px; flex-wrap:wrap">
             <button type="button" class="btn btn-outline" onclick="clearSiteAnnouncement()">Clear Website Banner</button>
             <button type="button" class="btn btn-red" id="btn-send-promo" onclick="sendManagerPromoBroadcast()">
-              <img data-img="icons/mail.png" src="/api/assets/icons/mail.png" alt="Send" class="icon-img" />Publish and Dispatch Announcement
+              Publish and send email
             </button>
           </div>
         </div>
       </section>
 
-      <section id="tab-reports" class="hidden">
-        <div class="card" style="margin-bottom:18px"><h3>Application Calendar Report</h3><div id="mgr-report-calendar"></div></div>
+      <section id="tab-reports" class="hidden reports-workspace">
         <div class="card" style="margin-bottom:18px">
           <div class="row between" style="align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Operations Reports and Analytics</h2>
-              <p class="muted" style="font-size:13px">Review pipeline throughput and agent verification productivity with daily or monthly date filters, charts, and exports.</p>
+              <p class="muted" style="font-size:13px">Review applications and agent workload by report period.</p>
             </div>
           </div>
 
           <div class="sub-nav no-print" role="tablist">
-            <button type="button" class="sub-nav-btn active" id="rep-sub-apps" onclick="setMgrReportSubTab('apps')">Applications Pipeline Report</button>
-            <button type="button" class="sub-nav-btn" id="rep-sub-agents" onclick="setMgrReportSubTab('agents')">Agent Productivity Report</button>
+            <button type="button" class="sub-nav-btn active" id="rep-sub-apps" onclick="setMgrReportSubTab('apps')">Applications Report</button>
+            <button type="button" class="sub-nav-btn" id="rep-sub-agents" onclick="setMgrReportSubTab('agents')">Agent Workload Report</button>
           </div>
 
           <div class="report-controls no-print">
             <div class="field">
-              <label for="rep-timeframe">Timeframe</label>
+              <label for="rep-timeframe">Report period</label>
               <select id="rep-timeframe" onchange="onMgrReportTimeframeChange()">
                 <option value="all">All Time</option>
                 <option value="daily">Daily Report</option>
                 <option value="monthly">Monthly Report</option>
+                <option value="yearly">Yearly Report</option>
               </select>
             </div>
             <div class="field hidden" id="rep-date-wrap">
@@ -504,6 +508,10 @@
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>
               <input id="rep-month" type="month" onchange="renderMgrReport()" />
+            </div>
+            <div class="field hidden" id="rep-year-wrap">
+              <label for="rep-year">Year</label>
+              <input id="rep-year" type="number" min="1900" max="9999" step="1" onchange="renderMgrReport()" />
             </div>
             <div class="field">
               <label for="rep-filter-status">Filter</label>
@@ -516,11 +524,13 @@
                 <img data-img="icons/printer.png" src="/api/assets/icons/printer.png" alt="Print" class="icon-img" />Print Report
               </button>
               <button type="button" class="btn btn-dark btn-sm" onclick="downloadFormattedMgrReport()">
-                <img data-img="icons/downloads.png" src="/api/assets/icons/downloads.png" alt="Download" class="icon-img" />Download Report
+                <img data-img="icons/downloads.png" src="/api/assets/icons/downloads.png" alt="Download" class="icon-img" />Download PDF
               </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="exportMgrReportCsv()">Export CSV</button>
             </div>
           </div>
 
+          <p class="small muted" data-report-load-state role="status">Loading report records…</p>
           <div id="rep-summary-header" class="notice mt" style="margin-bottom:16px"></div>
 
           <div class="report-charts-grid">
@@ -534,11 +544,16 @@
             </div>
           </div>
 
-          <div class="table-wrap" id="report-table-wrap"></div>
+          <div class="table-wrap" id="report-table-wrap" tabindex="0" aria-label="Report records"></div>
 
           <div class="row no-print" style="justify-content:flex-end; margin-top:14px">
             <button type="button" class="btn btn-outline btn-sm" onclick="resetMgrReportFilters()">Reset Filters</button>
           </div>
+        </div>
+        <div class="card dated-report-card">
+          <h2>Applications by date</h2>
+          <p class="small muted">Choose a period to see the applications received in Manila time.</p>
+          <div id="mgr-report-calendar"></div>
         </div>
       </section>
 

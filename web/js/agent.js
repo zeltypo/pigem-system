@@ -368,7 +368,7 @@ async function refreshAgentData(silent) {
   overviewCalendar.update(visibleApps, openAppDetail);
   overviewStatus();
   showApplicationListError(false);
-  renderCalendar("agent-report-calendar", allApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, currentAgent); }));
+  renderDatedApplicationReport("agent-report-calendar", allApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, currentAgent); }));
   if (!silent || activeBranch === "myqueue" || activeBranch === "reports") await renderAgentLinks();
 
   renderAgentCards();
@@ -2335,6 +2335,10 @@ function onAgentReportTimeframeChange() {
   var mw = document.getElementById("rep-month-wrap");
   if (dw) dw.classList.toggle("hidden", tf !== "daily");
   if (mw) mw.classList.toggle("hidden", tf !== "monthly");
+  document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
+  if (tf === "yearly" && !document.getElementById("rep-year").value) {
+    document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
+  }
   renderAgentReport();
 }
 
@@ -2381,7 +2385,7 @@ function getAgentReportData() {
           l.note || "-",
           String(codeAppCounts[l.code] || 0),
           l.agent_id || "-",
-          formatDate(l.created_at)
+          formatReportDate(l.created_at)
         ];
       }),
       badges: []
@@ -2398,11 +2402,7 @@ function getAgentReportData() {
     return String(a.status || "") === filterVal;
   });
 
-  var cntPend = appRows.filter(function (a) { return a.status === "Pending Review" || a.status === "Under Agent Review"; }).length;
-  var cntEnc = appRows.filter(function (a) { return a.status === "Encoding"; }).length;
-  var cntFix = appRows.filter(function (a) { return a.status === "Needs Correction"; }).length;
-  var cntApp = appRows.filter(function (a) { return a.status === "Approved" || a.status === "Submitted to Provider"; }).length;
-  var cntRej = appRows.filter(function (a) { return a.status === "Rejected"; }).length;
+  var statuses = reportApplicationStatuses(appRows);
 
   return {
     title: activeAgentReportTab === "mine" ? "My Handled Applications Report" : "Applications Queue Report",
@@ -2410,20 +2410,8 @@ function getAgentReportData() {
     pieTitle: "Applications by Status",
     barTitle: "Verification Pipeline Summary",
     pieCenter: "Apps",
-    pieSlices: [
-      { label: "Pending / Claimed", value: cntPend, color: "#2563eb" },
-      { label: "Encoding", value: cntEnc, color: "#0284c7" },
-      { label: "Needs Correction", value: cntFix, color: "#d97706" },
-      { label: "Approved", value: cntApp, color: "#15803d" },
-      { label: "Rejected", value: cntRej, color: "#dc2626" }
-    ],
-    barRows: [
-      { label: "Pending / Claimed", value: cntPend, color: "#2563eb" },
-      { label: "Encoding", value: cntEnc, color: "#0284c7" },
-      { label: "Needs Correction", value: cntFix, color: "#d97706" },
-      { label: "Approved", value: cntApp, color: "#15803d" },
-      { label: "Rejected", value: cntRej, color: "#dc2626" }
-    ],
+    pieSlices: statuses,
+    barRows: statuses,
     columns: ["Reference No.", "Applicant Name", "Plan", "City", "Assigned Agent", "Status", "Submitted At"],
     rows: appRows.map(function (a) {
       return [
@@ -2433,7 +2421,7 @@ function getAgentReportData() {
         a.city || "-",
         a.assigned_agent || "Unassigned",
         a.status || "-",
-        formatDate(a.created_at)
+        formatReportDate(a.created_at)
       ];
     }),
     badges: []
@@ -2458,6 +2446,7 @@ function resetAgentReportFilters() {
   var dEl = document.getElementById("rep-date");
   var mEl = document.getElementById("rep-month");
   var fEl = document.getElementById("rep-filter-status");
+  document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
   if (tfEl) tfEl.value = "all";
   if (dEl) dEl.value = getLocalTodayIso();
   if (mEl) mEl.value = getLocalMonthIso();
