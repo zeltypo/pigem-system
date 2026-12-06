@@ -239,7 +239,7 @@ function showCustomerNotificationDetail(item, opener) {
     const current = findMyApp(item.target_id);
     if (!current) { action.hidden = true; return; }
     navigating = true;
-    document.getElementById("notif-modal").classList.add("hidden");
+    portalShell.overview();
     dialog.close();
     document.getElementById("notif-btn")?.focus();
     if (customerApplicationStatus(current) === "Needs Correction") openCustomerCorrection(current.id);
@@ -248,7 +248,7 @@ function showCustomerNotificationDetail(item, opener) {
   dialog.addEventListener("close", () => {
     if (navigating) return;
     const target = opener?.isConnected && opener.getClientRects().length ? opener :
-      document.querySelector("#notif-modal:not(.hidden) button") || document.getElementById("notif-btn");
+      document.querySelector("#account-notifications:not([hidden]) button") || document.getElementById("notif-btn");
     target?.focus();
   }, { once: true });
   dialog.onkeydown = event => {

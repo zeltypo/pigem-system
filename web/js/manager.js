@@ -582,7 +582,9 @@ function renderAgentPerformance() {
       : '<span class="badge badge-red" style="margin-left:6px">Disabled</span>';
     html +=
       '<tr>' +
-        '<td><b>' + escapeHtml(u.full_name) + '</b>' + statusBadgeHtml + '</td>' +
+        '<td><span class="directory-identity">' +
+          directoryAvatar(u, u.full_name || u.username) + '<span><strong>' +
+          escapeHtml(u.full_name || u.username) + '</strong><small>' + statusBadgeHtml + '</small></span></span></td>' +
         '<td><code>' + escapeHtml(unameLabel) + '</code></td>' +
         '<td><span class="badge badge-blue">' + active + '</span></td>' +
         '<td><span class="badge badge-yellow">' + fix + '</span></td>' +

@@ -2583,3 +2583,38 @@ button.overview-record { cursor: pointer; }
 .admin-application-summary dt { font-weight: 650; }
 .admin-application-summary dd { margin: 0; }
 #report-table-wrap tr[data-selected-application] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.account-workspace-open > :not(.account-workspace) { display: none; }
+.account-workspace { display: grid; grid-template-columns: minmax(160px, 230px) minmax(0, 1fr); align-items: start; gap: 16px; }
+.account-sections { display: grid; gap: 4px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.account-sections :is(button, a) { text-align: start; padding: 10px; border: 0; background: none; border-radius: 6px; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
+.account-sections :is(button, a):hover, .account-sections [aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.account-content, .directory-identity > span:last-child { min-width: 0; }
+.account-panel { padding: clamp(12px, 2vw, 20px); overflow-wrap: anywhere; }
+.account-panel :is(h2, h3) { margin: 0 0 12px; }
+.account-panel > .field { max-width: 480px; }
+.account-content .profile-actions { margin-top: 12px; padding: 0; }
+.account-directory[data-view="grid"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.directory-card { display: grid; grid-template-rows: 1fr auto auto; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.directory-identity, .directory-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.directory-identity strong, .directory-identity small { display: block; overflow-wrap: anywhere; }
+.directory-identity small { color: var(--muted); }
+.directory-avatar { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 750; }
+.directory-avatar { position: relative; overflow: hidden; }
+.directory-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.directory-card .directory-avatar { width: 52px; height: 52px; flex-basis: 52px; }
+.directory-meta { flex-wrap: wrap; }
+.directory-role { text-transform: capitalize; }
+.directory-card button { justify-self: start; }
+.directory-table { min-width: 460px; }
+.directory-details { margin-block: 14px; }
+.directory-details dt { font-weight: 650; }
+.directory-details dd { margin: 0 0 6px; }
+.directory-manage { border-top: 1px solid var(--line); padding-top: 12px; }
+.directory-danger { color: var(--bad); }
+#logs-load-status:empty { display: none; }
+#tab-logs .table-wrap table { min-width: 490px; }
+@media (max-width: 720px) {
+  .account-workspace { grid-template-columns: minmax(0, 1fr); }
+  .account-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -22,7 +22,7 @@
       <a href="#my-applications" data-nav-target="applications">
         <span class="portal-nav-label" data-icon="applications">My Applications</span>
       </a>
-      <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" aria-haspopup="dialog" aria-expanded="false" onclick="toggleProfileDrawer(this)">
+      <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this)">
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
     </nav>
@@ -36,6 +36,24 @@
         <h2 id="customer-applications-title">My Applications</h2>
         <div id="cust-app-list" class="application-record-list"><p class="muted" role="status">Loading applications...</p></div>
       </section>
+      <section id="profile-drawer" class="account-workspace hidden" aria-label="Account workspace">
+        <nav class="account-sections" aria-label="Account sections">
+          <button type="button" data-account-section="summary">My Profile</button>
+          <button type="button" data-account-section="personal">Personal Information</button>
+          <button type="button" data-account-section="password">Change Password</button>
+          <button type="button" data-account-section="settings">Appearance</button>
+          <button type="button" data-account-section="notifications">Notification Center</button>
+          <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
+        </nav>
+        <div class="account-content">
+          <div id="profile-drawer-body"></div>
+          <section id="account-notifications" class="card account-panel" hidden>
+            <h2 tabindex="-1">Notification Center</h2>
+            <p class="muted small">Review your recent notifications and open available records.</p>
+            <div id="notif-list" aria-live="polite"></div>
+          </section>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -47,25 +65,9 @@
     <p data-notification-message></p>
     <button type="button" class="btn btn-primary" data-notification-action hidden></button>
   </dialog>
-  <div id="notif-modal" class="modal hidden">
-    <div class="modal-box">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
-        <h3>My Notifications</h3>
-        <button type="button" class="btn btn-outline btn-sm" onclick="toggleNotifModal()">Close</button>
-      </div>
-      <div id="notif-list"></div>
-    </div>
-  </div>
 
-  <div id="profile-drawer" class="drawer hidden">
-    <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="profile-title" tabindex="-1">
-      <div class="profile-heading">
-        <h2 id="profile-title">Account settings</h2>
-        <button type="button" class="btn btn-outline btn-sm" onclick="toggleProfileDrawer()">Close</button>
-      </div>
-      <div id="profile-drawer-body"></div>
-    </div>
-  </div>
+
+
 
   <script>
 window.SYSTEM = "customer";

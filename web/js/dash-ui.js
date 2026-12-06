@@ -120,6 +120,7 @@ function initDashUI(user, apps, onSelectAppCallback) {
 }
 
 function updateOverviewOnlyVisibility() {
+  closeAccountWorkspace();
   portalShell?.sync();
   var notifBtn = document.getElementById("notif-btn");
   if (notifBtn) {
@@ -266,7 +267,12 @@ function renderNotifBellState() {
   renderNotificationPreview(unreadCount);
   if (bodyEl) {
     if (dashNotifItems.length === 0) {
-      bodyEl.innerHTML = '<div class="notif-empty"><p class="muted" style="font-size:13px; text-align:center; padding:18px 8px;">No notifications yet.</p></div>';
+      const message = {loading: "Loading notifications…", error: "Could not load notifications.", ready: "No notifications yet."}[dashNotifState] || "No notifications yet.";
+      const empty = '<p class="muted small">' + message + '</p>';
+      if (bodyEl.notificationMarkup !== empty) {
+        bodyEl.notificationMarkup = empty;
+        bodyEl.innerHTML = empty;
+      }
     } else {
       var h = "";
       if (unreadCount > 0) {
@@ -275,7 +281,7 @@ function renderNotifBellState() {
           '<button type="button" class="link-btn" style="font-size:12px;" onclick="markAllDashNotificationsRead()">Mark all as read</button>' +
         '</div>';
       }
-      for (var i = 0; i < Math.min(dashNotifItems.length, 20); i++) {
+      for (var i = 0; i < dashNotifItems.length; i++) {
         var n = dashNotifItems[i];
         var isUnread = !n.is_read;
         if (dashCurrentUser?.role === "customer") {
@@ -301,7 +307,10 @@ function renderNotifBellState() {
           '</div>' +
           '</div>';
       }
-      bodyEl.innerHTML = h;
+      if (bodyEl.notificationMarkup !== h) {
+        bodyEl.notificationMarkup = h;
+        bodyEl.innerHTML = h;
+      }
     }
   }
 }
@@ -374,8 +383,8 @@ function onNotificationItemClick(index, navigateOut, opener) {
     return;
   }
 
-  var m = document.getElementById("notif-modal");
-  if (m) m.classList.add("hidden");
+  closeAccountWorkspace();
+  portalShell.sync();
 
   var targetTab = item.target_tab || "";
   var targetId = item.target_id || "";
@@ -431,32 +440,22 @@ function onNotificationItemClick(index, navigateOut, opener) {
   }
 }
 
-var notificationReturnFocus = null;
-
-async function toggleNotifModal() {
-  var m = document.getElementById("notif-modal");
-  if (!m) return;
-  var wasHidden = m.classList.contains("hidden");
-  m.classList.toggle("hidden");
-
-  if (wasHidden) {
-    notificationReturnFocus = document.getElementById("notif-btn");
-    var panel = m.querySelector(".modal-box");
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-modal", "true");
-    panel.setAttribute("aria-label", "All notifications");
-    panel.onkeydown = function (event) { keepFocusInDialog(event, panel); };
-    m.querySelector("button")?.focus({ preventScroll: true });
-    if (dashCurrentUser) await refreshNotifBell(dashCurrentUser);
-  } else {
-    notificationReturnFocus?.focus({ preventScroll: true });
-  }
+function toggleNotifModal() {
+  toggleProfileDrawer(document.getElementById("notif-btn"), "notifications");
+  if (dashCurrentUser) refreshNotifBell(dashCurrentUser);
 }
 
 function getInitials(name) {
-  var parts = String(name || "U").trim().split(/\s+/);
+  var parts = (String(name || "").trim() || "U").split(/\s+/);
   if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  return String(name || "U").slice(0, 2).toUpperCase();
+  return parts[0].slice(0, 2).toUpperCase();
+}
+
+function directoryAvatar(user, name) {
+  const photo = String(user.avatar_url || "");
+  const isImageUpload = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(photo);
+  return '<span class="directory-avatar" aria-hidden="true">' + escapeHtml(getInitials(name)) +
+    (isImageUpload ? '<img src="' + photo + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</span>';
 }
 
 function renderAvatarBtn(user) {
@@ -471,46 +470,59 @@ function renderAvatarBtn(user) {
   }
 }
 
-var profileReturnFocus = null;
-
-function toggleProfileDrawer(trigger, section) {
-  var drawer = document.getElementById("profile-drawer");
-  if (!drawer) return;
-  var avatar = document.getElementById("portal-account-btn");
-  var panel = drawer.querySelector(".drawer-panel");
-  var open = drawer.classList.contains("hidden");
-  if (open) {
-    portalShell?.headerMenus.close();
-    var box = document.getElementById("profile-drawer-body");
-    var activeUser = dashCurrentUser || window.currentCustomer || null;
-    if (box && activeUser && box.getAttribute("data-rendered-user") !== String(activeUser.id || activeUser.email || "1")) {
-      renderProfileDrawer(activeUser);
-    }
-    profileReturnFocus = trigger || avatar;
-    if (portalShell.closePhone(false)) profileReturnFocus = document.querySelector(".portal-menu");
-    drawer.onclick = function (event) {
-      if (event.target === drawer) toggleProfileDrawer();
-    };
-    panel.onkeydown = function (event) {
-      if (event.key === "Tab" && event.shiftKey && event.target.matches(".profile-summary, #profile-appearance")) {
-        panel.focus({ preventScroll: true });
-      }
-      keepFocusInDialog(event, panel);
-    };
+function toggleProfileDrawer(trigger, section = "settings") {
+  const workspace = document.getElementById("profile-drawer");
+  if (!workspace || !dashCurrentUser) return;
+  portalShell.headerMenus.close();
+  portalShell.closePhone(false);
+  portalShell.closeFlyout();
+  if (!workspace.dataset.bound) {
+    workspace.dataset.bound = "true";
+    workspace.querySelectorAll("[data-account-section]").forEach(button => {
+      button.onclick = () => toggleProfileDrawer(button, button.dataset.accountSection);
+    });
   }
-  drawer.classList.toggle("hidden", !open);
-  document.querySelectorAll('button[aria-controls="profile-drawer"]').forEach(function (button) {
-    button.setAttribute("aria-expanded", String(open));
+  if (workspace.querySelector("#profile-drawer-body").dataset.renderedUser !== String(dashCurrentUser.id || dashCurrentUser.email || "1")) {
+    renderProfileDrawer(dashCurrentUser);
+  }
+  if (workspace.dataset.section === "password" && section !== "password") clearAccountPasswordInputs(workspace);
+  workspace.dataset.section = section;
+  workspace.classList.remove("hidden");
+  workspace.parentElement.classList.add("account-workspace-open");
+  workspace.querySelectorAll("[data-account-section]").forEach(button => {
+    if (button.dataset.accountSection === section) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
-  if (open) {
-    panel.scrollTop = 0;
-    var target = section === "settings" ? document.getElementById("profile-appearance") :
-      section === "summary" ? drawer.querySelector(".profile-summary") : panel;
-    if (target && target !== panel) target.tabIndex = -1;
-    (target || panel).focus();
+  reflectAccountSection();
+  portalShell.sync();
+  const panel = workspace.querySelector("[data-account-panel]:not([hidden]), #account-notifications:not([hidden])");
+  panel?.querySelector("h2, h3")?.focus();
+  window.scrollTo(0, 0);
+}
+
+function reflectAccountSection() {
+  const workspace = document.getElementById("profile-drawer");
+  if (!workspace) return;
+  const section = workspace.dataset.section || "summary";
+  workspace.querySelectorAll("[data-account-panel]").forEach(panel => { panel.hidden = panel.dataset.accountPanel !== section; });
+  document.getElementById("account-notifications").hidden = section !== "notifications";
+}
+
+function closeAccountWorkspace() {
+  const workspace = document.getElementById("profile-drawer");
+  if (!workspace || workspace.classList.contains("hidden")) return;
+  workspace.classList.add("hidden");
+  workspace.parentElement.classList.remove("account-workspace-open");
+  clearAccountPasswordInputs(workspace);
+}
+
+function clearAccountPasswordInputs(workspace) {
+  for (const input of workspace.querySelectorAll("[data-pw-field]")) {
+    input.value = "";
+    if (input.type === "text") input.parentElement.querySelector(".pw-eye")?.click();
+    clearFieldError(input);
   }
-  else if (profileReturnFocus?.getClientRects().length) profileReturnFocus.focus({ preventScroll: true });
-  else avatar?.focus({ preventScroll: true });
+  if (document.getElementById("prof-pw-msg")) hideMsg("prof-pw-msg");
 }
 
 function renderProfileDrawer(user) {
@@ -530,17 +542,17 @@ function renderProfileDrawer(user) {
       '" class="btn btn-sm btn-selection" onclick="setThemeMode(this.dataset.themeBtn)">' + option[1] + '</button>';
   }).join("");
 
-  var pwSection = '<div class="profile-section">' +
-        '<h3>Change Password</h3>' +
-        '<div id="prof-pw-msg" class="msg"></div>' +
+  var pwSection = '<div class="card account-panel" data-account-panel="password">' +
+        '<h3 tabindex="-1">Change Password</h3>' +
+        '<div id="prof-pw-msg" class="msg" role="status"></div>' +
         '<div class="field"><label for="prof-pw-current">Current Password</label><input id="prof-pw-current" type="password" autocomplete="current-password" required placeholder="Enter current password" /></div>' +
         '<div class="field"><label for="prof-pw-new">New Password</label><input id="prof-pw-new" type="password" autocomplete="new-password" required data-pw-check="1" placeholder="Strong new password" /></div>' +
         '<div class="field"><label for="prof-pw-confirm">Confirm New Password</label><input id="prof-pw-confirm" type="password" autocomplete="new-password" required placeholder="Enter new password again"></div>' +
-        '<button type="button" class="btn btn-primary btn-sm" onclick="confirmDirectProfilePassword()">Update Password</button>' +
+        '<button id="prof-pw-save" type="button" class="btn btn-primary btn-sm" onclick="confirmDirectProfilePassword()">Update Password</button>' +
       '</div>';
 
   box.innerHTML =
-    '<div class="profile-summary">' + avatarHtml +
+    '<section class="card account-panel" data-account-panel="summary"><h2 tabindex="-1">My Profile</h2><div class="profile-summary">' + avatarHtml +
       '<div class="profile-identity">' +
         '<strong>' + name + '</strong>' +
         (user.username ? '<p class="small muted">@' + escapeHtml(user.username) + '</p>' : '') +
@@ -548,22 +560,22 @@ function renderProfileDrawer(user) {
         '<p class="profile-role">' + role + '</p>' +
         (user.intro ? '<p class="small">' + escapeHtml(user.intro) + '</p>' : '') +
       '</div>' +
-    '</div>' +
+    '</div></section>' +
 
-    '<div class="profile-section">' +
-      '<h3 id="profile-appearance">Appearance</h3>' +
+    '<section class="card account-panel" data-account-panel="settings">' +
+      '<h3 id="profile-appearance" tabindex="-1">Appearance</h3>' +
       '<div class="profile-themes" role="group" aria-labelledby="profile-appearance">' + themeButtons + '</div>' +
-    '</div>' +
+    '</section>' +
 
-    '<div class="profile-section">' +
-      '<h3>Edit Profile</h3>' +
-      '<div id="prof-msg" class="msg"></div>' +
+    '<section class="card account-panel" data-account-panel="personal">' +
+      '<h3 tabindex="-1">Personal Information</h3><p class="muted small">Your account role and sign-in email are shown in My Profile.</p>' +
+      '<div id="prof-msg" class="msg" role="status"></div>' +
       '<div class="field"><label for="prof-name">Display Name</label><input id="prof-name" type="text" value="' + escapeHtml(user.full_name || "") + '" /></div>' +
       '<div class="field"><label for="prof-username">Username</label><input id="prof-username" type="text" minlength="3" maxlength="30" value="' + escapeHtml(user.username || "") + '" placeholder="username" /></div>' +
       '<div class="field"><label for="prof-intro">' + (user.role === "customer" ? "Short Bio" : "Short Bio / Role Note") + '</label><input id="prof-intro" type="text" value="' + escapeHtml(user.intro || "") + '" placeholder="' + (user.role === "customer" ? "Add a short bio or note" : "e.g. Senior Fiber Verification Agent") + '" /></div>' +
       '<div class="field"><label for="prof-photo">Profile Photo</label><input id="prof-photo" type="file" accept="image/*" onchange="onProfilePhotoPick(this)" /></div>' +
       '<button type="button" class="btn btn-primary btn-sm" onclick="saveProfileChanges()">Save Profile</button>' +
-    '</div>' +
+    '</section>' +
 
     pwSection +
 
@@ -574,6 +586,24 @@ function renderProfileDrawer(user) {
       '<button type="button" class="btn btn-red" onclick="confirmDashboardSignOut()">Sign Out</button>' +
     '</div>';
   if (typeof initPasswordEyeToggles === "function") initPasswordEyeToggles(box);
+  box.querySelectorAll(".pw-eye").forEach(button => {
+    const input = button.parentElement.querySelector("input");
+    const label = box.querySelector('label[for="' + input.id + '"]').textContent;
+    button.setAttribute("aria-label", "Show " + label.toLowerCase());
+    button.setAttribute("aria-controls", input.id);
+    button.addEventListener("click", () => button.setAttribute("aria-label",
+      (input.type === "text" ? "Hide " : "Show ") + label.toLowerCase()));
+  });
+  const newPassword = box.querySelector("#prof-pw-new");
+  const confirmation = box.querySelector("#prof-pw-confirm");
+  confirmation.addEventListener("blur", () => {
+    if (confirmation.value && confirmation.value !== newPassword.value) setFieldError(confirmation, "Enter the same new password again.");
+    else clearFieldError(confirmation);
+  });
+  [newPassword, confirmation].forEach(input => {
+    input.addEventListener("input", () => clearFieldError(confirmation));
+  });
+  reflectAccountSection();
 }
 
 var pendingAvatarDataUrl = "";
@@ -640,6 +670,8 @@ async function sendProfilePwOtp() {
 
 async function confirmDirectProfilePassword() {
   if (!dashCurrentUser) return;
+  const submit = document.getElementById("prof-pw-save");
+  if (submit?.disabled) return;
   hideMsg("prof-pw-msg");
   if (typeof clearFieldError === "function") {
     clearFieldError("prof-pw-current");
@@ -667,6 +699,7 @@ async function confirmDirectProfilePassword() {
     return;
   }
   try {
+    if (submit) submit.disabled = true;
     await dbChangeStaffPasswordDirect(dashCurrentUser.id, curPw, newPw);
     if (curEl) curEl.value = "";
     if (newEl) newEl.value = "";
@@ -681,6 +714,8 @@ async function confirmDirectProfilePassword() {
     } else {
       showMsg("prof-pw-msg", "error", errMsg);
     }
+  } finally {
+    if (submit) submit.disabled = false;
   }
 }
 
@@ -1331,16 +1366,6 @@ function printActiveDashboardReport() {
 
 window.addEventListener("keydown", function (e) {
   if (e.key !== "Escape" || e.defaultPrevented) return;
-  var profile = document.getElementById("profile-drawer");
-  if (profile && !profile.classList.contains("hidden")) {
-    toggleProfileDrawer();
-    return;
-  }
-  var notifications = document.getElementById("notif-modal");
-  if (notifications && !notifications.classList.contains("hidden")) {
-    toggleNotifModal();
-    return;
-  }
   if (portalShell?.closeFlyout(true) || portalShell?.closePhone()) return;
   var popBg = document.getElementById("popup-bg");
   if (popBg && popBg.classList.contains("show") && typeof closePopup === "function") {

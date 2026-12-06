@@ -384,75 +384,133 @@ function renderAdminUsers() {
     return;
   }
 
-  var body = document.getElementById("admin-users-body");
-  if (!body) return;
-  var q = (document.getElementById("acc-search-input") ? document.getElementById("acc-search-input").value : "").trim().toLowerCase();
+  renderAccountDirectory();
+}
 
-  var list = adminUsers.filter(function (u) {
-    if (activeAccountSubTab !== "all" && u.role !== activeAccountSubTab) return false;
-    if (!q) return true;
-    var hay = [u.full_name, u.username, u.email, u.role].join(" ").toLowerCase();
-    return hay.indexOf(q) !== -1;
+const accountDirectoryState = {page: 0, key: "", preference: ""};
+
+function renderAccountDirectory() {
+  const state = accountDirectoryState;
+  const directory = document.getElementById("admin-users-body");
+  const query = document.getElementById("acc-search-input").value.trim().toLowerCase();
+  const status = document.getElementById("acc-status").value;
+  const sort = document.getElementById("acc-sort").value;
+  const size = Number(document.getElementById("acc-size").value);
+  const preference = "pigem_directory_view:" + (currentAdmin?.id || "admin");
+  if (state.preference !== preference) {
+    state.preference = preference;
+    state.mode = readSaved(preference, "grid") === "list" ? "list" : "grid";
+  }
+  const scoped = adminUsers.filter(user => activeAccountSubTab === "all" || user.role === activeAccountSubTab);
+  const name = user => user.full_name || user.username || "Account";
+  const matching = scoped.filter(user => (status === "all" || Boolean(user.active) === (status === "active")) &&
+    [user.full_name, user.username && "@" + user.username, user.username, user.email, user.role].join(" ").toLowerCase().includes(query));
+  matching.sort((a,b) => sort === "newest" ? (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0) :
+    name(a).localeCompare(name(b)) * (sort === "reverse" ? -1 : 1));
+  const key = JSON.stringify([activeAccountSubTab, query, status, sort, size]);
+  if (state.key !== key) { state.key = key; state.page = 0; }
+  const page = paginateAdminRecords("acc-directory-pager", state, matching, scoped.length, size, renderAccountDirectory);
+  document.querySelectorAll("[data-account-view]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.accountView === state.mode));
+    button.onclick = () => {
+      state.mode = button.dataset.accountView;
+      writeSaved(preference, state.mode);
+      renderAccountDirectory();
+    };
   });
-
-  if (list.length === 0) {
-    body.innerHTML = '<tr><td colspan="6" class="muted">No accounts match this filter.</td></tr>';
+  directory.dataset.view = state.mode;
+  if (!page.length) {
+    directory.innerHTML = '<p class="muted">No loaded accounts match these filters.</p>';
     return;
   }
-
-  var html = "";
-  for (var i = 0; i < list.length; i++) {
-    var u = list[i];
-    var isSoleAdmin = (u.role === "admin");
-    var isCustomer = (u.role === "customer");
-    var roleCell = "";
-    if (isSoleAdmin) {
-      roleCell = '<span class="badge badge-red">Admin (Provisioned)</span>';
-    } else if (isCustomer) {
-      roleCell = '<span class="badge badge-gray">Customer (Gmail)</span>';
-    } else {
-      roleCell =
-        '<select onchange="adminChangeRole(\'' + escapeHtml(u.id) + '\', this.value)" style="padding:4px 8px; font-size:12px; width:auto">' +
-          '<option value="agent" ' + (u.role === "agent" ? "selected" : "") + '>Agent</option>' +
-          '<option value="manager" ' + (u.role === "manager" ? "selected" : "") + '>Manager</option>' +
-        '</select>';
-    }
-
-    var contactLabel = isCustomer
-      ? escapeHtml(u.email || "-")
-      : '<span class="muted">Internal (Username Only)</span>';
-
-    var displayRef = "@" + (u.username || u.full_name || u.id);
-    var actionBtns = '<div style="display:flex; gap:6px; flex-wrap:wrap">';
-    if (!isCustomer) {
-      actionBtns +=
-        '<button type="button" class="btn btn-outline btn-sm" onclick="openEditStaffModal(\'' + escapeHtml(u.id) + '\')">Edit</button>' +
-        '<button type="button" class="btn btn-outline btn-sm" onclick="adminOpenResetPasswordModal(\'' + escapeHtml(u.id) + '\', \'' + escapeHtml(displayRef) + '\')">Reset Password</button>';
-    }
-    if (isCustomer && u.active && !u.activated && u.email) {
-      actionBtns += '<button type="button" class="btn btn-outline btn-sm" onclick="adminSendActivation(this, &quot;' + escapeHtml(u.id) + '&quot;)">Send Activation Link</button>';
-    }
-    if (!isSoleAdmin) {
-      actionBtns +=
-        '<button type="button" class="btn btn-outline btn-sm" onclick="adminToggleActive(\'' + escapeHtml(u.id) + '\', ' + (!u.active) + ')">' +
-          (u.active ? "Disable" : "Enable") +
-        '</button>' +
-        '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="adminDeleteUser(\'' + escapeHtml(u.id) + '\', \'' + escapeHtml(u.full_name || displayRef) + '\')">Delete</button>';
-    }
-    actionBtns += '</div>';
-
-    html +=
-      '<tr>' +
-        '<td><b>' + escapeHtml(u.full_name) + '</b></td>' +
-        '<td><code>@' + escapeHtml(u.username || "-") + '</code></td>' +
-        '<td>' + contactLabel + '</td>' +
-        '<td>' + roleCell + '</td>' +
-        '<td>' + (u.active ? '<span class="badge badge-green">Active</span>' : '<span class="badge badge-red">Disabled</span>') + '</td>' +
-        '<td>' + actionBtns + '</td>' +
-      '</tr>';
-  }
-  body.innerHTML = html;
+  const account = (user, index) => {
+    const identity = '<span class="directory-identity">' + directoryAvatar(user, name(user)) +
+      '<span><strong>' + escapeHtml(name(user)) +
+      '</strong><small>' + escapeHtml(user.username ? "@" + user.username : user.role === "customer" ? user.email || "" : "") + '</small></span></span>';
+    const role = '<span class="directory-role">' + escapeHtml(user.role || "—") + '</span>';
+    const badge = accountDirectoryStatus(user);
+    const action = '<button type="button" class="btn btn-outline btn-sm" data-directory-account="' + index +
+      '" aria-label="' + escapeHtml("View profile for " + name(user)) + '">View profile</button>';
+    if (state.mode === "list") return "<tr><td>" + identity + "</td><td>" + role + "</td><td>" + badge + "</td><td>" + action + "</td></tr>";
+    return '<article class="directory-card">' + identity + '<div class="directory-meta">' + role + badge + "</div>" + action + "</article>";
+  };
+  const cards = page.map(account).join("");
+  directory.innerHTML = state.mode === "list" ? '<div class="table-wrap"><table class="directory-table"><thead><tr>' +
+    '<th scope="col">Account</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>' +
+    cards + '</tbody></table></div>' : cards;
+  directory.querySelectorAll("[data-directory-account]").forEach(button => {
+    button.onclick = () => openDirectoryProfile(page[Number(button.dataset.directoryAccount)]);
+  });
 }
+
+function accountDirectoryStatus(user) {
+  return user.active ? '<span class="badge badge-green">Active</span>' : '<span class="badge badge-red">Disabled</span>';
+}
+
+function openDirectoryProfile(user) {
+  const name = user.full_name || user.username || "Account";
+  const role = user.role || "—";
+  const displayRef = "@" + (user.username || user.full_name || user.id);
+  openPopup('<section class="account-panel"><h2>' + escapeHtml(name) + '</h2><div class="directory-meta">' +
+    directoryAvatar(user, name) +
+    '<span class="directory-role">' + escapeHtml(role) + '</span>' + accountDirectoryStatus(user) + '</div>' +
+    '<dl class="directory-details"><dt>Username</dt><dd>' + escapeHtml(user.username ? "@" + user.username : "—") + '</dd>' +
+    (role === "customer" ? '<dt>Email</dt><dd>' + escapeHtml(user.email || "—") + '</dd>' : '') +
+    '</dl><section class="directory-manage"><h3>Account management</h3><div class="row" data-directory-actions></div></section></section>',
+    {closeOnEscape: true});
+  const dialog = document.querySelector("#popup-modal");
+  dialog.onkeydown = event => {
+    if (event.key === "Escape") { event.stopPropagation(); closePopup(); }
+  };
+  const actions = dialog.querySelector("[data-directory-actions]");
+  function add(label, action, danger = false, closeFirst = true) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-outline btn-sm" + (danger ? " directory-danger" : "");
+    button.textContent = label;
+    button.onclick = () => { if (closeFirst) closePopup(); action(button); };
+    actions.append(button);
+  }
+  if (["agent","manager"].includes(role)) {
+    const label = document.createElement("label");
+    label.textContent = "Staff role";
+    const select = document.createElement("select");
+    select.innerHTML = '<option value="agent">Agent</option><option value="manager">Manager</option>';
+    select.value = role;
+    select.onchange = () => { closePopup(); adminChangeRole(user.id, select.value); };
+    label.append(select);
+    actions.append(label);
+  }
+  if (role !== "customer") {
+    add("Edit account", () => openEditStaffModal(user.id));
+    add("Reset password", () => adminOpenResetPasswordModal(user.id, displayRef));
+  }
+  if (role === "customer" && user.active && !user.activated && user.email) {
+    add("Send activation link", button => adminSendActivation(button, user.id), false, false);
+  }
+  if (role !== "admin") {
+    add(user.active ? "Disable" : "Enable", () => adminToggleActive(user.id, !user.active));
+    add("Delete account", () => adminDeleteUser(user.id, user.full_name || displayRef), true);
+  }
+}
+
+function paginateAdminRecords(id, state, records, loaded, size, render) {
+  const pager = document.getElementById(id);
+  const pages = Math.max(1, Math.ceil(records.length / size));
+  state.page = Math.max(0, Math.min(pages - 1, state.page));
+  const summary = records.length + " matching of " + loaded + " loaded · Page " + (state.page + 1) + " of " + pages;
+  if (pager.firstElementChild.textContent !== summary) pager.firstElementChild.textContent = summary;
+  pager.querySelectorAll("[data-page-step]").forEach(button => {
+    const step = Number(button.dataset.pageStep);
+    button.disabled = step < 0 ? state.page === 0 : state.page === pages - 1;
+    button.onclick = () => { state.page += step; render(); };
+  });
+  return records.slice(state.page * size, (state.page + 1) * size);
+}
+
+document.getElementById("acc-search-toolbar").addEventListener("input", event => {
+  if (event.target.matches("input,select")) renderAccountDirectory();
+});
 
 function openAddStaffModal(defaultRole) {
   var roleVal = defaultRole === "manager" ? "manager" : "agent";
@@ -780,7 +838,7 @@ function setLogSubTab(sub) {
     var p = document.getElementById("log-panel-" + subs[i]);
     if (p) p.classList.toggle("hidden", subs[i] !== sub);
   }
-  renderAdminLogs();
+  renderAdminLogPage();
 }
 
 function classifyLogCategory(text) {
@@ -790,75 +848,78 @@ function classifyLogCategory(text) {
   return "system";
 }
 
+const adminLogState = {page: 0, key: "", datasets: {}, errors: {}, loading: false};
+let adminLogRequest;
+
 async function renderAdminLogs() {
-  var logs = await dbListLogs();
-  overviewTrend("admin-activity-trend", logs, "No recorded activity in the past 7 days.");
-  overviewCalendar.update(adminApps, openAdminApplicationReport, logs.map(log => ({
-    timestamp: log.created_at, title: overviewActivityTitle(log.action), detail: "Audit log"
-  })));
-  var hist = await dbListLoginHistory();
-  var aiList = await dbListAiLogs();
-
-  var cAct = document.getElementById("log-cnt-activity");
-  var cLog = document.getElementById("log-cnt-login");
-  var cAi = document.getElementById("log-cnt-ai");
-  if (cAct) cAct.textContent = logs.length;
-  if (cLog) cLog.textContent = hist.length;
-  if (cAi) cAi.textContent = aiList.length;
-
-  var q = (document.getElementById("logs-search-input") ? document.getElementById("logs-search-input").value : "").trim().toLowerCase();
-  var cat = document.getElementById("logs-role-filter") ? document.getElementById("logs-role-filter").value : "all";
-
-  var logBody = document.getElementById("admin-logs-body");
-  if (logBody) {
-    var filteredLogs = logs.filter(function (row) {
-      if (cat !== "all" && classifyLogCategory(row.action) !== cat) return false;
-      if (!q) return true;
-      var hay = [row.actor_username, row.actor_email, row.action].join(" ").toLowerCase();
-      return hay.indexOf(q) !== -1;
+  if (adminLogRequest) return adminLogRequest;
+  const state = adminLogState;
+  state.loading = true;
+  renderAdminLogPage();
+  adminLogRequest = Promise.allSettled([dbListLogs(), dbListLoginHistory(), dbListAiLogs()]).then(results => {
+    ["activity", "login", "ai"].forEach((section, i) => {
+      const result = results[i];
+      state.errors[section] = result.status !== "fulfilled" || !Array.isArray(result.value);
+      if (!state.errors[section]) {
+        state.datasets[section] = result.value;
+        document.getElementById("log-cnt-" + section).textContent = result.value.length;
+      }
     });
-    var h1 = "";
-    for (var i = 0; i < Math.min(filteredLogs.length, 80); i++) {
-      var l = filteredLogs[i];
-      var actorDisplay = l.actor_username ? ("@" + l.actor_username) : (l.actor_email || "system");
-      h1 += '<tr><td>' + formatDate(l.created_at) + '</td><td><b>' + escapeHtml(actorDisplay) + '</b></td><td>' + escapeHtml(l.action) + '</td></tr>';
+    if (!state.errors.activity) {
+      const logs = state.datasets.activity;
+      overviewTrend("admin-activity-trend", logs, "No recorded activity in the past 7 days.");
+      overviewCalendar.update(adminApps, openAdminApplicationReport, logs.map(log => ({
+        timestamp: log.created_at, title: overviewActivityTitle(log.action), detail: "Audit log"
+      })));
     }
-    logBody.innerHTML = h1 || '<tr><td colspan="3" class="muted">No matching system activity logs.</td></tr>';
-  }
-
-  var histBody = document.getElementById("admin-login-history-body");
-  if (histBody) {
-    var filteredHist = hist.filter(function (ev) {
-      if (cat === "accounts" || cat === "system") return cat !== "system" || false;
-      if (!q) return true;
-      var hay = [ev.username, ev.email, ev.role, ev.action].join(" ").toLowerCase();
-      return hay.indexOf(q) !== -1;
-    });
-    var h2 = "";
-    for (var j = 0; j < Math.min(filteredHist.length, 80); j++) {
-      var ev = filteredHist[j];
-      var userDisplay = ev.username ? ("@" + ev.username) : (ev.email || "user");
-      var badgeCls = ev.action === "login" ? "badge-green" : (ev.action === "account_activated" ? "badge-blue" : "badge-gray");
-      h2 += '<tr><td>' + formatDate(ev.created_at) + '</td><td><b>' + escapeHtml(userDisplay) + '</b></td><td><span class="badge badge-gray">' + escapeHtml((ev.role || "").toUpperCase()) + '</span></td><td><span class="badge ' + badgeCls + '">' + escapeHtml(ev.action) + '</span></td></tr>';
-    }
-    histBody.innerHTML = h2 || '<tr><td colspan="4" class="muted">No matching login events.</td></tr>';
-  }
-
-  var aiBody = document.getElementById("admin-ai-logs-table-body");
-  if (aiBody) {
-    var filteredAi = aiList.filter(function (a) {
-      if (!q) return true;
-      var hay = [a.reference_no, a.actor, a.message].join(" ").toLowerCase();
-      return hay.indexOf(q) !== -1;
-    });
-    var h3 = "";
-    for (var k = 0; k < Math.min(filteredAi.length, 80); k++) {
-      var item = filteredAi[k];
-      h3 += '<tr><td>' + formatDate(item.created_at) + '</td><td><b>' + escapeHtml(item.reference_no || "-") + '</b></td><td>' + escapeHtml(item.actor || "Screening") + '</td><td>' + escapeHtml(item.message || "") + '</td></tr>';
-    }
-    aiBody.innerHTML = h3 || '<tr><td colspan="4" class="muted">No matching AI screening records.</td></tr>';
-  }
+  }).finally(() => {
+    state.loading = false;
+    adminLogRequest = null;
+    renderAdminLogPage();
+  });
+  return adminLogRequest;
 }
+
+function renderAdminLogPage() {
+  const state = adminLogState;
+  const section = activeLogSubTab;
+  const activity = section === "activity";
+  const roleFilter = document.getElementById("logs-role-filter");
+  roleFilter.hidden = !activity;
+  const query = document.getElementById("logs-search-input").value.trim().toLowerCase();
+  const category = activity ? roleFilter.value : "all";
+  const sort = document.getElementById("logs-sort").value;
+  const size = Number(document.getElementById("logs-size").value);
+  const key = JSON.stringify([section, query, category, sort, size]);
+  if (state.key !== key) { state.key = key; state.page = 0; }
+  const records = state.datasets[section] || [];
+  const values = {
+    activity: row => [row.actor_username ? "@" + row.actor_username : row.actor_email || "system", row.action],
+    login: row => [row.username ? "@" + row.username : row.email || "user", row.role, row.action],
+    ai: row => [row.reference_no, row.actor || "Screening", row.message]
+  }[section];
+  const matching = records.filter(row => (category === "all" || category === classifyLogCategory(row.action)) &&
+    values(row).join(" ").toLowerCase().includes(query));
+  const date = row => Date.parse(row.created_at) || 0;
+  matching.sort((a,b) => (date(b) - date(a)) * (sort === "oldest" ? -1 : 1));
+  const page = paginateAdminRecords("logs-pager", state, matching, records.length, size, renderAdminLogPage);
+  const status = document.getElementById("logs-load-status");
+  const message = state.loading ? "Loading logs…" : state.errors[section] ?
+    (state.datasets[section] ? "Could not refresh. Showing previously loaded records." : "Could not load these logs. Use Refresh logs to retry.") :
+    !state.datasets[section] ? "Logs have not loaded yet." : "";
+  if (status.textContent !== message) status.textContent = message;
+  const ids = {activity: "admin-logs-body", login: "admin-login-history-body", ai: "admin-ai-logs-table-body"};
+  const body = document.getElementById(ids[section]);
+  const html = page.map(row => '<tr>' + [formatDate(row.created_at), ...values(row)].map(value =>
+    '<td>' + escapeHtml(value || "—") + '</td>').join("") + '</tr>').join("") ||
+    '<tr><td colspan="' + (activity ? 3 : 4) + '">' + (message ? "No records available." : "No loaded logs match these filters.") + '</td></tr>';
+  if (body.logMarkup !== html) { body.logMarkup = html; body.innerHTML = html; }
+}
+
+["logs-search-input","logs-role-filter","logs-sort","logs-size"].forEach(id => {
+  document.getElementById(id).addEventListener("input", renderAdminLogPage);
+});
+document.getElementById("logs-refresh").onclick = renderAdminLogs;
 
 function populateReportStatusFilter(subTab) {
   var sel = document.getElementById("rep-filter-status");

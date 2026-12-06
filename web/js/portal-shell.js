@@ -68,7 +68,7 @@ function initPortalShell(shell) {
             '<button type="button" class="link-btn" id="portal-notification-all">View all</button></div>' +
         '</section>' +
       '</div>' +
-      '<button type="button" class="topbar-user-pill" id="top-user-name" aria-controls="profile-drawer" aria-expanded="false" aria-haspopup="dialog"></button>' +
+      '<button type="button" class="topbar-user-pill" id="top-user-name" aria-controls="profile-drawer"></button>' +
       '<div class="portal-header-anchor">' +
         '<button type="button" id="portal-account-btn" class="portal-account-btn" aria-controls="portal-account" aria-expanded="false" aria-label="Account menu">' +
           '<span id="avatar-btn" class="avatar-btn" aria-hidden="true"></span>' + portalIcon("chevron") +
@@ -278,11 +278,18 @@ function initPortalShell(shell) {
   }
 
   function sync() {
-    const current = rail.querySelector("[data-nav-target].active:not(.dash-settings)");
+    const accountOpen = workspace.classList.contains("account-workspace-open");
+    const current = accountOpen ? rail.querySelector(".dash-settings") :
+      rail.querySelector("[data-nav-target].active:not(.dash-settings)");
+    rail.querySelector(".dash-settings").classList.toggle("active", accountOpen);
     const nextGroup = groups.find(function (group) { return current && group.panel.contains(current); }) || null;
     activeGroup = nextGroup;
     title.textContent = current?.querySelector(".portal-nav-label")?.textContent.trim() || current?.querySelector("span")?.textContent.trim() || "Overview";
+    if (accountOpen) title.textContent = document.querySelector("#profile-drawer [aria-current='page']")?.textContent || "Account settings";
     title.title = title.textContent;
+    const settings = rail.querySelector(".dash-settings");
+    if (accountOpen) settings.setAttribute("aria-current", "page");
+    else settings.removeAttribute("aria-current");
     destinations.forEach(function (control) {
       if (control === current) control.setAttribute("aria-current", "page");
       else control.removeAttribute("aria-current");
@@ -298,6 +305,7 @@ function initPortalShell(shell) {
   rail.addEventListener("click", function (event) {
     const control = event.target.closest("[data-nav-target]");
     if (!control || control.matches(".dash-settings")) return;
+    closeAccountWorkspace();
     if (customer && control.dataset.navTarget === "applications") {
       document.getElementById("customer-overview").classList.add("hidden");
       document.getElementById("my-applications").classList.remove("hidden");
@@ -322,6 +330,7 @@ function initPortalShell(shell) {
   }
 
   function overview() {
+    closeAccountWorkspace();
     if (customer) {
       document.getElementById("my-applications").classList.add("hidden");
       document.getElementById("customer-overview").classList.remove("hidden");
