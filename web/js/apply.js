@@ -592,7 +592,7 @@ function renderPlanChoices() {
     html +=
       '<div class="plan-choice-card ' + picked + '" data-plan-id="' + escapeHtml(pid) + '" role="radio" aria-checked="' + (isPicked ? "true" : "false") + '" tabindex="0" onclick="pickPlan(\'' + escapeHtml(pid) + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();pickPlan(\'' + escapeHtml(pid) + '\');}">' +
         '<b>' + escapeHtml(p.name) + '</b>' +
-        '<span class="small muted">' + escapeHtml(String(p.speed)) + ' Mbps &bull; ' + formatPeso(p.price) + '/mo</span>' +
+        '<span class="small muted">' + escapeHtml(String(p.speed)) + ' Mbps &bull; ' + formatPeso(p.price) + ' per month</span>' +
       '</div>';
   }
   box.innerHTML = html;
@@ -1027,7 +1027,7 @@ function validateCurrentPanel() {
 
     if (!email || !isCustomerGmail(email)) markInvalid("email", "Gmail Address", "Enter a valid @gmail.com address.");
     else if (!isContactOtpVerified || verifiedEmailAddress !== email) {
-      markInvalid("contact_otp", "Email OTP", "Verify your Gmail address using the code sent to your inbox.", document.getElementById("btn-send-otp"));
+      markInvalid("contact_otp", "Gmail verification", "Select Send code, then enter the code from your Gmail inbox.", document.getElementById("btn-send-otp"));
     }
     if (!FORM_VALIDATOR.isValidMobile(phone)) markInvalid("phone", "Mobile Number", "Enter a valid 11-digit mobile number starting with 09.");
 
@@ -1113,7 +1113,7 @@ function validateCurrentPanel() {
     if (!idType) markInvalid("id_type", "Valid ID Type", "Select your government ID type.");
     var idError = getApplicationIdNumberError(idNumber);
     if (idError) markInvalid("id_number", "ID Number", idError);
-    if (!selectedFrontFile) markInvalid("id_front", "Front of Valid ID", "Upload photo of the FRONT of your ID.");
+    if (!selectedFrontFile) markInvalid("id_front", "Front of Valid ID", "Choose a clear photo of the front of your government ID.", document.getElementById("btn-front-file"));
 
     if (firstInvalidEl) {
       firstInvalidEl.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1125,11 +1125,11 @@ function validateCurrentPanel() {
 
   if (currentPanel === 5) {
     if (!document.getElementById("agree_sub").checked) {
-      markInvalid("agree_sub", "Terms Agreement", "Please check to accept the Subscriber Certificate.");
+      markInvalid("agree_sub", "Terms Agreement", "Check the box to accept the Subscriber Certificate and Terms of Service.");
     }
     if (firstInvalidEl) {
       firstInvalidEl.scrollIntoView({ behavior: "smooth", block: "center" });
-
+      firstInvalidEl.focus();
       return false;
     }
     return true;

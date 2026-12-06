@@ -575,7 +575,6 @@ function openTriageQuestionPopup(appId) {
         '<p class="tiny muted mt">The system confirmed an objective upload problem, such as identical, blank, tiny or unreadable photos. No provider decision has been made. Wait for the customer to upload a replacement.</p>' +
       '</div>' +
       '<div class="row mt" style="gap:8px; justify-content:flex-end; flex-wrap:wrap">' +
-        '<button type="button" class="btn btn-outline" onclick="closePopup()">Close</button>' +
         '<button type="button" class="btn btn-outline" data-id="' + id + '" onclick="closePopup(); openAppDetail(this.dataset.id, \'documents\')">Check documents</button>' +
         ((!app.assigned_agent || isAssignedToStaff(app.assigned_agent, currentAgent)) && isAgentClaimable(app)
           ? '<button type="button" class="btn btn-red" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Claim anyway</button>'

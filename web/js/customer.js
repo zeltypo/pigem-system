@@ -483,9 +483,6 @@ function selectMyApp(id, showModal) {
               (backImg ? '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;"><div style="font-size:11px;font-weight:700;margin-bottom:4px;">Back of Valid ID</div><img src="' + escapeHtml(backImg) + '" alt="Back ID" style="max-height:120px;margin:0 auto;border-radius:6px;object-fit:contain;" /></div>' : '') +
             '</div></section>'
           : '') +
-        '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
-          '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Close</button>' +
-        '</div>' +
       '</div>';
     openPopup(modalHtml, { closeOnBackdrop: true, closeOnEscape: true });
     document.getElementById("popup-modal").addEventListener("keydown", event => {

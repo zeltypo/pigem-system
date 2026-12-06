@@ -151,10 +151,10 @@ var DEFAULT_CONTENT = {
   },
   faqs: [
     { q: "Where is Red Fiber available?", a: "Red Fiber is available in select areas of Metro Manila, Bulacan, Cavite, Laguna, Rizal, and Cebu. Pin your exact location on the application form and our team will confirm if your area can be served." },
-    { q: "What do I need to apply?", a: "One valid government ID (clear front and back photos), your contact details, and your complete installation address." },
+    { q: "What do I need to apply?", a: "Have your Gmail address, mobile number, and complete installation address ready. You need one valid government ID, its number, and a clear photo of the front. Add a photo of the back if it has printed details." },
     { q: "Is there a lock-in period?", a: "No. All plans have no lock-in period and zero modem fee." },
-    { q: "How will I know the status of my application?", a: "After you submit, you will receive a reference number and an email link to activate your customer account. Log in anytime to check your status." },
-    { q: "What if there is a problem with my application?", a: "We will email you and show what needs to be updated in your account. You can update your details or upload a clearer ID there." },
+    { q: "How will I know the status of my application?", a: "Save the reference number shown after you submit. Your application goes to review. Sign in to your customer account and open My Applications to see its status and any next steps." },
+    { q: "What if there is a problem with my application?", a: "If the status is Needs Correction, open the application in My Applications and review the requested changes. Update the requested information or photos, then select Resubmit Application." },
     { q: "How long is installation after approval?", a: "Please allow 3 to 5 business days after approval for installation scheduling." }
   ]
 };
@@ -480,7 +480,8 @@ function openPopup(htmlContent, isWideOrOpts) {
   back.id = "popup-modal";
   back.className = "popup-back";
   var closeBtnHtml = '<button type="button" class="popup-close-x" id="popup-close-x-btn" aria-label="Close">&times;</button>';
-  back.innerHTML = '<div class="popup' + (opts.wide ? " wide" : "") + '">' + closeBtnHtml + htmlContent + "</div>";
+  back.innerHTML = '<div class="popup' + (opts.wide ? " wide" : "") + '"><div class="popup-toolbar">' +
+    closeBtnHtml + '</div><div class="popup-content">' + htmlContent + '</div></div>';
   var previousFocus = document.activeElement;
   document.body.appendChild(back);
   {

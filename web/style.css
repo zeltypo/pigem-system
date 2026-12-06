@@ -325,11 +325,13 @@ details p { margin-top: 10px; color: var(--muted); font-size: 15px; }
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
   width: 100%;
   max-width: 560px;
-  max-height: 90vh;
-  overflow-y: auto;
+  max-height: min(90dvh, calc(100dvh - 32px));
+  overflow: hidden;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
   animation: modalFadeIn 0.18s ease-out;
 }
@@ -397,6 +399,7 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .progress div { height: 100%; background: var(--red); transition: width 0.3s; }
 
 .form-wrap { max-width: 820px; margin: 0 auto; padding: 24px 20px 60px; }
+.apply-page .form-grid { row-gap: 18px; }
 .panel h3 { font-size: 22px; margin-bottom: 4px; }
 .panel h4 { margin-top: 22px; margin-bottom: 10px; }
 
@@ -1663,11 +1666,8 @@ html[data-theme="dark"] .notice.ok {
 }
 
 .popup-close-x {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--bg-soft);
@@ -1678,8 +1678,9 @@ html[data-theme="dark"] .notice.ok {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 5;
 }
+.popup-toolbar { display: flex; flex: none; justify-content: flex-end; padding: 8px 12px; }
+.popup-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 clamp(12px, 4vw, 24px) 20px; }
 .popup-close-x:hover {
   background: var(--red-soft);
   color: var(--red);
@@ -2551,6 +2552,9 @@ button.overview-record { cursor: pointer; }
 .application-detail-section { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; overflow-wrap: anywhere; }
 .application-detail-section :is(h3, h4) { margin: 0 0 8px; }
 .application-detail-dialog .wide { width: min(1100px, 96vw); }
+.application-detail-dialog .modal-box { display: flex; flex-direction: column; overflow: hidden; }
+.application-detail-dialog .modal-box > :first-child { flex: none; }
+.application-detail-dialog :is(#det-body, #mgr-modal-body) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #portal-account > .portal-panel-action { display: flex; align-items: center; gap: 8px; }
 #portal-account > .portal-panel-action svg { width: 16px; height: 16px; }
 #portal-account > .portal-logout { border-top: 1px solid var(--line); margin-top: 4px; }

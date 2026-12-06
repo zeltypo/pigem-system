@@ -40,7 +40,7 @@ function buildPlanCard(plan) {
       '<span class="tag">' + escapeHtml(plan.tag || "Fiber for your home") + '</span>' +
       '<h3 class="mt">' + planName + '</h3>' +
       '<div class="speed">' + escapeHtml(String(plan.speed)) + ' <span>Mbps</span></div>' +
-      '<p class="price">' + formatPeso(plan.price) + ' <span>/ month</span></p>' +
+      '<p class="price">' + formatPeso(plan.price) + ' <span>per month</span></p>' +
       '<ul>' + listHtml + '</ul>' +
       '<button type="button" class="' + buttonClass + '">Apply for ' + planName + '</button>' +
     '</div>'
@@ -86,15 +86,23 @@ function initHomePage() {
 
   var faqBox = document.getElementById("faq-list");
   if (faqBox && content.faqs) {
-    var faqHtml = "";
-    for (var j = 0; j < content.faqs.length; j++) {
-      faqHtml +=
-        "<details>" +
-          "<summary>" + content.faqs[j].q + "</summary>" +
-          "<p>" + content.faqs[j].a + "</p>" +
-        "</details>";
-    }
-    faqBox.innerHTML = faqHtml;
+    var previousAnswers = {
+      "What do I need to apply?": "One valid government ID (clear front and back photos), your contact details, and your complete installation address.",
+      "How will I know the status of my application?": "After you submit, you will receive a reference number and an email link to activate your customer account. Log in anytime to check your status.",
+      "What if there is a problem with my application?": "We will email you and show what needs to be updated in your account. You can update your details or upload a clearer ID there."
+    };
+    faqBox.replaceChildren();
+    content.faqs.forEach(function (faq) {
+      var details = document.createElement("details");
+      var question = document.createElement("summary");
+      var answer = document.createElement("p");
+      var updated = faq.a === previousAnswers[faq.q] &&
+        DEFAULT_CONTENT.faqs.find(function (item) { return item.q === faq.q; });
+      question.textContent = faq.q;
+      answer.textContent = updated ? updated.a : faq.a;
+      details.append(question, answer);
+      faqBox.append(details);
+    });
   }
 
   var logosBox = document.querySelector(".logos");

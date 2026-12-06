@@ -699,10 +699,7 @@ function adminDeleteUser(userId, label) {
 
 function openAdminInviteModal() {
   openPopup(
-    '<div class="row between" style="margin-bottom:8px;">' +
-      '<h3>Generate Private Agent Invite</h3>' +
-      '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Close</button>' +
-    '</div>' +
+    '<h3>Generate Private Agent Invite</h3>' +
     '<p class="small muted">Generate a one-time registration link (<code>agent-register.html?invite=INV-...</code>). Only Agents using an active invite token can register their username-only account.</p>' +
     '<div class="field mt"><label>Invite Label / Note</label><input id="adm-invite-note" type="text" placeholder="e.g. Field Agent - Cavite Desk" /></div>' +
     '<button type="button" class="btn btn-red btn-sm" style="width:100%" onclick="adminGenerateAgentInvite()">Generate One-Time Registration Link</button>' +

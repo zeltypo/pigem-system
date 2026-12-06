@@ -792,10 +792,7 @@ function managerDeleteAgent(userId, label) {
 
 function openManagerInviteModal() {
   openPopup(
-    '<div class="row between" style="margin-bottom:8px;">' +
-      '<h3>Create Agent Registration Link</h3>' +
-      '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Close</button>' +
-    '</div>' +
+    '<h3>Create Agent Registration Link</h3>' +
     '<p class="small muted">Create a one-time link for a new agent to register their account.</p>' +
     '<div class="field mt"><label>Assigned Agent Note / Label</label><input id="mgr-invite-note" type="text" placeholder="e.g. Verification Agent - Cavite Team" /></div>' +
     '<button type="button" class="btn btn-red" style="width:100%" onclick="generateManagerAgentInvite()">Create Registration Link</button>' +

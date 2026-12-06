@@ -46,9 +46,10 @@
 
     <section id="panel-0" class="card panel">
       <h3>Select Your Plan <span class="req-mark">*</span></h3>
-      <p class="small muted">Choose the monthly Red Fiber internet plan for your home. Fields marked <span class="req-mark">*</span> are required.</p>
+      <p class="small muted">Choose the Red Fiber plan you want. An asterisk (*) marks a required field.</p>
+      <p class="small muted mt">Have your Gmail address, mobile number, and installation address ready. You’ll need a valid government ID, its number, and a clear photo of the front. Add a photo of the back if it has printed details.</p>
 
-      <div id="plan-choice-box" class="plan-choice mt" role="radiogroup" aria-label="Internet plan"></div>
+      <div id="plan-choice-box" class="plan-choice mt" role="radiogroup" aria-label="Internet plan" aria-required="true"></div>
 
       <div class="row between mt-big">
         <span></span>
@@ -58,24 +59,24 @@
 
     <section id="panel-1" class="card panel" hidden>
       <h3>Personal Information</h3>
-      <p class="small muted">Enter your legal name as printed on your valid government ID. (<span class="req-mark">*</span> Required)</p>
+      <p class="small muted">Use the name and birth date printed on your government ID. Leave Middle Name blank if you don’t have one.</p>
 
       <div class="form-grid mt">
         <div>
-          <label for="first_name">First Name <span class="req-mark">*</span></label>
-          <input id="first_name" type="text" autocomplete="given-name" placeholder="Juan">
+          <label for="first_name">First Name <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="first_name" aria-required="true" type="text" autocomplete="given-name" placeholder="Juan">
         </div>
         <div>
           <label for="middle_name">Middle Name</label>
           <input id="middle_name" type="text" placeholder="Optional">
         </div>
         <div>
-          <label for="last_name">Last Name <span class="req-mark">*</span></label>
-          <input id="last_name" type="text" autocomplete="family-name" placeholder="Dela Cruz">
+          <label for="last_name">Last Name <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="last_name" aria-required="true" type="text" autocomplete="family-name" placeholder="Dela Cruz">
         </div>
         <div>
-          <label for="birth_date">Birth Date <span class="req-mark">*</span></label>
-          <input id="birth_date" type="date" autocomplete="bday">
+          <label for="birth_date">Birth Date <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="birth_date" aria-required="true" type="date" autocomplete="bday">
         </div>
       </div>
 
@@ -87,21 +88,21 @@
 
     <section id="panel-2" class="card panel" hidden>
       <h3>Contact Information</h3>
-      <p class="small muted">Enter your Gmail username or full Gmail address and the mobile number where you want to receive updates. (<span class="req-mark">*</span> Required)</p>
+      <p class="small muted">Use a Gmail account you can open now. Select Send code and check your inbox for the verification code.</p>
 
       <div class="form-grid mt">
         <div class="full">
-          <label for="email">Email Address (Gmail) <span class="req-mark">*</span></label>
+          <label for="email">Gmail Address <span class="req-mark" aria-hidden="true">*</span></label>
           <div class="email-otp-inline">
-            <input id="email" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Gmail username or address">
+            <input id="email" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" aria-required="true" placeholder="Gmail username or address">
             <button type="button" id="btn-send-otp" class="btn btn-small btn-primary" style="white-space:nowrap;" onclick="sendContactOtp()">Send code</button>
           </div>
           <div id="email-otp-inline-status" class="small mt" role="status" style="display:none;"></div>
 
         </div>
         <div>
-          <label for="phone">Primary Mobile Number <span class="req-mark">*</span></label>
-          <input id="phone" type="tel" inputmode="numeric" maxlength="11" placeholder="09171234567">
+          <label for="phone">Mobile Number <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="phone" type="tel" inputmode="numeric" maxlength="11" aria-required="true" placeholder="11 digits starting with 09">
         </div>
         <div>
           <label for="phone_alt">Secondary Mobile Number</label>
@@ -117,7 +118,7 @@
 
     <section id="panel-3" class="card panel" hidden>
       <h3>Installation Location</h3>
-      <p class="small muted">Pin your exact house or building on the interactive map so our installation team can verify fiber facility coverage.</p>
+      <p class="small muted">Place the pin on the house or building where you want internet installed. Then check the address below. Enter N/A if you don’t have a building name or subdivision.</p>
 
       <div class="row mt" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
         <input id="map-search" aria-label="Search street, barangay, or city on map" type="text" placeholder="Search street, barangay, or city (e.g. Burol Main, Dasmariñas)" style="flex:1; min-width:210px;">
@@ -135,8 +136,8 @@
       <h4 class="mt-big">Installation Address Details <span class="small muted" style="font-weight:400;">(<span class="req-mark">*</span> Required)</span></h4>
       <div class="form-grid three mt">
         <div>
-          <label for="house_no">House / Lot No. <span class="req-mark">*</span></label>
-          <input id="house_no" type="text" placeholder="Blk 42 Lot 19">
+          <label for="house_no">House / Lot No. <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="house_no" aria-required="true" type="text" placeholder="Blk 42 Lot 19">
         </div>
         <div>
           <label for="house_suffix">House Suffix</label>
@@ -147,8 +148,8 @@
           <input id="unit_no" type="text" placeholder="Optional">
         </div>
         <div>
-          <label for="unit_type">Unit Type <span class="req-mark">*</span></label>
-          <select id="unit_type">
+          <label for="unit_type">Unit Type <span class="req-mark" aria-hidden="true">*</span></label>
+          <select id="unit_type" aria-required="true">
             <option value="Residential">Residential House</option>
             <option value="Apartment / Townhouse">Apartment / Townhouse</option>
             <option value="Condominium">Condominium</option>
@@ -160,35 +161,35 @@
           <input id="floor_no" type="text" placeholder="e.g. 1st, 2nd (Optional)">
         </div>
         <div>
-          <label for="building_name">Building / Apartment Name <span class="req-mark">*</span></label>
-          <input id="building_name" type="text" value="N/A">
+          <label for="building_name">Building / Apartment Name <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="building_name" aria-required="true" type="text" value="N/A">
         </div>
       </div>
 
       <div class="form-grid mt">
         <div>
-          <label for="street">Street Name <span class="req-mark">*</span></label>
-          <input id="street" type="text" placeholder="Sampaguita St.">
+          <label for="street">Street Name <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="street" aria-required="true" type="text" placeholder="Sampaguita St.">
         </div>
         <div>
-          <label for="subdivision">Subdivision / Village <span class="req-mark">*</span></label>
-          <input id="subdivision" type="text" placeholder="Summerwind Village">
+          <label for="subdivision">Subdivision / Village <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="subdivision" aria-required="true" type="text" placeholder="Summerwind Village">
         </div>
         <div>
-          <label for="barangay">Barangay <span class="req-mark">*</span></label>
-          <input id="barangay" type="text" placeholder="Brgy. Burol Main">
+          <label for="barangay">Barangay <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="barangay" aria-required="true" type="text" placeholder="Brgy. Burol Main">
         </div>
         <div>
-          <label for="city">City / Municipality <span class="req-mark">*</span></label>
-          <input id="city" type="text" placeholder="Dasmariñas City">
+          <label for="city">City / Municipality <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="city" aria-required="true" type="text" placeholder="Dasmariñas City">
         </div>
         <div>
-          <label for="province">District / Province <span class="req-mark">*</span></label>
-          <input id="province" type="text" placeholder="Cavite">
+          <label for="province">District / Province <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="province" aria-required="true" type="text" placeholder="Cavite">
         </div>
         <div>
-          <label for="landmark">Nearest Landmark <span class="req-mark">*</span></label>
-          <input id="landmark" type="text" placeholder="Near Subdivision Gate / Clubhouse">
+          <label for="landmark">Nearest Landmark <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="landmark" aria-required="true" type="text" placeholder="Near Subdivision Gate / Clubhouse">
         </div>
         <div class="full">
           <label for="remarks">Remarks / Special Instructions</label>
@@ -260,8 +261,8 @@
 
       <div class="form-grid mt">
         <div>
-          <label for="id_type">Primary Valid ID Type <span class="req-mark">*</span></label>
-          <select id="id_type" onchange="updateIdFormatHint()">
+          <label for="id_type">Government ID Type <span class="req-mark" aria-hidden="true">*</span></label>
+          <select id="id_type" aria-required="true" onchange="updateIdFormatHint()">
             <option value="">-- Select Valid ID --</option>
             <option value="Philippine Passport">Philippine Passport</option>
             <option value="SSS/GSIS with photo">SSS/GSIS with photo</option>
@@ -291,8 +292,8 @@
           </select>
         </div>
         <div>
-          <label for="id_number">Primary ID Number <span class="req-mark">*</span></label>
-          <input id="id_number" type="text" maxlength="36" placeholder="Enter ID number on card">
+          <label for="id_number">Government ID Number <span class="req-mark" aria-hidden="true">*</span></label>
+          <input id="id_number" aria-required="true" type="text" maxlength="36" placeholder="Enter ID number on card">
           <div id="id-format-hint" class="small muted mt" style="font-size:12px;"></div>
         </div>
 
@@ -304,7 +305,7 @@
             <input id="id_front" aria-label="Upload front of valid ID photo" type="file" accept="image/*" style="display:none" onchange="handleIdFileSelect('front', this)">
             <input id="id_front_cam" aria-label="Capture front of valid ID photo with camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleIdFileSelect('front', this)">
             <div class="upload-btns">
-              <button type="button" class="btn btn-small" onclick="document.getElementById('id_front').click()"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="Upload" class="icon-img"> Choose from Files</button>
+              <button type="button" id="btn-front-file" class="btn btn-small" onclick="document.getElementById('id_front').click()"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="" class="icon-img"> Choose from Files</button>
               <button type="button" id="btn-front-cam" class="btn btn-small btn-primary phone-only-btn" onclick="document.getElementById('id_front_cam').click()"><img data-img="icons/camera.png" src="/api/assets/icons/camera.png" alt="Camera" class="icon-img"> Take Photo (Camera)</button>
             </div>
             <div id="id-front-preview-box" class="mt" hidden>
@@ -343,7 +344,7 @@
       <h3>Subscriber Declaration and Consent</h3>
       <p class="small muted">Please review the official Red Fiber subscriber declarations and terms before completing your registration.</p>
 
-      <div class="notice mt" style="background:#fff; border:1px solid var(--line); font-size:13.5px; line-height:1.6; max-height:260px; overflow-y:auto; padding:16px;">
+      <div class="notice mt" tabindex="0" role="region" aria-label="Subscriber certification and terms" style="font-size:13.5px; line-height:1.6; max-height:260px; overflow-y:auto; padding:16px;">
         <b style="color:var(--text); font-size:14px; display:block; margin-bottom:8px;">OFFICIAL SUBSCRIBER CERTIFICATION AND UNDERTAKING</b>
         <p>1. <b>Truthfulness of Information:</b> I hereby certify under penalty of perjury that all personal information, contact numbers, address details, and valid identification documents submitted in this application are authentic, accurate, and belong to me.</p>
         <p style="margin-top:8px;">2. <b>Terms of Service:</b> I agree to abide by the standard Red Fiber Postpaid Terms and Conditions, Acceptable Use Policy, and Combined Facilities Support Services guidelines governing internet service installation and maintenance.</p>
@@ -354,7 +355,7 @@
 
       <div class="mt-big">
         <label class="check" id="agree_sub_wrap">
-          <input id="agree_sub" aria-label="Agree to Subscriber Declaration and Terms" type="checkbox">
+          <input id="agree_sub" aria-required="true" aria-label="Agree to Subscriber Declaration and Terms" type="checkbox">
           <span>
             <b>I accept and agree to the Subscriber Certificate and Terms of Service</b> <span class="req-mark">*</span>
           </span>

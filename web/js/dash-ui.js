@@ -596,14 +596,17 @@ function renderProfileDrawer(user) {
   });
   const newPassword = box.querySelector("#prof-pw-new");
   const confirmation = box.querySelector("#prof-pw-confirm");
-  confirmation.addEventListener("blur", () => {
-    if (confirmation.value && confirmation.value !== newPassword.value) setFieldError(confirmation, "Enter the same new password again.");
-    else clearFieldError(confirmation);
-  });
   [newPassword, confirmation].forEach(input => {
-    input.addEventListener("input", () => clearFieldError(confirmation));
+    input.addEventListener("input", () => validateProfilePasswordConfirmation(newPassword, confirmation));
   });
   reflectAccountSection();
+}
+
+function validateProfilePasswordConfirmation(newPassword, confirmation) {
+  const mismatch = confirmation.value !== "" && confirmation.value !== newPassword.value;
+  if (mismatch) setFieldError(confirmation, "Passwords do not match");
+  else clearFieldError(confirmation);
+  return !mismatch;
 }
 
 var pendingAvatarDataUrl = "";
@@ -676,12 +679,13 @@ async function confirmDirectProfilePassword() {
   if (typeof clearFieldError === "function") {
     clearFieldError("prof-pw-current");
     clearFieldError("prof-pw-new");
-    clearFieldError("prof-pw-confirm");
   }
   var curEl = document.getElementById("prof-pw-current");
   var newEl = document.getElementById("prof-pw-new");
   var curPw = curEl ? curEl.value : "";
   var newPw = newEl ? newEl.value : "";
+  var confirmEl = document.getElementById("prof-pw-confirm");
+  const matches = validateProfilePasswordConfirmation(newEl, confirmEl);
   if (!curPw) {
     if (typeof setFieldError === "function") setFieldError("prof-pw-current", "Please enter your current password.");
     else showMsg("prof-pw-msg", "error", "Please enter your current password.");
@@ -692,9 +696,12 @@ async function confirmDirectProfilePassword() {
     else showMsg("prof-pw-msg", "error", "New password must be at least 8 characters with uppercase, lowercase, number, and special symbol.");
     return;
   }
-  var confirmEl = document.getElementById("prof-pw-confirm");
-  if (confirmEl && confirmEl.value !== newPw) {
-    setFieldError(confirmEl, "Enter the same new password again.");
+  if (!confirmEl.value) {
+    setFieldError(confirmEl, "Please confirm your new password.");
+    confirmEl.focus();
+    return;
+  }
+  if (!matches) {
     confirmEl.focus();
     return;
   }
