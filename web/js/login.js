@@ -573,12 +573,14 @@ function openSecureRecoveryCallback() {
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (!validateRecoveryPasswordConfirmation(password, confirm)) return;
-    if (!isStrongPassword(password.value)) {
+    const button = form.querySelector("button");
+    if (button.disabled || !password.value || !confirm.value ||
+        !validateRecoveryPasswordConfirmation(password, confirm)) return;
+    const newPassword = password.value;
+    if (!isStrongPassword(newPassword)) {
       setFieldError(password, "Use at least 8 characters with uppercase, lowercase, number, and special symbol.");
       return;
     }
-    const button = form.querySelector("button");
     button.disabled = true;
     const status = document.getElementById("secure-recovery-status");
     try {
@@ -590,7 +592,7 @@ function openSecureRecoveryCallback() {
         }
         verified = true;
       }
-      const update = await supabaseClient.auth.updateUser({password: password.value});
+      const update = await supabaseClient.auth.updateUser({password: newPassword});
       if (update.error) {
         status.textContent = update.error.code === "same_password"
           ? "Choose a password different from your current password."
