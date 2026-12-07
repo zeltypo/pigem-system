@@ -100,7 +100,7 @@ async function openCustomerPhoneQrModal() {
     if (selectedAppId !== applicationId || !button.isConnected) return;
     status.textContent = "";
     var qr = document.getElementById("cust-phone-transfer");
-    qr.innerHTML = phoneTransferLinkContent(link, "Send ID photos from your phone", "Scan to upload the requested ID photos. The photos will appear here.");
+    qr.innerHTML = phoneTransferLinkContent(link, "Send ID photos from your phone", "Scan to upload the requested ID photos. The photos will appear here. " + phonePhotoLimitMessage());
     qr.hidden = false;
     document.getElementById("phone-transfer-link").focus();
     var modal = document.getElementById("popup-modal");
@@ -179,6 +179,10 @@ async function checkCustomerFixPhotoQuality(side, file) {
 }
 
 function onCustomerLocalFixFileChange(side, inputEl) {
+  const file = inputEl.files[0];
+  const problem = file ? documentPhotoError(file) : "";
+  if (problem) inputEl.value = "";
+  clearFieldError(inputEl);
   if (side === "front") {
     custQrFrontFile = null;
     var stF = document.getElementById("fix-front-qr-status");
@@ -210,7 +214,8 @@ function onCustomerLocalFixFileChange(side, inputEl) {
       }
     }
   }
-  if (typeof showSelectedPhotoQuality === "function") showSelectedPhotoQuality(inputEl);
+  if (problem) setFieldError(inputEl, problem);
+  else if (typeof showSelectedPhotoQuality === "function") showSelectedPhotoQuality(inputEl);
 }
 
 window.openDashTabById = function (tabId, targetId) {
@@ -603,10 +608,11 @@ function openCustomerCorrection(id) {
         '</button>' +
       '</div>' +
       '<p id="cust-phone-status" class="small muted" role="status"></p><div id="cust-phone-transfer" class="notice mt" hidden></div>' +
+      '<p class="small mt">' + escapeHtml(documentPhotoLimitMessage()) + ' Lay the ID flat in good light, keep all four corners in the photo, and check that all printed details are readable. Avoid glare and shadows.</p>' +
       '<div class="grid-2' + hiPhoto + '">' +
         '<div class="field" style="margin-bottom:0">' +
           '<label for="fix-file">Front of Valid ID Photo ' + (needsFront ? '<span class="badge badge-red">Upload Clear Front</span>' : '(Optional)') + '</label>' +
-          '<input id="fix-file" type="file" accept="image/*" onchange="onCustomerLocalFixFileChange(\'front\', this)" />' +
+          '<input id="fix-file" type="file" accept="image/jpeg,image/png,image/webp" onchange="onCustomerLocalFixFileChange(\'front\', this)" />' +
           '<div id="fix-front-qr-status" class="small" style="margin-top:4px"></div>' +
           '<div id="fix-front-preview-box" class="mt" hidden>' +
             '<img id="fix-front-preview" alt="Front ID Preview" style="max-height:110px; border-radius:6px; border:1px solid var(--line); object-fit:contain" />' +
@@ -615,7 +621,7 @@ function openCustomerCorrection(id) {
         '</div>' +
         '<div class="field" style="margin-bottom:0">' +
           '<label for="fix-file-back">Back of Valid ID Photo ' + (needsBack ? '<span class="badge badge-red">Upload Clear Back</span>' : '(Optional)') + '</label>' +
-          '<input id="fix-file-back" type="file" accept="image/*" onchange="onCustomerLocalFixFileChange(\'back\', this)" />' +
+          '<input id="fix-file-back" type="file" accept="image/jpeg,image/png,image/webp" onchange="onCustomerLocalFixFileChange(\'back\', this)" />' +
           '<div id="fix-back-qr-status" class="small" style="margin-top:4px"></div>' +
           '<div id="fix-back-preview-box" class="mt" hidden>' +
             '<img id="fix-back-preview" alt="Back ID Preview" style="max-height:110px; border-radius:6px; border:1px solid var(--line); object-fit:contain" />' +
@@ -921,7 +927,7 @@ async function submitCustomerCorrection(appId) {
 
     var resumeStatus = app.assigned_agent ? "Under Agent Review" : "Pending Review";
 
-    await dbUpdateApplication(app.id, {
+    const changes = {
       first_name: fname,
       middle_name: cleanMid,
       last_name: lname,
@@ -951,19 +957,11 @@ async function submitCustomerCorrection(appId) {
       correction_note: "Customer updated: " + changedList.join(", "),
       customer_instruction: "Your updated details (" + changedList.join(", ") + ") were received and your application is continuing in Processing.",
       agent_remarks: "Customer submitted update: " + changedList.join(", ")
-    }, app.updated_at);
-
-    if ((file || fileBack) && typeof dbCreateDocumentRecord === "function") {
-      await dbCreateDocumentRecord(app.id, {
-        id_type: idType,
-        id_number: idNo || app.id_number || "",
-        front_image_url: idUrl,
-        back_image_url: idBackUrl,
-        doc_type: "valid_id",
-        file_path: idUrl,
-        version: "corrected"
-      });
-    }
+    };
+    const saved = await supabaseClient.rpc("pigem_resubmit", {
+      application_key: app.id, changes, expected_update: app.updated_at
+    });
+    if (saved.error) throw new Error(saved.error.message);
 
     void Promise.allSettled([
       dbAddAiLog(app.id, app.reference_no, "Customer (" + fullName + ")",

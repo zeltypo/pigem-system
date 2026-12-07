@@ -95,7 +95,7 @@ async function apiCheckScreeningSession(signal) {
   }
 }
 
-async function apiRunScreening(idFrontFile, customerDetails, idBackFile, signal) {
+async function apiRunScreening(front, details, back, signal) {
   var offlineResult = {
     preliminary: true,
     status: "offline",
@@ -107,44 +107,16 @@ async function apiRunScreening(idFrontFile, customerDetails, idBackFile, signal)
     issues: ["Automated screening service is currently unavailable. Manual verification is active."]
   };
 
-  if (!idFrontFile) return offlineResult;
+  if (typeof front !== "string" || !front) return offlineResult;
 
   try {
-    var details = customerDetails || {};
-    var formData = new FormData();
-
-    formData.append("id_front", idFrontFile);
-    var backBlob = idBackFile || details.id_back || null;
-    if (backBlob) {
-      formData.append("id_back", backBlob);
-    }
-
-    formData.append("browser_prepared_front", "false");
-    formData.append("browser_prepared_back", "false");
-    formData.append("previous_response_id", details.previous_response_id || "");
-    formData.append("full_name", details.full_name || "");
-    formData.append("first_name", details.first_name || "");
-    formData.append("middle_name", details.middle_name || "");
-    formData.append("last_name", details.last_name || "");
-    formData.append("birth_date", details.birth_date || "");
-    formData.append("id_type", details.id_type || "");
-    formData.append("id_number", details.id_number || "");
-
-    var headers = {};
-    if (typeof dbGetScreeningToken === "function") {
-      var token = await dbGetScreeningToken();
-      if (token) headers["Authorization"] = "Bearer " + token;
-    }
-
-    if (!headers.Authorization) return Object.assign({}, offlineResult, { status_code: 401 });
-    if (idFrontFile.size + (backBlob?.size || 0) > 4200000) {
-      return Object.assign({}, offlineResult, { status_code: 413 });
-    }
-    var response = await fetch(_apiEndpoint("/screen"), {
+    const token = await dbGetScreeningToken();
+    if (!token) return Object.assign({}, offlineResult, {status_code: 401});
+    const response = await fetch(_apiEndpoint("/screen"), {
       method: "POST",
-      headers: headers,
-      body: formData,
-      signal: signal
+      headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+      body: JSON.stringify({front, back: back || null, details}),
+      signal
     });
 
     if (!response.ok) return Object.assign({}, offlineResult, { status_code: response.status });

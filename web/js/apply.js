@@ -406,8 +406,14 @@ function handleMobileQrUpload(side, input) {
   var file = input.files[0];
   if (!file) return;
   var status = document.getElementById("qr-" + side + "-status");
-  if (!file.type.startsWith("image/")) {
-    status.textContent = "Choose a JPG or PNG image.";
+  const problem = documentPhotoError(file);
+  if (problem) {
+    input.value = "";
+    phoneCorrectionFiles[side] = null;
+    if (phoneCorrectionPreviews[side]) URL.revokeObjectURL(phoneCorrectionPreviews[side]);
+    phoneCorrectionPreviews[side] = null;
+    document.getElementById("qr-" + side + "-preview-box").hidden = true;
+    status.textContent = problem;
     return;
   }
   phoneCorrectionFiles[side] = file;
@@ -454,7 +460,7 @@ async function sendMobileCorrectionPhotos(button) {
     document.getElementById("phone-mobile-fields").hidden = true;
     status.textContent = "Photos sent. Return to your computer to review and submit your correction.";
   } catch (error) {
-    status.textContent = error.name === "InvalidStateError" ? "Choose a JPG or PNG image." : (error.message || "Could not send photos. Try again.");
+    status.textContent = error.name === "InvalidStateError" ? "Choose a JPG, PNG or WebP photo." : (error.message || "Could not send photos. Try again.");
     button.disabled = false;
   }
 }
@@ -767,13 +773,11 @@ async function sendContactOtp(resend) {
   try {
     var existingCheck = await checkContactDetailsAlreadyInSystem(true);
     if (!existingCheck.ok) return;
-    var otp = generateSecuredOtp("apply_email_" + email);
-    var first = document.getElementById("first_name").value.trim();
-    var last = document.getElementById("last_name").value.trim();
-    var result = await apiSendOtpEmail(email, otp.code, "verify your email address for your internet service application",
-      [first, last].filter(Boolean).join(" ") || "Applicant", otp.refTag);
-    if (!result?.sent) throw new Error("Couldn’t send the code. Try again.");
-    pending = { email: email, expiresAt: otp.expiresAt };
+    await pigemRequest("applications/code", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, ticket: applicationScreeningTicket })
+    });
+    pending = { email, expiresAt: Date.now() + 300000 };
     sessionStorage.setItem(APPLY_CONTACT_OTP_KEY, JSON.stringify(pending));
     if (currentPanel === 2 && document.getElementById("email").value.trim().toLowerCase() === email) openContactOtpPopup(pending);
   } catch (error) {
@@ -787,7 +791,7 @@ async function sendContactOtp(resend) {
   }
 }
 
-function verifyContactOtp() {
+async function verifyContactOtp() {
   var input = document.getElementById("contact-otp-code");
   if (!input || input.disabled || sendingContactOtp) return;
   clearFieldError(input);
@@ -801,10 +805,15 @@ function verifyContactOtp() {
     setFieldError(input, "Enter all 6 digits.");
     return;
   }
-  var check = verifySecuredOtp("apply_email_" + email, input.value);
-  if (!check.valid) {
-    setFieldError(input, check.reason);
+  input.disabled = true;
+  try {
+    const { error } = await supabaseClient.auth.verifyOtp({ email, token: input.value, type: "email" });
+    if (error) throw error;
+  } catch (error) {
+    setFieldError(input, "This code is invalid or expired. Try again.");
     return;
+  } finally {
+    input.disabled = false;
   }
 
   sessionStorage.removeItem(APPLY_CONTACT_OTP_KEY);
@@ -843,9 +852,14 @@ function handleIdFileSelect(side, inputEl) {
   var file = inputEl && inputEl.files && inputEl.files[0];
   if (!file) return;
 
-  if (String(file.type || "").indexOf("image/") !== 0 || !file.size) {
+  const problem = documentPhotoError(file);
+  if (problem) {
     inputEl.value = "";
-    setFieldError("id-" + side + "-box", "Choose a clear ID photo in JPG or PNG format.");
+    if (side === "front") selectedFrontFile = null;
+    else selectedBackFile = null;
+    document.getElementById("id-" + side + "-preview-box").hidden = true;
+    document.getElementById("id-" + side + "-filename").textContent = "";
+    setFieldError("id-" + side + "-box", problem);
     return;
   }
 
@@ -1785,19 +1799,9 @@ async function performApplicationSubmission() {
 
     var referral = referralAgentId ? await dbResolveAgentLink(referralAgentId) : null;
     if (referralAgentId && !referral) throw new Error("Your agent's application link is unavailable. Please reopen the link or use the regular application form.");
-    var applicationRef = generateApplicationReference();
-    var appFolder = applicationRef + "_original";
-    var frontPath = await dbUploadDocument(selectedFrontFile, appFolder, "id-front");
-    var backPath = await dbUploadDocument(selectedBackFile, appFolder, "id-back");
-    var accountInfo = await dbCreateAccountFromApplication(fullName, email);
-
     advanceLoadingStep(3);
     var baseAppPayload = Object.assign({}, addrData, {
-      ref_no: applicationRef,
-      customer_id: accountInfo.user.id,
-      agent_id: referral ? referral.agent_id : null,
       agent_link_code: referral ? referral.code : null,
-      assigned_agent: referral ? referral.assigned_agent : null,
       plan: selectedPlanId,
       first_name: first,
       middle_name: middle,
@@ -1813,25 +1817,29 @@ async function performApplicationSubmission() {
       lng: lngNum,
       id_type: idType,
       id_number: idNumber,
-      id_image_url: frontPath,
-      id_back_image_url: backPath,
-      id_front_path: frontPath,
-      id_back_path: backPath,
       remarks: document.getElementById("remarks").value.trim(),
       agree_tu: document.getElementById("agree_tu").checked,
       screening: screening
     });
 
 
-    var photoRequest = "";
-    if (photoCheck.severe.length) {
-      photoRequest = "Early quality warning: Your " + photoCheck.severe.join(" and ") + " ID photo may be unclear. Our automated screening engine is checking your upload now—if it cannot be verified, you will be able to upload a clearer photo in your Customer Account.";
+    const token = await dbGetToken();
+    const {data: auth} = await supabaseClient.auth.getUser();
+    if (!token || auth.user?.email?.toLowerCase() !== email) {
+      isContactOtpVerified = false;
+      verifiedEmailAddress = "";
+      throw new Error("Verify this Gmail address again before submitting.");
     }
-    var saved = await dbCreateApplication(baseAppPayload);
+    const front = await uploadPrivatePhoto("original", selectedFrontFile);
+    const back = selectedBackFile ? await uploadPrivatePhoto("original", selectedBackFile) : null;
+    const saved = await pigemRequest("applications", {
+      method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+      body: JSON.stringify({details: baseAppPayload, front, back})
+    });
     savedApplication = saved;
     completeApplicationHandoff(saved.ref_no || saved.reference_no);
     if (loadingScreen) loadingScreen.hidden = true;
-    var isAlreadyActive = accountInfo.status === "active";
+    var isAlreadyActive = saved.activated;
     openPopup(
       '<div class="center">' +
         '<h2>Application submitted</h2><p class="small muted mt">Reference number</p>' +
@@ -1842,37 +1850,14 @@ async function performApplicationSubmission() {
       { showCloseX: true, closeOnBackdrop: true, closeOnEscape: true, onClose: resetApplyWizardToStep1 }
     );
 
-    var subject = "PIGEM Application Confirmation - Reference No. " + saved.ref_no;
-    var body =
-      "Dear " + fullName + ",\n\n" +
-      "Thank you for submitting your internet service application with PIGEM Combined Facilities Support Services.\n\n" +
-      "Reference Number: " + saved.ref_no + "\n" +
-      "Plan: Red Fiber " + p.name + " (" + p.speed + " Mbps - " + formatPeso(p.price) + "/mo)\n" +
-      "Status: Processing\n\n" +
-      "Please check your email notification for your 6-digit Activation OTP Code and Account Activation link.";
-
-    var confirmEmailPromise = apiSendApplicationConfirmationEmail(email, fullName, saved.ref_no, p, formatAddress(addrData), accountInfo);
-    confirmEmailPromise.then(function (mailRes) {
-      var noteEl = document.getElementById("apply-email-delivery-note");
-      if (!noteEl) return;
-      if (!isAlreadyActive && !mailRes?.sent) {
-        noteEl.textContent = "We couldn’t send your activation email. Contact PIGEM support with your reference number.";
-      }
-    }).catch(function () {});
-
-    var followUp = [
-      dbAddNotification({ user_id: accountInfo.user.id, email: email, subject: subject, body: body, target_tab: "tab-apps", target_id: saved.id }),
-      dbAddNotification({ user_id: referral ? referral.agent_id : null, role: referral ? null : "agent", subject: "New Application " + saved.ref_no, body: fullName + " submitted " + saved.ref_no, target_tab: "tab-queue", target_id: saved.id }),
-      dbAddNotification({
-        role: "manager",
-        title: (referral ? "New personal-link application " : "New Application ") + saved.ref_no,
-        message: fullName + " applied for " + p.name + (referral ? " through an agent link." : "."),
-        target_tab: "tab-app-all", target_id: saved.id
-      }),
-      confirmEmailPromise,
-      dbAddActivity("application_submitted", saved.ref_no + " (" + email + ")")
-    ];
-    void Promise.allSettled(followUp);
+    if (!saved.activated && !saved.mail_sent) {
+      document.getElementById("apply-email-delivery-note").textContent =
+        "The application was saved. Open the activation page to finish setting up your account.";
+      const link = document.createElement("a");
+      link.href = "activate.html";
+      link.textContent = "Activate your account";
+      document.getElementById("apply-email-delivery-note").after(link);
+    }
   } catch (err) {
     if (loadingScreen) loadingScreen.hidden = true;
     if (savedApplication) {

@@ -2,7 +2,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 300,
-      "excludeFiles": "{web/**,tests/**,scripts/**,migrations/**}"
+      "excludeFiles": "web/**"
     }
   },
   "rewrites": [
@@ -19,10 +19,6 @@
       "destination": "/web/html/index.html"
     },
     {
-      "source": "/html/style.css",
-      "destination": "/web/style.css"
-    },
-    {
       "source": "/html/css/(.*)",
       "destination": "/web/css/$1"
     },
@@ -33,10 +29,6 @@
     {
       "source": "/html/js/(.*)",
       "destination": "/web/js/$1"
-    },
-    {
-      "source": "/style.css",
-      "destination": "/web/style.css"
     },
     {
       "source": "/js/(.*)",

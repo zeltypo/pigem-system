@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 from PIL import Image
 
-from _photo import PHOTO_ERRORS, decode_photo, jpeg_bytes
+from photos import PHOTO_ERRORS, decode_photo, jpeg_bytes
 
 
 def _azure_endpoint() -> str:

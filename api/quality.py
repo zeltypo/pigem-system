@@ -8,8 +8,8 @@ from typing import Any, Dict, List, Optional
 
 from PIL import Image, ImageFilter, ImageStat
 
-import _openai_client
-from _photo import PHOTO_ERRORS, decode_photo, jpeg_bytes
+import openai_client
+from photos import PHOTO_ERRORS, decode_photo, jpeg_bytes
 
 _QUALITY_SCHEMA = {
     "type": "OBJECT",
@@ -145,7 +145,7 @@ def _check_photo(side_label, metrics):
             "customer_issue_summary": f"The uploaded {side_label.lower()} ID image file could not be opened.",
             "metrics": metrics,
             "confirmed_defect": "unopenable_photo",
-            "model": _openai_client.configured_quality_model(),
+            "model": openai_client.configured_quality_model(),
             "response_id": "",
         }
 
@@ -166,7 +166,7 @@ def _check_photo(side_label, metrics):
             ),
             "metrics": metrics,
             "confirmed_defect": "blank_photo" if blank else "tiny_photo",
-            "model": _openai_client.configured_quality_model(),
+            "model": openai_client.configured_quality_model(),
             "response_id": "",
         }
 
@@ -193,8 +193,8 @@ def _assess_application(photos, declared_id_type, form_quality):
         ])
         schema_fields[side] = _QUALITY_SCHEMA
 
-    model = _openai_client.configured_quality_model()
-    meta = _openai_client.complete_with_meta(
+    model = openai_client.configured_quality_model()
+    meta = openai_client.complete_with_meta(
         parts=parts,
         max_tokens=6000,
         response_schema={"type": "OBJECT", "properties": schema_fields},
@@ -311,7 +311,7 @@ def assess_document_uploads(
             "issues": ["wrong_side_uploaded"],
             "customer_issue_summary": "The Front and Back ID uploads are the exact same photo.",
             "metrics": front_assessment.get("metrics") or {},
-            "model": front_assessment.get("model") or _openai_client.configured_quality_model(),
+            "model": front_assessment.get("model") or openai_client.configured_quality_model(),
             "response_id": "",
             "confirmed_defect": "identical_sides",
         }
@@ -354,6 +354,6 @@ def assess_document_uploads(
         "front": front_assessment,
         "back": back_assessment,
         "issues": issues_combined,
-        "model": front_assessment.get("model") or _openai_client.configured_quality_model(),
+        "model": front_assessment.get("model") or openai_client.configured_quality_model(),
         "response_id": front_assessment.get("response_id") or "",
     }

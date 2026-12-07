@@ -681,14 +681,14 @@ async function adminSendActivation(button, userId) {
 
 function adminDeleteUser(userId, label) {
   openConfirmPopup(
-    "Delete Account?",
-    "Are you sure you want to permanently remove <b>" + escapeHtml(label) + "</b> from registered accounts? This cannot be undone.",
-    "Delete Account",
+    "Remove Staff Access?",
+    "Remove sign-in access for <b>" + escapeHtml(label) + "</b>? Application records and history will be kept.",
+    "Remove Access",
     async function () {
       try {
         await dbDeleteUserAccount(userId);
         await refreshAdminData();
-        showAlert("Account Deleted", escapeHtml(label) + " has been removed.", "good");
+        showAlert("Staff Access Removed", escapeHtml(label) + " can no longer use the staff portals.", "good");
       } catch (err) {
         showAlert("Delete Failed", err.message || "Could not delete account.", "bad");
       }

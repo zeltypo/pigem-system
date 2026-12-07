@@ -78,3 +78,41 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .form-grid.three { grid-template-columns: repeat(3, 1fr); }
 .form-grid .full { grid-column: 1 / -1; }
 
+.simple-bar { background: var(--card); border-bottom: 1px solid var(--line); }
+.simple-bar .container { display: flex; align-items: center; gap: 12px; height: 62px; }
+.simple-bar img { height: 38px; width: auto; }
+.simple-bar b { font-size: 18px; }
+
+.progress { height: 6px; background: var(--line); border-radius: 6px; overflow: hidden; }
+.progress div { height: 100%; background: var(--red); transition: width 0.3s; }
+
+.form-wrap { max-width: 820px; margin: 0 auto; padding: 24px 20px 60px; }
+.apply-page .form-grid { row-gap: 18px; }
+.panel h3 { font-size: 22px; margin-bottom: 4px; }
+.panel h4 { margin-top: 22px; margin-bottom: 10px; }
+
+.plan-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+.plan-choice label, .plan-choice .plan-choice-card { border: 2px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer; font-weight: 400; margin: 0; display: block; user-select: none; transition: border-color 0.15s ease, background 0.15s ease; }
+.plan-choice label:hover, .plan-choice .plan-choice-card:hover { border-color: #ef4444; }
+.plan-choice label b, .plan-choice .plan-choice-card b { display: block; font-size: 17px; pointer-events: none; }
+.plan-choice label span, .plan-choice .plan-choice-card span { pointer-events: none; }
+.plan-choice input { display: none; }
+.plan-choice label.picked, .plan-choice .plan-choice-card.picked { border-color: var(--accent-line); background: var(--accent-soft); }
+
+#map { height: 320px; border-radius: 10px; border: 1px solid var(--line); z-index: 1; }
+.id-preview { max-height: 200px; width: auto; border-radius: 8px; border: 1px solid var(--line); }
+
+.declaration { max-height: 260px; overflow-y: auto; font-size: 14px; color: var(--muted); }
+.declaration b { color: var(--text); }
+.declaration ul { padding-left: 18px; margin: 6px 0 12px; }
+
+.review-block { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 14px; }
+.review-block table th { width: 40%; }
+
+.big-ref { font-size: 26px; font-weight: 800; letter-spacing: 1px; color: var(--red); margin: 10px 0; }
+
+.auth-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg-soft); padding: 20px; }
+.auth-card { width: 100%; max-width: 420px; }
+.auth-head { text-align: center; margin-bottom: 18px; }
+.auth-head img { height: 64px; width: auto; margin: 0 auto 10px; }
+.auth-head p { color: var(--muted); font-size: 14px; margin-top: 4px; }

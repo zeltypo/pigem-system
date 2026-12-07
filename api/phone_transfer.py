@@ -15,8 +15,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from qrcode.image.svg import SvgPathFillImage
 
-import _screening_queue
-import _s5_access
+import screening_queue
+import access
 
 router = APIRouter(prefix="/api/phone-transfer")
 BUCKET = "pigem-phone-transfers"
@@ -29,7 +29,7 @@ def _storage(method, path, **kwargs):
     try:
         response = httpx.request(
             method, os.environ["SUPABASE_URL"].rstrip("/") + "/storage/v1/" + path,
-            headers={**_screening_queue._rest_headers(), **kwargs.pop("headers", {})},
+            headers={**screening_queue._rest_headers(), **kwargs.pop("headers", {})},
             timeout=15, **kwargs
         )
     except (httpx.RequestError, KeyError):
@@ -110,7 +110,7 @@ def _token(stamp, key, mode):
 
 
 def _require_token(token, modes):
-    if not _screening_queue.enabled():
+    if not screening_queue.enabled():
         raise HTTPException(503, "Phone transfer is temporarily unavailable.")
     match = re.fullmatch(r"(\d{10})\.([0-9a-f]{32})\.([a-z]+)\.([0-9a-f]{64})", token)
     if not match:
@@ -125,27 +125,9 @@ def _require_token(token, modes):
 
 
 def _verify_customer(user_id, token):
-    if _s5_access.enabled():
-        actor = _s5_access.verified_actor("Bearer " + token)
-        if actor.role != "customer" or actor.profile_id != user_id:
-            raise HTTPException(403, "Phone transfer unavailable for this account.")
-        return
-    if not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", user_id) or not re.fullmatch(r"[a-zA-Z0-9_-]{20,128}", token):
-        raise HTTPException(401, "Sign in to send photos from your phone.")
-    try:
-        response = httpx.get(
-            os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/users",
-            headers=_screening_queue._rest_headers(),
-            params={"role": "eq.customer", "active": "eq.true", "id": "eq." + user_id,
-                    "select": "session_token", "limit": 1},
-            timeout=10,
-        )
-        response.raise_for_status()
-    except (httpx.HTTPError, KeyError):
-        raise HTTPException(503, "Could not confirm your sign-in. Please try again.") from None
-    rows = response.json()
-    if not rows or not hmac.compare_digest(rows[0].get("session_token") or "", token):
-        raise HTTPException(401, "Sign in again to send photos from your phone.")
+    actor = access.verified_actor("Bearer " + token)
+    if actor.role != "customer" or actor.profile_id != user_id:
+        raise HTTPException(403, "Phone transfer unavailable for this account.")
 
 
 def _result(payload):
@@ -184,7 +166,7 @@ def _application_snapshot(data):
     if not data.draft or len(json.dumps(data.draft).encode()) > 16000:
         raise HTTPException(400, "The application draft could not be transferred.")
     if len(data.front) + len(data.back) > MAX_PHOTOS:
-        raise HTTPException(400, "The ID photos are too large for this transfer.")
+        raise HTTPException(413, "Phone transfer allows up to 3.5 MB total after conversion. Upload the original files directly if they are too large.")
     for photo in (data.front, data.back):
         if photo and not re.fullmatch(r"data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+", photo):
             raise HTTPException(400, "Choose a JPG photo for this transfer.")
@@ -202,10 +184,10 @@ def _read_optional(key):
 
 @router.post("/create")
 def create_link(data: PhoneLink, request: Request):
-    if not _screening_queue.enabled():
+    if not screening_queue.enabled():
         raise HTTPException(503, "Phone transfer is temporarily unavailable.")
     if data.mode == "application":
-        if not _screening_queue.valid_ticket(data.credential):
+        if not screening_queue.valid_ticket(data.credential):
             raise HTTPException(403, "Complete the security check before creating a phone link.")
         draft = json.dumps(_application_snapshot(data)).encode()
     elif data.mode == "correction":
@@ -240,7 +222,7 @@ def open_link(data: PhoneToken):
         if "draft" not in snapshot:
             snapshot = {"draft": snapshot}
         return _result({**snapshot, "mode": mode, "edit": _token(stamp, key, "edit"),
-                        "screening_ticket": _screening_queue.intake_ticket()})
+                        "screening_ticket": screening_queue.intake_ticket()})
     return _result({"mode": mode, "upload": _token(stamp, key, "upload")})
 
 
@@ -311,8 +293,10 @@ def acknowledge_application(data: PhoneToken):
 @router.post("/photos")
 def send_photos(data: PhonePhotos):
     _, key, _ = _require_token(data.token, ("upload",))
-    if not (data.front or data.back) or len(data.front) + len(data.back) > MAX_PHOTOS:
-        raise HTTPException(400, "Choose at least one photo. Use smaller photos if the upload is too large.")
+    if not (data.front or data.back):
+        raise HTTPException(400, "Choose at least one photo.")
+    if len(data.front) + len(data.back) > MAX_PHOTOS:
+        raise HTTPException(413, "Phone transfer allows up to 3.5 MB total after conversion. Upload the original files directly if they are too large.")
     for photo in (data.front, data.back):
         if photo and not re.fullmatch(r"data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+", photo):
             raise HTTPException(400, "Choose a valid JPG photo.")

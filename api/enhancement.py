@@ -8,7 +8,7 @@ from time import monotonic
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageStat
 
-from _photo import PHOTO_ERRORS, decode_photo, jpeg_bytes
+from photos import PHOTO_ERRORS, decode_photo, jpeg_bytes
 
 
 _logger = logging.getLogger(__name__)

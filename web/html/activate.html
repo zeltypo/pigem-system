@@ -34,7 +34,7 @@
         </div>
       </div>
 
-      <form id="activate-form" class="mt" hidden autocomplete="off" onsubmit="submitActivation(event)" novalidate>
+      <form id="activate-form" class="mt" autocomplete="off" onsubmit="submitActivation(event)" novalidate>
         <div>
           <label for="act-email">Gmail Address <span class="req-mark">*</span></label>
           <input id="act-email" type="email" autocomplete="off" placeholder="Enter your registered @gmail.com address">
@@ -43,6 +43,9 @@
           <label for="act-username">Create Your Customer Username <span class="req-mark">*</span></label>
           <input id="act-username" type="text" autocomplete="off" minlength="3" maxlength="30" placeholder="Choose your username (e.g. juan_delacruz)">
           <div class="small muted" style="font-size:11.5px; margin-top:4px;">3 to 30 characters (letters, numbers, dots, or underscores).</div>
+        </div>
+        <div class="mt">
+          <button type="button" class="btn btn-outline" id="send-activation-code">Send email code</button>
         </div>
         <div class="mt">
           <label for="act-code">6-digit activation code</label>
@@ -73,10 +76,6 @@ window.SYSTEM = "customer";
   <script src="../js/db.js"></script>
   <script src="../js/api.js"></script>
   <script>
-    const activationLink = new URLSearchParams(window.location.search);
-    const activationEmail = (activationLink.get("email") || "").trim().toLowerCase();
-    const activationCode = (activationLink.get("code") || "").trim();
-
     function showActivationStatus(title, message) {
       document.getElementById("activate-form").hidden = true;
       document.getElementById("already-active-title").textContent = title;
@@ -84,24 +83,23 @@ window.SYSTEM = "customer";
       document.getElementById("already-active-box").hidden = false;
     }
 
-    async function initActivatePage() {
-      var form = document.getElementById("activate-form");
-      form.reset();
-      if (!isCustomerGmail(activationEmail) || !/^\d{6}$/.test(activationCode)) {
-        showActivationStatus("Activation link required.", "Open the link from your Gmail. Contact PIGEM if you need a new one.");
+    document.getElementById("send-activation-code").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      const email = document.getElementById("act-email").value.trim().toLowerCase();
+      if (!isCustomerGmail(email)) {
+        setFieldError("act-email", "Enter your registered Gmail address.");
         return;
       }
+      button.disabled = true;
       try {
-        var status = await dbCheckActivationLinkStatus(activationEmail, activationCode);
-        if (!status.valid) {
-          showActivationStatus(status.alreadyActivated ? "Account already activated." : "Activation link unavailable.", status.reason);
-          return;
-        }
-        form.hidden = false;
+        const { error } = await supabaseClient.auth.signInWithOtp({email, options: {shouldCreateUser: false}});
+        if (error) throw error;
+        button.textContent = "Code sent";
       } catch (error) {
-        showActivationStatus("Could not check the link.", "Refresh the page to try again.");
+        setFieldError("act-code", "Could not send the code. Try again.");
+        button.disabled = false;
       }
-    }
+    });
 
     async function submitActivation(event) {
       event.preventDefault();
@@ -134,16 +132,20 @@ window.SYSTEM = "customer";
         hasError = true;
       }
       if (hasError) return;
-      if (email !== activationEmail || code !== activationCode) {
-        setFieldError(email !== activationEmail ? "act-email" : "act-code", "Enter the Gmail address and code for this activation link.");
-        return;
-      }
-
       var submit = event.submitter || document.querySelector("#activate-form button[type=submit]");
       if (submit.disabled) return;
       submit.disabled = true;
       try {
-        var activatedUser = await dbActivateCustomerAccount(email, code, pass, username);
+        const { data, error } = await supabaseClient.auth.verifyOtp({email, token: code, type: "email"});
+        if (error || !data.session) throw new Error("Enter a valid email code.");
+        const updated = await supabaseClient.auth.updateUser({password: pass});
+        if (updated.error) throw updated.error;
+        const activatedUser = await secureAccountRequest("activate", {
+          method: "POST", headers: {
+            "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token
+          },
+          body: JSON.stringify({username})
+        });
         if (activatedUser) {
           document.getElementById("activate-form").reset();
           history.replaceState(null, "", window.location.pathname);
@@ -166,7 +168,6 @@ window.SYSTEM = "customer";
       }
     }
 
-    document.addEventListener("DOMContentLoaded", initActivatePage);
 </script>
   <script src="../js/back-to-top.js" data-phone-only></script>
 </body>

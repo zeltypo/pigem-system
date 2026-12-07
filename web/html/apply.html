@@ -213,9 +213,11 @@
 
       <details class="notice mt upload-instructions" open>
         <summary>How to take a clear ID photo</summary>
+        <p class="small mt" data-document-upload-limit></p>
+        <p class="small mt" data-phone-upload-limit></p>
         <ul style="margin:8px 0 10px 18px; font-size:13.5px; color:var(--muted); line-height:1.5;">
           <li>Place your physical ID flat on a well-lit surface. Do not upload photocopies or digital screenshots.</li>
-          <li>Make sure your <b>Full Name, Birth Date, ID Number, Photo, and Barcode/Signature</b> are sharp and readable.</li>
+          <li>Keep all four corners in the frame. Avoid glare and shadows. Check that the printed details are sharp before uploading.</li>
           <li>Upload the actual <b>Front side</b> and <b>Back side</b> separately (do not upload the same photo twice).</li>
         </ul>
         <div class="id-sample-grid">
@@ -302,8 +304,8 @@
           <div class="upload-box" id="id-front-box">
             <div id="id-front-filename" class="small muted">No Front ID photo selected yet</div>
             <div id="id-front-quality" class="notice mt" role="status" aria-live="polite" hidden></div>
-            <input id="id_front" aria-label="Upload front of valid ID photo" type="file" accept="image/*" style="display:none" onchange="handleIdFileSelect('front', this)">
-            <input id="id_front_cam" aria-label="Capture front of valid ID photo with camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleIdFileSelect('front', this)">
+            <input id="id_front" aria-label="Upload front of valid ID photo" type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="handleIdFileSelect('front', this)">
+            <input id="id_front_cam" aria-label="Capture front of valid ID photo with camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style="display:none" onchange="handleIdFileSelect('front', this)">
             <div class="upload-btns">
               <button type="button" id="btn-front-file" class="btn btn-small" onclick="document.getElementById('id_front').click()"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="" class="icon-img"> Choose from Files</button>
               <button type="button" id="btn-front-cam" class="btn btn-small btn-primary phone-only-btn" onclick="document.getElementById('id_front_cam').click()"><img data-img="icons/camera.png" src="/api/assets/icons/camera.png" alt="Camera" class="icon-img"> Take Photo (Camera)</button>
@@ -319,8 +321,8 @@
           <div class="upload-box" id="id-back-box">
             <div id="id-back-filename" class="small muted">No Back ID photo selected yet</div>
             <div id="id-back-quality" class="notice mt" role="status" aria-live="polite" hidden></div>
-            <input id="id_back" aria-label="Upload back of valid ID photo" type="file" accept="image/*" style="display:none" onchange="handleIdFileSelect('back', this)">
-            <input id="id_back_cam" aria-label="Capture back of valid ID photo with camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleIdFileSelect('back', this)">
+            <input id="id_back" aria-label="Upload back of valid ID photo" type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="handleIdFileSelect('back', this)">
+            <input id="id_back_cam" aria-label="Capture back of valid ID photo with camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style="display:none" onchange="handleIdFileSelect('back', this)">
             <div class="upload-btns">
               <button type="button" class="btn btn-small" onclick="document.getElementById('id_back').click()"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="Upload" class="icon-img"> Choose from Files</button>
               <button type="button" id="btn-back-cam" class="btn btn-small btn-primary phone-only-btn" onclick="document.getElementById('id_back_cam').click()"><img data-img="icons/camera.png" src="/api/assets/icons/camera.png" alt="Camera" class="icon-img"> Take Photo (Camera)</button>
@@ -416,14 +418,16 @@
 
     <section id="panel-qr-mobile" class="card panel" hidden>
       <h3>Upload ID photos for your correction</h3>
+      <p class="small mt" data-document-upload-limit></p>
+      <p class="small mt" data-phone-upload-limit></p>
       <p id="phone-mobile-status" class="small muted mt" role="status"></p>
       <div id="phone-mobile-fields" hidden>
       <div class="form-grid mt-big">
         <div class="upload-box">
           <div style="font-weight:700;margin-bottom:6px;">Front of Valid ID</div>
           <div id="qr-front-status" class="small muted">Waiting for Front photo...</div>
-          <input id="qr_front_cam" aria-label="Capture front ID photo on mobile camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleMobileQrUpload('front', this)">
-          <input id="qr_front_file" aria-label="Choose front ID photo file on mobile" type="file" accept="image/*,.heic,.heif" style="display:none" onchange="handleMobileQrUpload('front', this)">
+          <input id="qr_front_cam" aria-label="Capture front ID photo on mobile camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style="display:none" onchange="handleMobileQrUpload('front', this)">
+          <input id="qr_front_file" aria-label="Choose front ID photo file on mobile" type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="handleMobileQrUpload('front', this)">
           <div class="upload-btns mt">
             <button type="button" class="btn btn-primary btn-small" onclick="document.getElementById('qr_front_cam').click()">Take Front Photo</button>
             <button type="button" class="btn btn-outline btn-small" onclick="document.getElementById('qr_front_file').click()">Upload from Gallery / Files</button>
@@ -435,8 +439,8 @@
         <div class="upload-box">
           <div style="font-weight:700;margin-bottom:6px;">Back of Valid ID (optional)</div>
           <div id="qr-back-status" class="small muted">Waiting for Back photo...</div>
-          <input id="qr_back_cam" aria-label="Capture back ID photo on mobile camera" type="file" accept="image/*" capture="environment" style="display:none" onchange="handleMobileQrUpload('back', this)">
-          <input id="qr_back_file" aria-label="Choose back ID photo file on mobile" type="file" accept="image/*,.heic,.heif" style="display:none" onchange="handleMobileQrUpload('back', this)">
+          <input id="qr_back_cam" aria-label="Capture back ID photo on mobile camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" style="display:none" onchange="handleMobileQrUpload('back', this)">
+          <input id="qr_back_file" aria-label="Choose back ID photo file on mobile" type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="handleMobileQrUpload('back', this)">
           <div class="upload-btns mt">
             <button type="button" class="btn btn-primary btn-small" onclick="document.getElementById('qr_back_cam').click()">Take Back Photo</button>
             <button type="button" class="btn btn-outline btn-small" onclick="document.getElementById('qr_back_file').click()">Upload from Gallery / Files</button>

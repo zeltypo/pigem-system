@@ -1,4 +1,7 @@
 async function phoneTransfer(action, payload, keepalive) {
+  if ((payload.front?.length || 0) + (payload.back?.length || 0) > phoneTransferLimit) {
+    throw new Error(phonePhotoLimitMessage());
+  }
   var response = await fetch(_apiEndpoint("/phone-transfer/" + action), {
     method: "POST",
     headers: { "Content-Type": "application/json" },

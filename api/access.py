@@ -1,13 +1,13 @@
-"""Server-side access for the staged security cutover."""
+"""Verified accounts and private application access."""
 from dataclasses import dataclass
 from io import BytesIO
 from os import getenv
 from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
+import re
 import httpx
-import _auth
-from fastapi import HTTPException
+from fastapi import Header, HTTPException
 from PIL import Image, UnidentifiedImageError
 
 
@@ -16,10 +16,6 @@ DOCUMENT_PREFIX = "/storage/v1/object/public/documents/"
 DOCUMENT_LIMIT = 12_000_000
 IMAGE_MIME = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 PORTAL_ROLES = {"customer": ["customer"], "staff": ["agent", "manager"], "admin": ["admin"]}
-
-
-def enabled():
-    return getenv("PIGEM_S5_CUTOVER", "").strip() == "1"
 
 
 def service_settings():
@@ -49,7 +45,7 @@ class Actor:
     full_name: str = ""
 
 
-def verified_actor(authorization):
+def verified_auth_user(authorization):
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token or len(token) > 8192 or any(c.isspace() for c in token):
         raise HTTPException(401, "Sign in to continue.")
@@ -68,7 +64,15 @@ def verified_actor(authorization):
         raise HTTPException(503, "Sign-in service unavailable.") from None
     if not isinstance(user, dict) or not user.get("id") or user.get("is_anonymous"):
         raise HTTPException(401, "Sign in to continue.")
-    profile = service_json("POST", "/rest/v1/rpc/pigem_s5_actor",
+    return user
+
+
+def verified_actor(authorization):
+    return actor_for_user(verified_auth_user(authorization))
+
+
+def actor_for_user(user):
+    profile = service_json("POST", "/rest/v1/rpc/pigem_actor",
                            json={"auth_user": user["id"]})
     if not isinstance(profile, dict) or not profile.get("id") or profile.get("role") not in ROLES:
         raise HTTPException(403, "Account access unavailable.")
@@ -79,7 +83,7 @@ def verified_actor(authorization):
 def identity_for(identifier, portal):
     if portal not in PORTAL_ROLES or not identifier.strip() or len(identifier) > 320:
         return None
-    return service_json("POST", "/rest/v1/rpc/pigem_s5_sign_in_identity", json={
+    return service_json("POST", "/rest/v1/rpc/pigem_sign_in_identity", json={
         "login_identifier": identifier.strip(), "portal_roles": PORTAL_ROLES[portal],
     })
 
@@ -102,7 +106,7 @@ def auth_request(route, payload, params=None):
 
 
 def sign_in(identifier, portal, password, captcha):
-    if _auth.verify_recaptcha(captcha).get("verified") is not True:
+    if verify_recaptcha(captcha).get("verified") is not True:
         raise HTTPException(403, "Complete the security check before signing in.")
     identity = identity_for(identifier, portal)
     if not identity or not identity.get("email"):
@@ -116,13 +120,17 @@ def sign_in(identifier, portal, password, captcha):
     if (data.get("user", {}).get("id") != identity["id"]
             or not data.get("access_token") or not data.get("refresh_token")):
         raise HTTPException(401, "Invalid sign-in details.")
+    try:
+        service_json("POST", "/rest/v1/rpc/pigem_record_login", json={"auth_user": identity["id"]})
+    except HTTPException:
+        pass
     return {key: data[key] for key in ("access_token", "refresh_token")}
 
 
 def request_recovery(identifier, captcha):
-    if _auth.verify_recaptcha(captcha).get("verified") is not True:
+    if verify_recaptcha(captcha).get("verified") is not True:
         raise HTTPException(403, "Complete the security check before continuing.")
-    callback = getenv("PIGEM_S5_RECOVERY_CALLBACK", "").strip()
+    callback = getenv("PIGEM_RECOVERY_CALLBACK", "").strip()
     location = urlsplit(callback)
     loopback = location.hostname in {"localhost", "127.0.0.1", "::1"}
     if (not location.hostname or location.query or location.fragment or location.username or location.password
@@ -155,7 +163,7 @@ def application_access(actor, application):
 def application_for(actor, reference, *, by_public_reference=False):
     field = "ref_no" if by_public_reference else "id"
     rows = service_json("GET", "/rest/v1/applications", params={
-        "select": "id,ref_no,customer_id,agent_id,assigned_agent,email,status",
+        "select": "id,ref_no,customer_id,agent_id,assigned_agent,email,status,customer_instruction",
         field: "eq." + reference,
         "limit": "1",
     })
@@ -197,7 +205,7 @@ def load_document(value):
 
 def validate_document(data):
     if not data or len(data) > DOCUMENT_LIMIT:
-        raise HTTPException(413, "Choose a photo smaller than 12 MB.")
+        raise HTTPException(413, "Choose a photo up to 12 MB.")
     try:
         with Image.open(BytesIO(data)) as image:
             content_type = IMAGE_MIME.get(image.format)
@@ -212,43 +220,42 @@ def validate_document(data):
     return content_type
 
 
-def store_correction_photo(actor, application, data):
-    if (actor.role != "customer" or not application_access(actor, application)
-            or application.get("status") != "Needs Correction"):
-        raise HTTPException(403, "This application is unavailable for corrections.")
-    return store_application_photo(application["id"], "correction", data)
-
-
-def store_provider_photo(actor, application, data):
-    if actor.role != "agent" or not application_access(actor, application):
-        raise HTTPException(403, "Provider evidence is unavailable for this application.")
-    return store_application_photo(application["id"], "provider-evidence", data)
-
-
-def store_application_photo(application_id, folder, data):
-    content_type = validate_document(data)
-    key = f"{folder}/{uuid4()}.{content_type.split('/')[1]}"
-    base, headers = service_settings()
+def validate_uploaded_document(user_id, kind, path):
+    if not isinstance(path, str) or not re.fullmatch(
+        re.escape(f"{kind}/{user_id}/") + r"[0-9a-f-]{36}\.(jpg|png|webp)", path
+    ):
+        raise HTTPException(422, "Invalid upload reference.")
     try:
-        response = httpx.post(f"{base}/storage/v1/object/documents/{key}", content=data,
-                              headers={**headers, "Content-Type": content_type, "x-upsert": "false"},
-                              timeout=20)
-        response.raise_for_status()
-    except httpx.HTTPError:
-        raise HTTPException(503, "Document storage unavailable.") from None
-    service_json("POST", "/rest/v1/rpc/pigem_s5_register_document", json={
-        "application_key": application_id, "object_key": key,
+        mime = validate_document(load_document(path))
+        expected = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[path.rsplit(".", 1)[1]]
+        if mime != expected:
+            raise HTTPException(415, "The file type does not match the photo content.")
+        return mime
+    except (ValueError, httpx.HTTPError):
+        raise HTTPException(422, "The photo is incomplete or unavailable.") from None
+
+
+def attach_uploaded_document(actor, application, kind, user_id, path):
+    if kind == "correction":
+        allowed = actor.role == "customer" and application.get("status") == "Needs Correction"
+    else:
+        allowed = kind == "provider-evidence" and actor.role == "agent" and bool(application.get("assigned_agent"))
+    if not allowed or not application_access(actor, application):
+        raise HTTPException(403, "Document upload unavailable.")
+    validate_uploaded_document(user_id, kind, path)
+    service_json("POST", "/rest/v1/rpc/pigem_register_document", json={
+        "application_key": application["id"], "object_key": path,
     })
-    return key
+    return path
 
 
-def sign_document(actor, value):
-    base, headers = service_settings()
+def document_access(actor, value):
+    base, _ = service_settings()
     try:
         quoted = document_key(value, base)
     except ValueError:
         raise HTTPException(404, "Document unavailable.") from None
-    matching = service_json("POST", "/rest/v1/rpc/pigem_s5_document_application",
+    matching = service_json("POST", "/rest/v1/rpc/pigem_document_application",
                             json={"object_key": unquote(quoted)})
     if not matching:
         raise HTTPException(404, "Document unavailable.")
@@ -258,6 +265,12 @@ def sign_document(actor, value):
     if ((not can_read_queue_photo and not application_access(actor, matching))
             or (actor.role == "customer" and provider_evidence)):
         raise HTTPException(404, "Document unavailable.")
+    return quoted, matching
+
+
+def sign_document(actor, value):
+    quoted, _ = document_access(actor, value)
+    base, _ = service_settings()
     result = service_json("POST", f"/storage/v1/object/sign/documents/{quoted}",
                           json={"expiresIn": 120})
     relative = result.get("signedURL") if isinstance(result, dict) else None
@@ -274,7 +287,83 @@ def send_application_notification(actor, app, template, send):
             or template not in {"correction", "status_update"}
             or not valid_status or not app.get("email")):
         raise HTTPException(403, "Notification unavailable.")
+    display = "Processing" if status == "Encoding" else status
+    instructions = {
+        "Needs Correction": "Open My Applications and update the requested details or photos.",
+        "Approved": "Open My Applications to check your installation instructions.",
+        "Rejected": "Open My Applications to read the reason and see the next steps.",
+        "Encoding": "Your application is with the provider. Check My Applications for updates.",
+    }
+    message = f"Application {app['ref_no']}: {display}. {instructions[status]}"
+    if app.get("customer_instruction"):
+        message += "\n" + app["customer_instruction"]
+    portal = getenv("APP_BASE_URL", "").rstrip("/")
     return send(to=app["email"], subject="PIGEM application update",
-                message="Sign in to PIGEM to view your application update.",
+                message=message,
                 template_type="status_update",
-                payload={"ref_no": app["ref_no"], "status": app["status"]})
+                payload={"ref_no": app["ref_no"], "status": display, "message": message,
+                         "portal_link": f"{portal}/login.html" if portal else ""})
+
+
+class SupabaseTokenVerifier:
+    def _get_credentials(self) -> tuple:
+        url = (getenv("SUPABASE_URL") or "").strip().rstrip("/")
+        key = (getenv("SUPABASE_ANON_KEY") or "").strip()
+        return url, key
+
+    def is_configured(self) -> bool:
+        url, key = self._get_credentials()
+        return bool(url and key)
+
+    def is_recaptcha_configured(self) -> bool:
+        secret = (getenv("RECAPTCHA_SECRET_KEY") or "").strip()
+        return bool(secret)
+
+    def verify_recaptcha_token(self, response_token: str, remote_ip: str = "") -> dict:
+        clean_token = (response_token or "").strip()
+        if not clean_token:
+            return {"verified": False, "reason": "Missing CAPTCHA verification token."}
+        secret = (getenv("RECAPTCHA_SECRET_KEY") or "").strip()
+        if not secret:
+            return {"verified": False, "reason": "CAPTCHA verification is not configured."}
+        payload = {"secret": secret, "response": clean_token}
+        if remote_ip:
+            payload["remoteip"] = remote_ip
+        try:
+            reply = httpx.post(
+                "https://www.google.com/recaptcha/api/siteverify",
+                data=payload,
+                timeout=10,
+            )
+            if reply.status_code == 200:
+                body = reply.json()
+                return {
+                    "verified": bool(body.get("success")),
+                    "hostname": body.get("hostname") or "",
+                    "error_codes": body.get("error-codes") or [],
+                }
+        except Exception as err:
+            return {"verified": False, "reason": str(err)}
+        return {"verified": False, "reason": "CAPTCHA verification service returned an error."}
+
+
+_verifier = SupabaseTokenVerifier()
+
+
+def is_configured() -> bool:
+    return _verifier.is_configured()
+
+
+def is_recaptcha_configured() -> bool:
+    return _verifier.is_recaptcha_configured()
+
+
+def verify_recaptcha(token: str, remote_ip: str = "") -> dict:
+    return _verifier.verify_recaptcha_token(token, remote_ip)
+
+
+def require_screening_staff(authorization: str = Header(default="")) -> dict:
+    actor = verified_actor(authorization)
+    if actor.role not in {"agent", "manager"}:
+        raise HTTPException(403, "Only authorized Agents and Managers can run AI screening.")
+    return {"id": actor.profile_id, "role": actor.role}

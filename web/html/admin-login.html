@@ -49,6 +49,23 @@
           <button id="btn-login" type="submit" class="btn btn-primary btn-full">Sign In</button>
         </div>
       </form>
+      <details class="mt">
+        <summary>First Admin setup</summary>
+        <form id="admin-setup" class="mt">
+          <label for="owner-email">Verified owner email</label>
+          <input id="owner-email" type="email" autocomplete="email" required>
+          <label for="owner-password">Owner password</label>
+          <input id="owner-password" type="password" autocomplete="current-password" required>
+          <label for="setup-code">Setup code from SQL Editor</label>
+          <input id="setup-code" autocomplete="off" required pattern="[0-9a-f]{48}">
+          <label for="setup-username">Admin username</label>
+          <input id="setup-username" required pattern="[A-Za-z0-9_.]{3,30}">
+          <label for="setup-name">Full name</label>
+          <input id="setup-name" required maxlength="200">
+          <button type="submit" class="btn btn-primary mt">Activate Admin</button>
+          <p id="setup-result" role="status"></p>
+        </form>
+      </details>
     </div>
   </main>
 
@@ -67,5 +84,6 @@ window.SYSTEM = "admin";
   <script src="../js/api.js"></script>
 
   <script src="../js/login.js"></script>
+  <script src="../js/admin-setup.js"></script>
 </body>
 </html>

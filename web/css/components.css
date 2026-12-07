@@ -21,4 +21,3 @@
 .btn-full { display: block; width: 100%; }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
-

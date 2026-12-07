@@ -13,7 +13,7 @@ var sessionStore = SYSTEM === "staff" ? sessionStorage : localStorage;
 
 var IS_DEMO_MODE = false;
 var supabaseClient = null;
-var secureAccountSessions = window.PIGEM_CONFIG?.SECURE_ACCOUNT_SESSIONS === true;
+var secureAccountSessions = true;
 
 if (CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY && window.supabase) {
 
@@ -203,87 +203,13 @@ async function dbBindSingleDeviceSession(userObj) {
 }
 
 async function dbHasPublicCustomerSession() {
-  var key = getRoleSessionKey("customer");
-  var pair = { id: localStorage.getItem(key), tok: localStorage.getItem(key + "_tok") };
-  if (!pair.id || !pair.tok) return false;
-  var check = await dbVerifyActiveSession(pair.id, ["customer"], pair);
-  return check.valid && localStorage.getItem(key) === pair.id && localStorage.getItem(key + "_tok") === pair.tok;
+  return Boolean(await secureCurrentUser());
 }
 
 async function dbVerifyActiveSession(expectedUserId, allowedRoles, verifiedPair) {
-  if (secureAccountSessions) {
-    var actor = await secureCurrentUser();
-    return { valid: Boolean(actor && (!expectedUserId || actor.id === expectedUserId) &&
-      (!allowedRoles || allowedRoles.includes(actor.role))), reason: actor ? "" : "disabled" };
-  }
-  if (typeof allowedRoles === "string") allowedRoles = [allowedRoles];
-  var pair = verifiedPair || getActiveSessionPair(allowedRoles);
-  var currentId = expectedUserId || pair.id;
-  var localTok = pair.tok;
-  if (!currentId || (SYSTEM === "staff" && currentId !== pair.id)) {
-    return { valid: false, reason: "missing" };
-  }
-  var allowedForSystem = SYSTEM_ROLES[SYSTEM] || null;
-
-  var userRow = null;
-  if (IS_DEMO_MODE) {
-    var list = getDemoUsers();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id === currentId) {
-        userRow = list[i];
-        break;
-      }
-    }
-    if (!userRow) return { valid: false, reason: "missing" };
-  } else {
-    if (!supabaseClient) return { valid: !verifiedPair };
-    var res;
-    try {
-      res = await supabaseClient.from("users").select("id,active,session_token,role,email,username").eq("id", currentId).maybeSingle();
-    } catch (error) {
-      if (SYSTEM === "customer") return { valid: !verifiedPair };
-      throw error;
-    }
-    if (res.error) return { valid: !verifiedPair };
-    if (!res.data && !verifiedPair && SYSTEM === "admin") {
-      var targetRole = (allowedRoles && allowedRoles[0]) ? String(allowedRoles[0]).toLowerCase() : (SYSTEM === "customer" ? "customer" : "");
-      var cachedRaw = sessionStorage.getItem("pigem_user_cache") || (targetRole ? localStorage.getItem("pigem_user_cache_" + targetRole) : "");
-      if (cachedRaw) {
-        try {
-          var cachedObj = JSON.parse(cachedRaw);
-          if (cachedObj && cachedObj.email && cachedObj.email.indexOf("@") !== -1 && cachedObj.email.indexOf("@") !== 0) {
-            var byEmail = await supabaseClient.from("users").select("id,active,session_token,role,email,username").eq("email", String(cachedObj.email).toLowerCase()).maybeSingle();
-            if (byEmail && byEmail.data) res = byEmail;
-          } else if (cachedObj && cachedObj.username) {
-            var byUser = await supabaseClient.from("users").select("id,active,session_token,role,email,username").ilike("username", String(cachedObj.username)).maybeSingle();
-            if (byUser && byUser.data) res = byUser;
-          }
-        } catch (e) {}
-      }
-    }
-    if (!res.data) return { valid: false, reason: "missing" };
-    userRow = res.data;
-  }
-
-  var role = String(userRow.role || "").trim().toLowerCase();
-  if (allowedForSystem && allowedForSystem.indexOf(role) === -1) {
-    return { valid: false, reason: "wrong_system" };
-  }
-  if (userRow.active === false) return { valid: false, reason: "disabled" };
-  if (allowedRoles && allowedRoles.length > 0 && allowedRoles.indexOf(role) === -1) {
-    return {
-      valid: false,
-      reason: "wrong_portal",
-      role: role,
-      redirectUrl: typeof getHomeForRole === "function" ? getHomeForRole(role) : getLoginPage()
-    };
-  }
-  var browserUser = localStorage.getItem(getRoleSessionKey(role));
-  if (browserUser && browserUser !== currentId) return { valid: false, reason: "account_switched" };
-  if (localTok && userRow.session_token !== localTok) {
-    return { valid: false, reason: "other_device" };
-  }
-  return { valid: true };
+  var actor = await secureCurrentUser();
+  return { valid: Boolean(actor && (!expectedUserId || actor.id === expectedUserId) &&
+    (!allowedRoles || allowedRoles.includes(actor.role))), reason: actor ? "" : "disabled" };
 }
 
 async function hashPassword(plainText) {
@@ -400,383 +326,31 @@ function getLoginPage() {
 }
 
 async function dbGetCurrentUser(allowCustomerAuth, signingOut) {
-  if (secureAccountSessions) return secureCurrentUser();
-  var pair = getActiveSessionPair(window.PORTAL_ALLOWED_ROLES || null);
-  var currentId = pair.id;
-  var allowedForSystem = SYSTEM_ROLES[SYSTEM] || null;
-
-  if (SYSTEM === "customer" && currentId && !signingOut) {
-    var browserKey = getRoleSessionKey("customer");
-    if (localStorage.getItem(browserKey) !== currentId || localStorage.getItem(browserKey + "_tok") !== pair.tok) currentId = "";
-  }
-  if (currentId) {
-    if (!IS_DEMO_MODE && supabaseClient) {
-      var dbUser = await supabaseClient.from("users").select("*").eq("id", currentId).maybeSingle();
-      if (dbUser.data) {
-        var normRole = String(dbUser.data.role || "").trim().toLowerCase();
-        dbUser.data.role = normRole;
-        if (
-          dbUser.data.active !== false &&
-          (!allowedForSystem || allowedForSystem.indexOf(normRole) !== -1)
-        ) {
-          return dbUser.data;
-        }
-      }
-    } else {
-      var localUsers = getDemoUsers();
-      for (var i = 0; i < localUsers.length; i++) {
-        var localRole = String(localUsers[i].role || "").trim().toLowerCase();
-        if (
-          localUsers[i].id === currentId &&
-          localUsers[i].active !== false &&
-          (!allowedForSystem || allowedForSystem.indexOf(localRole) !== -1)
-        ) {
-          localUsers[i].role = localRole;
-          return localUsers[i];
-        }
-      }
-      return null;
-    }
-  }
-
-  if (SYSTEM === "admin" && !IS_DEMO_MODE && supabaseClient) {
-    var prefRole = (window.PORTAL_ALLOWED_ROLES && window.PORTAL_ALLOWED_ROLES[0])
-      ? String(window.PORTAL_ALLOWED_ROLES[0]).toLowerCase()
-      : (SYSTEM === "customer" ? "customer" : "");
-    var rawCache = (!prefRole ? sessionStorage.getItem("pigem_user_cache") : "") || (prefRole ? localStorage.getItem("pigem_user_cache_" + prefRole) : "");
-    if (rawCache) {
-      try {
-        var cObj = JSON.parse(rawCache);
-        var uInfo = (cObj && cObj.user) ? cObj.user : cObj;
-        var cEmail = String((uInfo && uInfo.email) || "").trim().toLowerCase();
-        var cUsername = String((uInfo && uInfo.username) || "").trim().replace(/^@/, "");
-        var fallbackRes = null;
-        if (cEmail && cEmail.indexOf("@") > 0) {
-          fallbackRes = await supabaseClient.from("users").select("*").eq("email", cEmail).maybeSingle();
-        } else if (cUsername) {
-          fallbackRes = await supabaseClient.from("users").select("*").ilike("username", cUsername).maybeSingle();
-        }
-        if (fallbackRes && fallbackRes.data && fallbackRes.data.active !== false) {
-          var fbRole = String(fallbackRes.data.role || "").trim().toLowerCase();
-          fallbackRes.data.role = fbRole;
-          if ((!allowedForSystem || allowedForSystem.indexOf(fbRole) !== -1) && (!prefRole || fbRole === prefRole)) {
-            sessionStorage.setItem(SESSION_KEY, fallbackRes.data.id);
-            sessionStorage.setItem(SESSION_KEY + "_role", fbRole);
-            localStorage.setItem(getRoleSessionKey(fbRole), fallbackRes.data.id);
-            return fallbackRes.data;
-          }
-        }
-      } catch (e) {}
-    }
-  }
-
-  if (!allowCustomerAuth || IS_DEMO_MODE || !supabaseClient || SYSTEM !== "customer") return null;
-
-  var sessionRes = await supabaseClient.auth.getSession();
-  var session = sessionRes && sessionRes.data ? sessionRes.data.session : null;
-  if (!session) return null;
-
-  var authUser = session.user;
-  var res = await supabaseClient.from("users").select("*").eq("email", authUser.email).maybeSingle();
-  if (!res.data) {
-    var displayName = (authUser.user_metadata && authUser.user_metadata.full_name) || authUser.email;
-    var generatedUsername = await dbGenerateUniqueUsername(displayName, authUser.email);
-    var row = {
-      id: authUser.id,
-      username: generatedUsername,
-      email: authUser.email,
-      full_name: displayName,
-      role: "customer",
-      active: true,
-      activated: true
-    };
-    await supabaseClient.from("users").upsert(row, { onConflict: "email" });
-    return row;
-  }
-  var authRole = String(res.data.role || "").trim().toLowerCase();
-  res.data.role = authRole;
-  if (res.data.active === false) return null;
-  if (SYSTEM_ROLES[SYSTEM] && SYSTEM_ROLES[SYSTEM].indexOf(authRole) === -1) return null;
-  sessionStorage.setItem(SESSION_KEY, res.data.id);
-  localStorage.setItem(getRoleSessionKey(authRole), res.data.id);
-  return res.data;
+  return secureCurrentUser();
 }
 
 async function dbSignIn(identifier, password, captcha) {
-  if (secureAccountSessions) {
-    var tokens = await secureAccountRequest("sign-in", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier, password, captcha, portal: SYSTEM })
-    });
-    var session = await supabaseClient.auth.setSession(tokens);
-    if (session.error) throw new Error("Unable to start a verified session.");
-    try {
-      var actor = await secureCurrentUser();
-      if (actor) return actor;
-      throw new Error("Account access is unavailable.");
-    } catch (error) {
-      await supabaseClient.auth.signOut({ scope: "local" });
-      throw error;
-    }
+  var tokens = await secureAccountRequest("sign-in", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier, password, captcha, portal: SYSTEM })
+  });
+  var session = await supabaseClient.auth.setSession(tokens);
+  if (session.error) throw new Error("Unable to start a verified session.");
+  try {
+    var actor = await secureCurrentUser();
+    if (actor) return actor;
+    throw new Error("Account access is unavailable.");
+  } catch (error) {
+    await supabaseClient.auth.signOut({ scope: "local" });
+    throw error;
   }
-  var rawInput = String(identifier || "").trim();
-  var cleanInput = rawInput.toLowerCase();
-  if (!cleanInput) {
-    throw new Error((SYSTEM === "staff" || SYSTEM === "admin") ? "Please enter your username." : "Please enter your username or email address.");
-  }
-
-  var enteredHash = await hashPassword(password);
-
-  if (SYSTEM === "staff" || SYSTEM === "admin") {
-    if (cleanInput.indexOf("@") !== -1) {
-      throw new Error("Internal accounts sign in using Username only. Email login is not used for Admin, Manager, or Agent accounts.");
-    }
-    var cleanStaffUser = cleanInput.replace(/^@/, "");
-    if (typeof isValidUsername === "function" && !isValidUsername(cleanStaffUser)) {
-      throw new Error("Please enter a valid username (3-30 characters).");
-    }
-
-    var staffUser = null;
-    if (!IS_DEMO_MODE && supabaseClient) {
-      var staffRes = await supabaseClient.from("users").select("*").ilike("username", cleanStaffUser).maybeSingle();
-      if (staffRes.data) staffUser = staffRes.data;
-    } else {
-      staffUser = findDemoUserByUsername(cleanStaffUser);
-    }
-
-    var rawStaffUser = rawInput.replace(/^@/, "");
-    if (!staffUser || String(staffUser.username || "") !== rawStaffUser) {
-      throw new Error("Invalid username or password (username is case-sensitive).");
-    }
-    if (staffUser.active === false) {
-      throw new Error("This account is disabled. Please contact the System Administrator.");
-    }
-    if (SYSTEM_ROLES[SYSTEM].indexOf(staffUser.role) === -1) {
-      if (staffUser.role === "admin") {
-        throw new Error("Administrator accounts must sign in on the Admin Login page.");
-      }
-      if (staffUser.role === "agent" || staffUser.role === "manager") {
-        throw new Error("Agent and Manager accounts must sign in on the Internal Login page.");
-      }
-      throw new Error("Customer accounts must sign in on the Customer Login page.");
-    }
-
-    var passMatched = Boolean(
-      (staffUser.password_hash && staffUser.password_hash === enteredHash) ||
-      (staffUser.password && (staffUser.password === password || staffUser.password === enteredHash)) ||
-      (staffUser.activation_code && (
-        staffUser.activation_code === ("PW:" + enteredHash) ||
-        staffUser.activation_code === ("PW:" + password) ||
-        staffUser.activation_code === password
-      ))
-    );
-
-    if (!IS_DEMO_MODE && supabaseClient) {
-      sessionStorage.removeItem("pigem_verified_screening_token");
-      var verified = await supabaseClient.rpc("pigem_screening_sign_in", {
-        login_username: cleanStaffUser, login_password: password
-      });
-      if (verified.error) throw new Error("Internal sign-in is temporarily unavailable. Please try again.");
-      if (verified.data?.enrolled) {
-        if (verified.data.reason === "locked") {
-          var locked = new Error("Too many attempts. Please wait 30 minutes.");
-          locked.lockedUntil = Date.parse(verified.data.locked_until) || Date.now() + 30 * 60 * 1000;
-          throw locked;
-        }
-        if (verified.data.reason === "disabled") throw new Error("Your screening account is disabled. Contact the administrator.");
-        throw new Error("Use the password issued when your username was enrolled for screening.");
-      }
-      if (verified.data?.token) {
-        if (verified.data.staff_id !== staffUser.id || verified.data.role !== staffUser.role) {
-          throw new Error("Your screening account does not match your staff profile. Contact the administrator.");
-        }
-        sessionStorage.setItem("pigem_verified_screening_token", verified.data.token);
-        passMatched = true;
-      }
-    }
-
-    if (!verified?.data?.token && staffUser.email && !IS_DEMO_MODE && supabaseClient &&
-        (!passMatched || SYSTEM_ROLES.staff.indexOf(staffUser.role) !== -1)) {
-
-      var legacyAuth = await supabaseClient.auth.signInWithPassword({ email: staffUser.email, password: password });
-      if (!legacyAuth.error) {
-        passMatched = true;
-      } else if (passMatched && SYSTEM_ROLES.staff.indexOf(staffUser.role) !== -1) {
-
-        await supabaseClient.auth.signOut({ scope: "local" });
-      }
-    }
-
-    if (!passMatched) {
-      throw new Error("Invalid username or password.");
-    }
-
-    await dbBindSingleDeviceSession(staffUser);
-    await dbAddLoginHistory(staffUser, "login");
-    return staffUser;
-  }
-
-  var cleanEmail = "";
-  var preloadedDbRow = null;
-
-  if (cleanInput.indexOf("@") !== -1) {
-    cleanEmail = cleanInput;
-    if (typeof isCustomerGmail === "function" && !isCustomerGmail(cleanEmail)) {
-      throw new Error("Customer Login accepts @gmail.com accounts or Customer usernames only.");
-    }
-  } else {
-    var cleanCustUser = cleanInput.replace(/^@/, "");
-    if (typeof isValidUsername === "function" && !isValidUsername(cleanCustUser)) {
-      throw new Error("Please enter a valid username (3-30 characters) or @gmail.com email address.");
-    }
-    if (!IS_DEMO_MODE && supabaseClient) {
-      var uRes = await supabaseClient.from("users").select("*").ilike("username", cleanCustUser).maybeSingle();
-      if (uRes.data) {
-        preloadedDbRow = uRes.data;
-        cleanEmail = String(uRes.data.email || "").trim().toLowerCase();
-      }
-    } else {
-      var localByUser = findDemoUserByUsername(cleanCustUser);
-      if (localByUser) {
-        preloadedDbRow = localByUser;
-        cleanEmail = String(localByUser.email || "").trim().toLowerCase();
-      }
-    }
-    if (preloadedDbRow && preloadedDbRow.role && preloadedDbRow.role !== "customer") {
-      throw new Error("This username belongs to an internal staff account. Please use the Staff or Admin Login page.");
-    }
-    var rawCustUser = rawInput.replace(/^@/, "");
-    if (!cleanEmail || (preloadedDbRow && String(preloadedDbRow.username || "") !== rawCustUser)) {
-      throw new Error("Invalid username or password (username is case-sensitive).");
-    }
-    if (typeof isCustomerGmail === "function" && !isCustomerGmail(cleanEmail)) {
-      throw new Error("This username belongs to an internal staff account. Please use the Staff or Admin Login page.");
-    }
-  }
-
-  var user = null;
-  if (IS_DEMO_MODE) {
-    var found = findDemoUserByEmail(cleanEmail);
-    if (found && (found.password === password || found.password_hash === enteredHash || found.password === enteredHash)) {
-      if (found.role === "customer" && !found.activated) {
-        throw new Error("Please activate your account first using the activation link sent to your email.");
-      }
-      if (found.active === false) throw new Error("This account is disabled. Please contact PIGEM.");
-      if (!found.username) {
-        found.username = await dbGenerateUniqueUsername(found.full_name, found.email);
-      }
-      user = found;
-    } else {
-      throw new Error("Invalid username/email or password.");
-    }
-  } else if (supabaseClient) {
-    var dbRow = preloadedDbRow ? { data: preloadedDbRow } : await supabaseClient.from("users").select("*").eq("email", cleanEmail).maybeSingle();
-    var rowData = dbRow.data;
-    if (rowData) {
-      if (rowData.role && rowData.role !== "customer") {
-        throw new Error("Internal accounts must sign in on the Staff or Admin Login page.");
-      }
-      if (rowData.role === "customer" && (!rowData.activated || !rowData.password_hash)) {
-        throw new Error("Open the activation link sent to your Gmail and set your password first.");
-      }
-      if (rowData.active === false) throw new Error("This account is disabled. Please contact PIGEM.");
-
-      var rowMatch = Boolean(
-        (rowData.password_hash && rowData.password_hash === enteredHash) ||
-        (rowData.activation_code && (
-          rowData.activation_code === ("PW:" + enteredHash) ||
-          rowData.activation_code === ("PW:" + password) ||
-          rowData.activation_code === password
-        ))
-      );
-
-      if (rowMatch) {
-        user = rowData;
-      } else if (!rowData.password_hash) {
-        var authRes = await supabaseClient.auth.signInWithPassword({ email: cleanEmail, password: password });
-        if (authRes.error) throw new Error("Invalid username/email or password.");
-        user = (await dbGetCurrentUser(true)) || rowData;
-      } else {
-        throw new Error("Invalid username/email or password.");
-      }
-    } else {
-      var res = await supabaseClient.auth.signInWithPassword({ email: cleanEmail, password: password });
-      if (res.error) throw new Error(res.error.message);
-      user = await dbGetCurrentUser(true);
-      if (!user) throw new Error("Account record not found or disabled. Please contact PIGEM.");
-    }
-  } else {
-    throw new Error("Invalid username/email or password.");
-  }
-
-  if (SYSTEM_ROLES[SYSTEM].indexOf(user.role) === -1) {
-    if (!IS_DEMO_MODE && supabaseClient) await supabaseClient.auth.signOut();
-    throw new Error("This account cannot sign in here.");
-  }
-
-  await dbBindSingleDeviceSession(user);
-  await dbAddLoginHistory(user, "login");
-  return user;
 }
 
 async function dbSignOut(clearServerToken) {
-  if (secureAccountSessions) {
-    var result = await supabaseClient.auth.signOut({ scope: "local" });
-    if (result.error) throw new Error("Unable to sign out. Please try again.");
-    return;
-  }
-  var pair = getActiveSessionPair(window.PORTAL_ALLOWED_ROLES || null);
-  var role = SYSTEM === "staff" ? sessionStorage.getItem(SESSION_KEY + "_role") : SYSTEM;
-  var user;
-  try { user = await dbGetCurrentUser(false, true); } catch (error) {}
-
-  var roleKey = getRoleSessionKey(role);
-  var savedId = localStorage.getItem(roleKey);
-  var savedToken = localStorage.getItem(roleKey + "_tok") || "";
-  var sameSavedSession = savedId === pair.id && savedToken === pair.tok;
-  if (role && sameSavedSession) {
-    localStorage.removeItem(roleKey);
-    localStorage.removeItem(roleKey + "_tok");
-    localStorage.removeItem("pigem_user_cache_" + role);
-  }
-  if (sessionStore.getItem(SESSION_KEY) === pair.id && (sessionStore.getItem(SESSION_TOKEN_KEY) || "") === pair.tok) {
-    sessionStore.removeItem(SESSION_KEY);
-    sessionStore.removeItem(SESSION_TOKEN_KEY);
-  }
-  sessionStorage.removeItem(SESSION_KEY);
-  var screeningToken = sessionStorage.getItem("pigem_verified_screening_token");
-  sessionStorage.removeItem("pigem_verified_screening_token");
-  if (screeningToken && supabaseClient) {
-    try {
-      await supabaseClient.rpc("pigem_screening_session", { session_token: screeningToken, revoke_session: true });
-    } catch (error) {}
-  }
-  sessionStorage.removeItem(SESSION_TOKEN_KEY);
-  sessionStorage.removeItem(SESSION_KEY + "_role");
-  sessionStorage.removeItem("pigem_user_cache");
-
-  try {
-    if (user) await dbAddLoginHistory(user, "logout");
-    if (clearServerToken !== false && pair.id && pair.tok) {
-      if (IS_DEMO_MODE) {
-        var users = getDemoUsers();
-        var signedIn = users.find(function (row) { return row.id === pair.id && row.session_token === pair.tok; });
-        if (signedIn) {
-          signedIn.session_token = null;
-          writeSaved("pigem_users", users);
-        }
-      } else if (supabaseClient) {
-        await supabaseClient.from("users").update({ session_token: null })
-          .eq("id", pair.id).eq("session_token", pair.tok);
-      }
-    }
-  } catch (error) {}
-
-  var keepCustomerAuth = SYSTEM === "customer" && !!localStorage.getItem(roleKey);
-  if (!IS_DEMO_MODE && supabaseClient && ((SYSTEM === "customer" && !keepCustomerAuth) || SYSTEM === "staff")) {
-    try { await supabaseClient.auth.signOut({ scope: "local" }); } catch (error) {}
-  }
+  var result = await supabaseClient.auth.signOut({ scope: "local" });
+  if (result.error) throw new Error("Unable to sign out. Please try again.");
+  return;
 }
 
 async function dbResetPassword(email) {
@@ -786,272 +360,21 @@ async function dbResetPassword(email) {
 }
 
 async function dbGetScreeningToken() {
-  if (secureAccountSessions) return dbGetToken();
-  return sessionStorage.getItem("pigem_verified_screening_token") || await dbGetToken();
+  return dbGetToken();
 }
 
 async function dbGetToken() {
-  if (IS_DEMO_MODE) return "";
-  var res = await supabaseClient.auth.getSession();
-  var session = res.data.session;
-  if (secureAccountSessions) return session?.access_token || "";
-  if (session && SYSTEM === "staff") {
-    var role = session.user && session.user.app_metadata && session.user.app_metadata.role;
-    var currentUser = await dbGetCurrentUser();
-    if (!currentUser || currentUser.role !== role ||
-        String(currentUser.email || "").toLowerCase() !== String(session.user.email || "").toLowerCase()) return "";
-  }
-  return session ? session.access_token : "";
+  const { data } = await supabaseClient.auth.getSession();
+  return data.session?.access_token || "";
 }
 
 async function checkPageAccess(allowedRoles) {
   if (typeof allowedRoles === "string") allowedRoles = [allowedRoles];
   window.PORTAL_ALLOWED_ROLES = allowedRoles;
-  if (secureAccountSessions) {
-    var actor = await secureCurrentUser();
-    if (actor && allowedRoles.includes(actor.role)) return actor;
-    window.location.replace(getLoginPage());
-    return null;
-  }
-  var pair = getActiveSessionPair(allowedRoles);
-  if (pair.id && typeof dbVerifyActiveSession === "function") {
-    var chk = await dbVerifyActiveSession(pair.id, allowedRoles);
-    if (chk && chk.valid === false) {
-      if (chk.reason === "wrong_portal" && chk.redirectUrl) {
-        window.location.replace(chk.redirectUrl);
-        return null;
-      }
-      await signOutAndGoLogin(["other_device", "account_switched", "disabled"].includes(chk.reason) ? chk.reason : "", false);
-      return null;
-    }
-  }
-  var user;
-  try {
-    user = await dbGetCurrentUser();
-  } catch (error) {
-    if (SYSTEM !== "customer" || !pair.id) throw error;
-  }
-  if (!user && SYSTEM === "customer" && pair.id) {
-    var main = document.querySelector("main");
-    if (main) main.innerHTML = '<p class="notice" role="status">We couldn’t check your session. Reconnect and try again.</p><button class="btn btn-outline mt" type="button" onclick="window.location.reload()">Try again</button>';
-    var nav = document.querySelector(".customer-nav");
-    if (nav) nav.hidden = true;
-    window.addEventListener("online", function () { window.location.reload(); }, { once: true });
-    return null;
-  }
-  if (!user) {
-    window.location.replace(getLoginPage());
-    return null;
-  }
-  var userRole = String(user.role || "").trim().toLowerCase();
-  if (allowedRoles.indexOf(userRole) === -1) {
-    if (SYSTEM_ROLES[SYSTEM] && SYSTEM_ROLES[SYSTEM].indexOf(userRole) !== -1 && typeof getHomeForRole === "function") {
-      window.location.replace(getHomeForRole(userRole));
-      return null;
-    }
-    await signOutAndGoLogin("wrong_portal", false);
-    return null;
-  }
-  return user;
-}
-
-async function dbCreateAccountFromApplication(fullName, email, preferredUsername) {
-  var cleanEmail = email.trim().toLowerCase();
-  if (typeof isCustomerGmail === "function" && !isCustomerGmail(cleanEmail)) {
-    throw new Error("Customer applications require a valid @gmail.com email address.");
-  }
-  var code = String(Math.floor(100000 + Math.random() * 900000));
-
-  if (IS_DEMO_MODE) {
-    var users = getDemoUsers();
-    for (var i = 0; i < users.length; i++) {
-      if (users[i].email === cleanEmail) {
-        if (!users[i].username) {
-          users[i].username = await dbGenerateUniqueUsername(fullName, cleanEmail, preferredUsername);
-        }
-        if (users[i].activated) return { user: users[i], status: "active", code: "" };
-        users[i].activation_code = code;
-        writeSaved("pigem_users", users);
-        return { user: users[i], status: "pending", code: code };
-      }
-    }
-    var demoUsername = await dbGenerateUniqueUsername(fullName, cleanEmail, preferredUsername);
-    var newUser = {
-      id: "cust-" + Date.now(),
-      username: demoUsername,
-      email: cleanEmail,
-      password: "",
-      full_name: fullName,
-      role: "customer",
-      active: true,
-      activated: false,
-      activation_code: code
-    };
-    users.push(newUser);
-    writeSaved("pigem_users", users);
-    return { user: newUser, status: "new", code: code };
-  }
-
-  var existing = await supabaseClient.from("users").select("*").eq("email", cleanEmail).maybeSingle();
-  var hasRealPassword = Boolean(existing.data && existing.data.password_hash);
-  if (existing.data && existing.data.activated && hasRealPassword) {
-    return { user: existing.data, status: "active", code: "" };
-  }
-
-  var assignedUsername = (existing.data && existing.data.username)
-    ? existing.data.username
-    : (await dbGenerateUniqueUsername(fullName, cleanEmail, preferredUsername));
-
-  var pendingRow = {
-    id: (existing.data && existing.data.id) || ("cust-" + Date.now()),
-    username: assignedUsername,
-    email: cleanEmail,
-    full_name: fullName,
-    role: "customer",
-    active: true,
-    activated: false,
-    activation_code: code
-  };
-  await supabaseClient.from("users").upsert(pendingRow, { onConflict: "email" });
-  return { user: pendingRow, status: "new", code: code };
-}
-
-async function dbCheckActivationLinkStatus(email, code) {
-  var cleanEmail = String(email || "").trim().toLowerCase();
-  var cleanCode = String(code || "").trim();
-  if (!cleanEmail || !/^\d{6}$/.test(cleanCode)) {
-    return { valid: false, alreadyActivated: false, reason: "Missing customer email in activation link." };
-  }
-  var record = null;
-  if (IS_DEMO_MODE) {
-    record = findDemoUserByEmail(cleanEmail);
-  } else if (supabaseClient) {
-    var res = await supabaseClient.from("users").select("active,activated,activation_code,role").eq("email", cleanEmail).maybeSingle();
-    if (res.error) throw new Error("Could not check the activation link.");
-    record = res.data || null;
-  }
-  if (!record || record.role !== "customer" || record.active === false) {
-    return { valid: false, alreadyActivated: false, reason: "No pending customer application was found for " + cleanEmail + "." };
-  }
-  if (record.activated) {
-    return {
-      valid: false,
-      alreadyActivated: true,
-      username: record.username || "",
-      full_name: record.full_name || "",
-      reason: "This one-time activation link has already been used and your account is active. Please sign in on the Customer Login page."
-    };
-  }
-  if (!record.activation_code || String(record.activation_code).trim() !== cleanCode) {
-    return {
-      valid: false,
-      alreadyActivated: false,
-      reason: "Open the latest activation email or contact PIGEM for a new link."
-    };
-  }
-  return {
-    valid: true,
-    alreadyActivated: false
-  };
-}
-
-async function dbActivateCustomerAccount(email, code, newPassword, chosenUsername) {
-  var cleanEmail = email.trim().toLowerCase();
-  if (typeof isCustomerGmail === "function" && !isCustomerGmail(cleanEmail)) {
-    throw new Error("Customer Account activation is for @gmail.com accounts only.");
-  }
-  var cleanChosenUser = String(chosenUsername || "").trim().replace(/^@/, "");
-  if (cleanChosenUser && typeof isValidUsername === "function" && !isValidUsername(cleanChosenUser)) {
-    throw new Error("Username must be 3 to 30 characters using letters, numbers, dots (.), or underscores (_).");
-  }
-
-  var pwHash = await hashPassword(newPassword);
-  var nowIso = new Date().toISOString();
-
-  if (IS_DEMO_MODE) {
-    var users = getDemoUsers();
-    for (var i = 0; i < users.length; i++) {
-      if (users[i].email === cleanEmail) {
-        if (users[i].activated) throw new Error("This one-time activation link has already been used. Your account is already active.");
-        if (!users[i].activation_code || users[i].activation_code !== code.trim()) {
-          throw new Error("The 6-digit activation code is invalid or has already been used.");
-        }
-        if (cleanChosenUser) {
-          if (await dbIsUsernameTaken(cleanChosenUser, users[i].id)) {
-            throw new Error("That username is already taken. Please choose another username.");
-          }
-          users[i].username = cleanChosenUser;
-        } else if (!users[i].username) {
-          users[i].username = await dbGenerateUniqueUsername(users[i].full_name, cleanEmail);
-        }
-        users[i].password_hash = pwHash;
-        users[i].password_changed_at = nowIso;
-        users[i].password_history = [];
-        delete users[i].password;
-        users[i].activated = true;
-        users[i].activation_code = "";
-        writeSaved("pigem_users", users);
-        await dbBindSingleDeviceSession(users[i]);
-        await dbAddLoginHistory(users[i], "account_activated");
-        return users[i];
-      }
-    }
-    throw new Error("No application was found for this email.");
-  }
-
-  var existing = await supabaseClient.from("users").select("*").eq("email", cleanEmail).maybeSingle();
-  if (!existing.data || existing.data.role !== "customer" || existing.data.active === false) throw new Error("No customer application was found for this email.");
-  if (existing.data.activated) {
-    throw new Error("This one-time activation link has already been used. Please log in instead.");
-  }
-  if (!existing.data.activation_code || String(existing.data.activation_code || "").trim() !== code.trim()) {
-    throw new Error("The 6-digit activation code is invalid or has already been used.");
-  }
-
-  var finalUsername = existing.data.username || "";
-  if (cleanChosenUser) {
-    if (await dbIsUsernameTaken(cleanChosenUser, existing.data.id)) {
-      throw new Error("That username is already taken. Please choose another username.");
-    }
-    finalUsername = cleanChosenUser;
-  } else if (!finalUsername) {
-    finalUsername = await dbGenerateUniqueUsername(existing.data.full_name, cleanEmail);
-  }
-
-  var upPayload = {
-    username: finalUsername,
-    password_hash: pwHash,
-    password_changed_at: nowIso,
-    password_history: [],
-    activated: true,
-    activation_code: null
-  };
-  var upRes = await supabaseClient.from("users").update(upPayload)
-    .eq("id", existing.data.id).eq("role", "customer").eq("active", true).eq("activated", false)
-    .eq("activation_code", code.trim()).select("*").maybeSingle();
-  if (upRes.error) throw new Error(upRes.error.message);
-  if (!upRes.data) throw new Error("This activation code has already been used or replaced.");
-
-  try {
-    await supabaseClient.auth.signUp({
-      email: cleanEmail,
-      password: newPassword,
-      options: { data: { full_name: existing.data.full_name, username: finalUsername } }
-    });
-  } catch (authErr) {}
-
-  try {
-    await supabaseClient.auth.signInWithPassword({ email: cleanEmail, password: newPassword });
-  } catch (e) {}
-
-  var user = upRes.data;
-  if (user) {
-    user.activated = true;
-    user.username = finalUsername;
-    await dbBindSingleDeviceSession(user);
-    await dbAddLoginHistory(user, "account_activated");
-  }
-  return user;
+  var actor = await secureCurrentUser();
+  if (actor && allowedRoles.includes(actor.role)) return actor;
+  window.location.replace(getLoginPage());
+  return null;
 }
 
 async function dbIsAccountActivated(email) {
@@ -1358,132 +681,20 @@ function _saveLocalAppMirror(appRow) {
   } catch (e) {}
 }
 
-async function dbCreateApplication(appData) {
-  var now = new Date().toISOString();
-  var refNo = appData.ref_no || generateApplicationReference();
-
-  var row = Object.assign({}, appData, {
-    ref_no: refNo,
-    reference_no: refNo,
-    status: appData.status || "Pending Review",
-    original_copy: Object.assign({}, appData),
-    original_submission: Object.assign({}, appData),
-    corrected_copy: null,
-    ai_log: [{ at: now, who: "System", text: "Application submitted and queued for document screening." }],
-    customer_instruction: appData.customer_instruction || getDefaultStatusInstruction(appData.status || "Processing", appData.provider_remarks || ""),
-    created_at: now,
-    updated_at: now
-  });
-
-  if (IS_DEMO_MODE) {
-    row.id = "app-" + Date.now();
-    _saveLocalAppMirror(row);
-    return row;
-  }
-  var res = await supabaseClient.from("applications").insert(row).select("*").single();
-  if (res.error) throw new Error(res.error.message);
-  if (res.data) {
-    _saveLocalAppMirror(res.data);
-  }
-  if (res.data && res.data.id) {
-    await dbCreateDocumentRecord(res.data.id, {
-      id_type: res.data.id_type || "",
-      id_number: res.data.id_number || "",
-      front_image_url: res.data.id_image_url || res.data.id_front_path || "",
-      back_image_url: res.data.id_back_image_url || res.data.id_back_path || "",
-      doc_type: "valid_id",
-      file_path: res.data.id_image_url || res.data.id_front_path || "",
-      version: "original"
-    });
-  }
-  return res.data;
-}
-
-async function dbCreateDocumentRecord(appId, docPayload) {
-  if (!appId || IS_DEMO_MODE || !supabaseClient) return null;
-  var p = docPayload || {};
-  try {
-    var docRow = {
-      application_id: String(appId),
-      id_type: p.id_type || null,
-      id_number: p.id_number || null,
-      front_image_url: p.front_image_url || null,
-      back_image_url: p.back_image_url || null,
-      cropped_front_url: p.cropped_front_url || null,
-      cropped_back_url: p.cropped_back_url || null,
-      doc_type: p.doc_type || "valid_id",
-      file_path: p.file_path || p.front_image_url || null,
-      version: p.version || "original"
-    };
-    var docRes = await supabaseClient.from("documents").insert(docRow).select("*").maybeSingle();
-    return docRes.data || null;
-  } catch (e) {
-    return null;
-  }
-}
-
-async function dbClaimApplication(appId, staffId, expectedAssignee, expectedStatus) {
-  if (secureAccountSessions) {
-    var result = await supabaseClient.rpc("pigem_claim_application", { application_key: appId });
-    if (result.error) throw result.error;
-    return result.data === true;
-  }
-  var status = expectedStatus === "Needs Correction" ? expectedStatus : "Pending Review";
-  var changes = { assigned_agent: staffId, status: status === "Needs Correction" ? status : "Under Agent Review", updated_at: new Date().toISOString() };
-  if (IS_DEMO_MODE) {
-    var apps = readSaved("pigem_applications", []);
-    var row = apps.find(function (app) { return app.id === appId && !app.assigned_agent && app.status === status; });
-    if (!row) return false;
-    Object.assign(row, changes);
-    writeSaved("pigem_applications", apps);
-    return true;
-  }
-  if (expectedAssignee && String(expectedAssignee).toLowerCase() !== String(staffId).toLowerCase()) return false;
-  var claim = supabaseClient.from("applications").update(changes).eq("id", appId).eq("status", status);
-  claim = expectedAssignee == null ? claim.is("assigned_agent", null) : claim.eq("assigned_agent", expectedAssignee);
-  var result = await claim.select("id").maybeSingle();
+async function dbClaimApplication(appId) {
+  const result = await supabaseClient.rpc("pigem_claim_application", {application_key: appId});
   if (result.error) throw result.error;
-  return Boolean(result.data);
+  return result.data === true;
 }
 
 async function dbReleaseReferralApplication(app, agent) {
   if (!app?.agent_link_code || String(app.agent_id) !== String(agent.id) ||
       !isAssignedToStaff(app.assigned_agent, agent) || app.status !== "Pending Review") return false;
-  var changes = { assigned_agent: null, updated_at: new Date().toISOString() };
-  if (IS_DEMO_MODE) {
-    var apps = readSaved("pigem_applications", []);
-    var row = apps.find(function (item) {
-      return item.id === app.id && item.assigned_agent === app.assigned_agent && item.status === "Pending Review";
-    });
-    if (!row) return false;
-    Object.assign(row, changes);
-    writeSaved("pigem_applications", apps);
-    return true;
-  }
-  var result = await supabaseClient.from("applications").update(changes)
-    .eq("id", app.id).eq("agent_id", agent.id).eq("agent_link_code", app.agent_link_code)
-    .eq("assigned_agent", app.assigned_agent).eq("status", "Pending Review").select("*").maybeSingle();
-  if (result.error) throw result.error;
-  if (result.data) _saveLocalAppMirror(result.data);
-  return Boolean(result.data);
+  return dbReleaseClaim(app.id);
 }
 
-async function dbReleaseClaim(appId, agent) {
-  if (IS_DEMO_MODE) {
-    var apps = readSaved("pigem_applications", []);
-    var app = apps.find(function (row) {
-      return row.id === appId && row.status === "Under Agent Review" && isAssignedToStaff(row.assigned_agent, agent);
-    });
-    if (!app) return false;
-    Object.assign(app, { assigned_agent: null, status: "Pending Review", updated_at: new Date().toISOString() });
-    writeSaved("pigem_applications", apps);
-    return true;
-  }
-  var result = await supabaseClient.rpc("pigem_release_claim", {
-    app_id: appId,
-    verified_token: sessionStorage.getItem("pigem_verified_screening_token") || "",
-    portal_token: getActiveSessionPair().tok || ""
-  });
+async function dbReleaseClaim(appId) {
+  const result = await supabaseClient.rpc("pigem_release_claim", {app_id: appId});
   if (result.error) throw result.error;
   return result.data === true;
 }
@@ -1530,74 +741,17 @@ async function dbAddAiLog(appId, who, text, message) {
   await dbUpdateApplication(appId, { ai_log: log }, app.updated_at);
 }
 
-var DOCUMENT_BUCKETS = ["documents"];
-
-function generateApplicationReference() {
-  return "PIGEM-" + String(Date.now()).slice(-8) + "-" + crypto.randomUUID().slice(0, 8).toUpperCase();
-}
-
-async function dbUploadDocument(file, folder, label) {
-  if (!file) return null;
-  var cleanFolder = String(folder || "application").replace(/[^a-zA-Z0-9_-]/g, "_");
-  var cleanLabel = String(label || "doc").replace(/[^a-zA-Z0-9_-]/g, "_");
-  var ext = ((file.name && file.name.split(".").pop()) || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-  var path = cleanFolder + "_" + cleanLabel + "_" + crypto.randomUUID() + "." + ext;
-  if (file.size > 12000000) throw new Error("Choose a document smaller than 12 MB.");
-
-  if (IS_DEMO_MODE || !supabaseClient?.storage) {
-    throw new Error("Document storage is unavailable. Please try again later.");
-  }
-
-  var bucket = supabaseClient.storage.from(DOCUMENT_BUCKETS[0]);
-  var status = 0;
-  for (var attempt = 0; attempt < 3; attempt++) {
-    var uploaded = false;
-    try {
-      var res = await bucket.upload(path, file, {
-        cacheControl: "3600",
-        upsert: false,
-        contentType: file.type || "image/jpeg"
-      });
-      status = Number(res.error?.statusCode || res.error?.status || 0);
-      uploaded = !res.error || (attempt > 0 && status === 409);
-    } catch (error) {
-      status = Number(error?.statusCode || error?.status || 0);
-    }
-    if (uploaded) return bucket.getPublicUrl(path).data.publicUrl;
-    if (status && ![408, 429].includes(status) && status < 500) break;
-    if (attempt < 2) await new Promise(function (resolve) { setTimeout(resolve, 500 * (attempt + 1)); });
-  }
-
-  var side = label === "id-front" ? "front ID photo" : label === "id-back" ? "back ID photo" : "document";
-  if (status === 413) throw new Error("The " + side + " is too large. Choose a smaller photo and try again.");
-  if ([401, 403, 404].includes(status)) {
-    throw new Error("The " + side + " could not be saved because document storage is unavailable. Please try again later.");
-  }
-  if (status === 415) throw new Error("The " + side + " format was not accepted. Choose a JPG or PNG photo.");
-  throw new Error("The " + side + " could not be uploaded. Check your connection and try again.");
-}
-
 async function dbGetDocumentLink(path) {
   if (!path) return null;
-  if (secureAccountSessions) {
-    var token = await dbGetToken();
-    if (!token) return null;
-    var response = await fetch("/api/documents/link", {
-      method: "POST",
-      cache: "no-store",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: JSON.stringify({ path })
-    });
-    return response.ok ? (await response.json()).url : null;
-  }
-  if (path.indexOf("data:") === 0 || path.indexOf("http") === 0 || IS_DEMO_MODE) return path;
-  for (var b = 0; b < DOCUMENT_BUCKETS.length; b++) {
-    try {
-      var res = await supabaseClient.storage.from(DOCUMENT_BUCKETS[b]).createSignedUrl(path, 600);
-      if (!res.error && res.data && res.data.signedUrl) return res.data.signedUrl;
-    } catch (e) {}
-  }
-  return null;
+  var token = await dbGetToken();
+  if (!token) return null;
+  var response = await fetch("/api/documents/link", {
+    method: "POST",
+    cache: "no-store",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ path })
+  });
+  return response.ok ? (await response.json()).url : null;
 }
 
 async function dbAddNotification(note, roleArg, titleArg, messageArg) {
@@ -1756,21 +910,7 @@ async function dbListMyNotifications(user) {
 }
 
 async function dbAddActivity(action, detail) {
-  var user = await dbGetCurrentUser();
-  var row = {
-    actor_username: user && user.username ? user.username : null,
-    actor_email: user ? (user.email || (user.username ? "@" + user.username : "staff")) : "public",
-    action: action,
-    detail: String(detail || ""),
-    created_at: new Date().toISOString()
-  };
-  if (IS_DEMO_MODE) {
-    var all = readSaved("pigem_activity", []);
-    all.unshift(row);
-    writeSaved("pigem_activity", all.slice(0, 300));
-    return;
-  }
-  await supabaseClient.from("system_logs").insert(row);
+  await supabaseClient.rpc("pigem_record_activity", {activity: action, description: String(detail || "")});
 }
 
 async function dbListActivity() {
@@ -1786,50 +926,9 @@ async function dbListProfiles() {
 }
 
 async function dbUpdateProfile(userId, changes) {
-  var safeChanges = Object.assign({}, changes || {});
-  if (safeChanges.active === false) {
-    if (!IS_DEMO_MODE && supabaseClient) {
-      var chkAdm = await supabaseClient.from("users").select("role").eq("id", userId).maybeSingle();
-      if (chkAdm.data && chkAdm.data.role === "admin") {
-        throw new Error("The primary System Administrator account cannot be disabled.");
-      }
-    } else {
-      var localTarget = getDemoUsers().find(function (x) { return x.id === userId; });
-      if (localTarget && localTarget.role === "admin") {
-        throw new Error("The primary System Administrator account cannot be disabled.");
-      }
-    }
-    safeChanges.session_token = null;
-  }
-  if (safeChanges.username != null) {
-    var cleanUser = String(safeChanges.username || "").trim().replace(/^@/, "");
-    if (typeof isValidUsername === "function" && !isValidUsername(cleanUser)) {
-      throw new Error("Username must be 3 to 30 characters using letters, numbers, dots (.), or underscores (_).");
-    }
-    if (await dbIsUsernameTaken(cleanUser, userId)) {
-      throw new Error("Username '@" + cleanUser + "' is already taken. Please choose another username.");
-    }
-    safeChanges.username = cleanUser;
-  }
-
-  var users = getDemoUsers();
-  var localUpdated = null;
-  for (var i = 0; i < users.length; i++) {
-    if (users[i].id === userId) {
-      users[i] = Object.assign({}, users[i], safeChanges);
-      localUpdated = users[i];
-      writeSaved("pigem_users", users);
-      break;
-    }
-  }
-
-  try { sessionStorage.removeItem("pigem_user_cache"); } catch (e) {}
-  if (IS_DEMO_MODE) {
-    return localUpdated;
-  }
-  var res = await supabaseClient.from("users").update(safeChanges).eq("id", userId).select("*").single();
-  if (res.error) throw new Error(res.error.message);
-  return res.data;
+  const result = await supabaseClient.rpc("pigem_change_profile", {profile_key: userId, changes});
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
 }
 
 function dbResetDemoData() {
@@ -1848,7 +947,7 @@ var DEFAULT_DEMO_APPS = [
     ref_no: "PIGEM-842190-A1B2",
     reference_no: "PIGEM-842190-A1B2",
     plan_id: "1400",
-    plan_name: "Plan 1400 (300 Mbps - ₱1,400/mo)",
+    plan_name: "Plan 1400 (300 Mbps - â‚±1,400/mo)",
     first_name: "Juan",
     middle_name: "Santos",
     last_name: "Dela Cruz",
@@ -1863,7 +962,7 @@ var DEFAULT_DEMO_APPS = [
     street: "Blk 4 Lot 12 Sampaguita St.",
     subdivision: "Greenwoods Executive",
     barangay: "Salitran II",
-    city: "Dasmariñas City",
+    city: "DasmariÃ±as City",
     province: "Cavite",
     landmark: "Near Salitran Elementary School",
     latitude: 14.3294,
@@ -1890,7 +989,7 @@ var DEFAULT_DEMO_APPS = [
     ref_no: "PIGEM-739104-C3D4",
     reference_no: "PIGEM-739104-C3D4",
     plan_id: "1000",
-    plan_name: "Plan 1000 (100 Mbps - ₱1,000/mo)",
+    plan_name: "Plan 1000 (100 Mbps - â‚±1,000/mo)",
     first_name: "Maria",
     middle_name: "L.",
     last_name: "Reyes",
@@ -1905,7 +1004,7 @@ var DEFAULT_DEMO_APPS = [
     street: "24 Mabini St.",
     subdivision: "Villa Luisa Homes",
     barangay: "Zone IV",
-    city: "Dasmariñas City",
+    city: "DasmariÃ±as City",
     province: "Cavite",
     landmark: "Beside Barangay Hall",
     latitude: 14.3270,
@@ -1934,7 +1033,7 @@ var DEFAULT_DEMO_APPS = [
     ref_no: "PIGEM-615022-E5F6",
     reference_no: "PIGEM-615022-E5F6",
     plan_id: "1900",
-    plan_name: "Plan 1900 (500 Mbps - ₱1,900/mo)",
+    plan_name: "Plan 1900 (500 Mbps - â‚±1,900/mo)",
     first_name: "Carlo",
     middle_name: "M.",
     last_name: "Bautista",
@@ -1949,9 +1048,9 @@ var DEFAULT_DEMO_APPS = [
     street: "88 Aguinaldo Hwy",
     subdivision: "St. Charbel South",
     barangay: "Sampaloc I",
-    city: "Dasmariñas City",
+    city: "DasmariÃ±as City",
     province: "Cavite",
-    landmark: "Across Robinsons Place Dasmariñas",
+    landmark: "Across Robinsons Place DasmariÃ±as",
     latitude: 14.3035,
     longitude: 120.9560,
     status: "Approved",
@@ -1990,7 +1089,7 @@ function normalizeAppRecord(a) {
   if (!a.plan_id && a.plan) a.plan_id = a.plan;
   if (!a.plan_name && a.plan_id) {
     var p = getPlanById(a.plan_id);
-    a.plan_name = p.name + " (" + p.speed + " Mbps - ₱" + p.price + "/mo)";
+    a.plan_name = p.name + " (" + p.speed + " Mbps - â‚±" + p.price + "/mo)";
   }
   if (!a.full_name) {
     a.full_name = ((a.first_name || "") + " " + (a.middle_name ? a.middle_name + " " : "") + (a.last_name || "")).trim() || a.email || "Applicant";
@@ -2165,7 +1264,7 @@ function getSiteContent() {
     about_story_2: (wc.about && wc.about.story2) || DEFAULT_CONTENT.about.story2,
     contact_email: wc.contact_email || "",
     contact_phone: wc.contact_phone || "101-733 (RED) / (02) 8899-9733",
-    contact_address: wc.contact_address || "Dasmariñas City, Cavite",
+    contact_address: wc.contact_address || "DasmariÃ±as City, Cavite",
     announcement: wc.announcement || { active: false, headline: "", body: "" },
     plans: plans.map(function (p) {
       return {
@@ -2590,8 +1689,7 @@ async function dbListApplicationsForCustomer(customerOrEmail) {
 }
 
 async function dbUploadIdPhoto(file, label, customerId, applicationId) {
-  if (secureAccountSessions) return secureDocumentUpload("correction", file, applicationId);
-  return await dbUploadDocument(file, "corrected", label || "id-update");
+  return secureDocumentUpload("correction", file, applicationId);
 }
 
 async function dbListNotifications(emailOrUser, role) {
@@ -2821,10 +1919,7 @@ function agentOwnsLink(link, agent) {
 }
 
 async function dbRequestAgentLink(agent) {
-  var res = await supabaseClient.rpc("pigem_request_referral", {
-    verified_token: sessionStorage.getItem("pigem_verified_screening_token") || "",
-    portal_token: getActiveSessionPair().tok || ""
-  });
+  var res = await supabaseClient.rpc("pigem_request_referral");
   if (res.error) throw res.error;
   return res.data;
 }
@@ -2832,9 +1927,7 @@ async function dbRequestAgentLink(agent) {
 async function dbActivateAgentLink(code) {
   if (!String(code).startsWith("REF-")) throw new Error("Invalid application link.");
   var res = await supabaseClient.rpc("pigem_approve_referral", {
-    referral_code: code,
-    verified_token: sessionStorage.getItem("pigem_verified_screening_token") || "",
-    portal_token: getActiveSessionPair().tok || ""
+    referral_code: code
   });
   if (res.error) throw res.error;
   return res.data;
@@ -2857,157 +1950,19 @@ async function dbGetUsers() {
 }
 
 async function dbCreateUserAccount(fullName, email, password, role, username) {
-  var targetRole = role || "agent";
-  if (targetRole === "admin") throw new Error("The project owner sets up the first Admin.");
-  var cleanEmail = email ? String(email).trim().toLowerCase() : null;
-  var cleanUsername = String(username || "").trim().replace(/^@/, "");
-
-  if (targetRole === "customer") {
-    if (!cleanEmail || (typeof isCustomerGmail === "function" && !isCustomerGmail(cleanEmail))) {
-      throw new Error("Customer accounts must use a valid @gmail.com email address.");
-    }
-  } else {
-    cleanEmail = null;
-    if (!cleanUsername) {
-      throw new Error("Username is required for internal Admin, Manager, and Agent accounts.");
-    }
-  }
-
-  if (cleanUsername) {
-    if (typeof isValidUsername === "function" && !isValidUsername(cleanUsername)) {
-      throw new Error("Username must be 3 to 30 characters using letters, numbers, dots (.), or underscores (_).");
-    }
-    if (await dbIsUsernameTaken(cleanUsername, null)) {
-      throw new Error("Username '@" + cleanUsername + "' is already taken. Please choose another username.");
-    }
-  } else {
-    cleanUsername = await dbGenerateUniqueUsername(fullName, cleanEmail || fullName);
-  }
-
-  if (SYSTEM === "admin" && !IS_DEMO_MODE && supabaseClient && ["agent", "manager"].includes(targetRole)) {
-    var adminToken = sessionStorage.getItem("pigem_verified_screening_token");
-    if (!adminToken) throw new Error("Sign in with your verified Admin password to create staff with screening access.");
-    var created = await supabaseClient.rpc("pigem_create_screening_staff", {
-      admin_token: adminToken,
-      staff_username: cleanUsername,
-      staff_name: fullName,
-      staff_password: password,
-      staff_role: targetRole
-    });
-    if (created.error) throw new Error(created.error.message);
-    if (!created.data?.id) throw new Error("The staff account could not be created.");
-    return created.data;
-  }
-
-  var users = getDemoUsers();
-  var userId = targetRole + "-" + Date.now();
-  var pwHash = await hashPassword(password || "");
-
-  if (!IS_DEMO_MODE && supabaseClient) {
-    if (cleanEmail) {
-      var existing = await supabaseClient.from("users").select("*").eq("email", cleanEmail).maybeSingle();
-      if (existing.data) throw new Error("Account email is already registered in the database.");
-    }
-
-    if (targetRole === "customer" && cleanEmail) {
-      try {
-        var signUpRes = await supabaseClient.auth.signUp({
-          email: cleanEmail,
-          password: password,
-          options: { data: { full_name: fullName, username: cleanUsername, role: "customer" } }
-        });
-        if (signUpRes.data && signUpRes.data.user && signUpRes.data.user.id) {
-          userId = signUpRes.data.user.id;
-        }
-      } catch (authErr) {}
-    }
-
-    var dbRow = {
-      id: userId,
-      username: cleanUsername,
-      email: cleanEmail,
-      full_name: fullName,
-      role: targetRole,
-      password_hash: pwHash,
-      password_changed_at: new Date().toISOString(),
-      password_history: [],
-      active: true,
-      activated: true,
-      activation_code: null
-    };
-    var upRes = cleanEmail
-      ? await supabaseClient.from("users").upsert(dbRow, { onConflict: "email" })
-      : await supabaseClient.from("users").insert(dbRow);
-    if (upRes.error) throw new Error(upRes.error.message);
-  } else {
-    if (cleanEmail && findDemoUserByEmail(cleanEmail)) {
-      throw new Error("Account email is already registered.");
-    }
-    if (findDemoUserByUsername(cleanUsername)) {
-      throw new Error("Username '@" + cleanUsername + "' is already registered.");
-    }
-  }
-
-  var u = {
-    id: userId,
-    username: cleanUsername,
-    email: cleanEmail,
-    password_hash: pwHash,
-    full_name: fullName,
-    role: targetRole,
-    active: true,
-    activated: true
-  };
-  var filtered = users.filter(function (x) {
-    return (cleanEmail ? x.email !== cleanEmail : true) && String(x.username || "").toLowerCase() !== cleanUsername.toLowerCase();
+  const token = await dbGetToken();
+  return secureAccountRequest("staff", {
+    method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+    body: JSON.stringify({name: fullName, username: String(username || "").trim().replace(/^@/, ""), password, role})
   });
-  filtered.push(u);
-  writeSaved("pigem_users", filtered);
-  await dbAddActivity("user_registered", fullName + " (@" + cleanUsername + (cleanEmail ? " / " + cleanEmail : "") + " - " + targetRole + ")");
-  return u;
 }
 
 async function dbAdminResetUserPassword(userId, newPassword) {
-  if (!newPassword || newPassword.length < 8) {
-    throw new Error("New password must be at least 8 characters.");
-  }
-  var pwHash = await hashPassword(newPassword);
-  var nowIso = new Date().toISOString();
-  var targetUser = null;
-  var users = getDemoUsers();
-  for (var idx = 0; idx < users.length; idx++) {
-    if (users[idx].id === userId) { targetUser = users[idx]; break; }
-  }
-  if (!IS_DEMO_MODE && supabaseClient) {
-    var curRes = await supabaseClient.from("users").select("*").eq("id", userId).maybeSingle();
-    if (curRes.data) targetUser = curRes.data;
-  }
-  if (targetUser) {
-    var reuse = checkPasswordHistoryReuse(targetUser, pwHash);
-    if (reuse.reused) throw new Error(reuse.message);
-  }
-  var nextHist = buildNextPasswordHistory(targetUser);
-  if (!IS_DEMO_MODE && supabaseClient) {
-    var res = await supabaseClient.from("users").update({
-      activated: true,
-      password_hash: pwHash,
-      password_changed_at: nowIso,
-      password_history: nextHist,
-      activation_code: null
-    }).eq("id", userId).select("*").single();
-    if (res.error) throw new Error(res.error.message);
-  }
-  for (var i = 0; i < users.length; i++) {
-    if (users[i].id === userId) {
-      users[i].password_hash = pwHash;
-      users[i].password_changed_at = nowIso;
-      users[i].password_history = nextHist;
-      delete users[i].password;
-      users[i].activation_code = "";
-    }
-  }
-  writeSaved("pigem_users", users);
-  await dbAddActivity("password_reset_by_admin", "Updated password for user ID " + userId);
+  const token = await dbGetToken();
+  await secureAccountRequest("staff-password", {
+    method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+    body: JSON.stringify({profile_id: userId, password: newPassword})
+  });
   return true;
 }
 
@@ -3063,133 +2018,25 @@ async function dbAdminUpdateStaffAccount(userId, changes) {
 }
 
 async function dbDeleteUserAccount(userId) {
-  if (!userId) throw new Error("Missing user ID.");
-  var target = null;
-  var users = getDemoUsers();
-  for (var i = 0; i < users.length; i++) {
-    if (users[i].id === userId) {
-      target = users[i];
-      break;
-    }
-  }
-  if (!IS_DEMO_MODE && supabaseClient && !target) {
-    var lookup = await supabaseClient.from("users").select("*").eq("id", userId).maybeSingle();
-    target = lookup.data;
-  }
-  if (target && target.role === "admin") {
-    throw new Error("The primary System Administrator account cannot be deleted.");
-  }
-  if (!IS_DEMO_MODE && supabaseClient) {
-    var delRes = await supabaseClient.from("users").delete().eq("id", userId);
-    if (delRes.error) throw new Error(delRes.error.message);
-  }
-  writeSaved("pigem_users", users.filter(function (u) { return u.id !== userId; }));
-  await dbAddActivity("user_deleted", (target && target.username ? "@" + target.username : userId));
+  const result = await supabaseClient.rpc("pigem_remove_staff_access", {profile_key: userId});
+  if (result.error || !result.data) throw new Error("Only Agent and Manager access can be removed.");
   return true;
 }
 
 async function dbChangeStaffPasswordDirect(userId, currentPassword, newPassword) {
-  if (!userId) throw new Error("Missing user ID.");
-  if (typeof validatePasswordStrength === "function") {
-    var pwCheck = validatePasswordStrength(newPassword);
-    if (!pwCheck.valid) throw new Error(pwCheck.message);
-  }
-  var verifiedToken = sessionStorage.getItem("pigem_verified_screening_token");
-  if (!IS_DEMO_MODE && supabaseClient && verifiedToken) {
-    var result = await supabaseClient.rpc("pigem_change_verified_password", {
-      verified_token: verifiedToken, current_password: currentPassword, new_password: newPassword
-    });
-    if (result.error) throw new Error(result.error.message);
-    await dbAddActivity("password_changed_self", "Staff password updated");
-    return true;
-  }
-  var userObj = null;
-  if (IS_DEMO_MODE) {
-    var list = getDemoUsers();
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id === userId) { userObj = list[i]; break; }
-    }
-  } else if (supabaseClient) {
-    var res = await supabaseClient.from("users").select("*").eq("id", userId).maybeSingle();
-    userObj = res.data;
-  }
-  if (!userObj) throw new Error("Account not found.");
-  var curHash = await hashPassword(currentPassword || "");
-  var matched = Boolean(
-    (userObj.password_hash && userObj.password_hash === curHash) ||
-    (userObj.password && (userObj.password === currentPassword || userObj.password === curHash)) ||
-    (userObj.activation_code && (
-      userObj.activation_code === ("PW:" + curHash) ||
-      userObj.activation_code === ("PW:" + currentPassword)
-    ))
-  );
-  if (!matched) {
-    throw new Error("Current password is incorrect.");
-  }
-  var nextHash = await hashPassword(newPassword);
-  var reuse = checkPasswordHistoryReuse(userObj, nextHash);
-  if (reuse.reused) {
-    throw new Error(reuse.message);
-  }
-  var nowIso = new Date().toISOString();
-  await dbUpdateProfile(userId, {
-    password_hash: nextHash,
-    password_changed_at: nowIso,
-    password_history: buildNextPasswordHistory(userObj),
-    activation_code: null
-  });
-  await dbAddActivity("password_changed_self", "@" + (userObj.username || userId));
+  const actor = await secureCurrentUser();
+  if (!actor || actor.id !== userId) throw new Error("Sign in again.");
+  if (!isStrongPassword(newPassword)) throw new Error("Choose a strong new password.");
+  const result = await supabaseClient.auth.updateUser({password: newPassword, currentPassword});
+  if (result.error) throw new Error(result.error.message);
   return true;
 }
 
-async function dbRequestStaffPasswordReset(username, note) {
-  var clean = String(username || "").trim().replace(/^@/, "");
-  if (!clean) throw new Error("Please enter your staff username or full name.");
-  var found = null;
-  if (!IS_DEMO_MODE && supabaseClient) {
-    var res = await supabaseClient.from("users").select("*").ilike("username", clean).maybeSingle();
-    found = res.data || null;
-    if (!found) {
-      var resName = await supabaseClient.from("users").select("*").ilike("full_name", clean).maybeSingle();
-      found = resName.data || null;
-    }
-  } else {
-    found = findDemoUserByUsername(clean);
-    if (!found) {
-      var allDemo = getDemoUsers();
-      for (var i = 0; i < allDemo.length; i++) {
-        if (String(allDemo[i].full_name || "").toLowerCase() === clean.toLowerCase()) {
-          found = allDemo[i];
-          break;
-        }
-      }
-    }
-  }
-  if (!found) {
-    throw new Error("No staff account was found matching '" + clean + "'.");
-  }
-  var resolvedUsername = found.username || clean;
-  if (found.role === "admin") {
-    throw new Error("System Administrator credentials cannot be reset via staff request.");
-  }
-  if (found.role === "customer") {
-    throw new Error("Customer accounts should use the Customer Login Forgot Password option.");
-  }
-  var detailMsg = "Staff user " + (found.full_name || "@" + resolvedUsername) + " (@" + resolvedUsername + ", " + String(found.role || "").toUpperCase() + ") requested account recovery." +
-    (note ? " Note: " + note : "");
-  await dbAddNotification({
-    role: "admin",
-    title: "Account Recovery Request: @" + resolvedUsername,
-    message: detailMsg,
-    target_tab: "tab-accounts",
-    target_id: found.id
+async function dbRequestStaffPasswordReset(identifier, note, captcha) {
+  return secureAccountRequest("staff-recovery", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({identifier, note, captcha})
   });
-  await dbAddActivity("staff_password_reset_requested", "@" + resolvedUsername + (note ? " - " + note : ""));
-  return {
-    username: resolvedUsername,
-    role: found.role,
-    full_name: found.full_name || resolvedUsername
-  };
 }
 
 async function dbSaveLiveWebsiteContent(content) {
@@ -3431,16 +2278,7 @@ document.addEventListener("DOMContentLoaded", function () {
   dbSyncLiveSettingsAndContent();
 });
 
-async function apiCheckIdPhoto(file, details) {
-  var res = await apiRunScreening(file, details);
-  return {
-    overall_status: res.overall_status || "Needs Review",
-    blur_score: res.blur_score || 120,
-    name_match: res.name_match === true,
-    id_number_match: res.id_number_match === true,
-    issues: res.issues || []
-  };
-}
+
 
 if (typeof apiSendOtpEmail === "undefined") {
   window.apiSendOtpEmail = async function (toEmail, code, title, recipientName) {

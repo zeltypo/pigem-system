@@ -1,38 +1,37 @@
 # PIGEM
 
-PIGEM receives fiber applications and helps staff review ID photos. Customers submit and track applications, Agents review and encode them, Managers handle operations and website content, and the Admin manages accounts and system settings. Staff record the external provider's decision in PIGEM after encoding.
+PIGEM receives fiber applications and helps staff review the submitted requirements. Staff record the external provider's decision. Screening gives preliminary findings for Agent review.
 
-## Local setup
+## Setup
 
-1. Use Python 3.11 and an isolated Supabase instance with fictional data. Install the API packages with `python -m pip install -r api/requirements.txt`.
-2. Set the server variables from `.env.example`. Keep credentials outside Git. The browser receives only public settings from `/api/config.js`.
-3. Apply `schema.sql` once to the empty Supabase instance. It creates the tables, public catalog, private document bucket and role policies. Store public graphics in `website-assets`. The schema refuses to run on an existing PIGEM database. Existing installations use reviewed migrations.
-4. Run the API from the project root with `python -m uvicorn api.index:app --reload` if Uvicorn is installed. To use the existing web and API routes together, run `vercel dev` if the Vercel CLI is already set up. Use the commands only with isolated configuration.
-5. For the first test Admin, invite the owner through Supabase Auth and let them finish verification and set their own password. Run `python scripts/setup_admin.py`, enter the exact Auth user ID, and confirm the email and chosen username. The script uses the owner-only service credential. Turn on `PIGEM_S5_CUTOVER=1` **only in the isolated environment** to exercise the verified username login.
+1. Install Python 3.11 and run `python -m pip install -r api/requirements.txt`.
+2. Apply `schema.sql` once to a new Supabase project. Keep customer documents in the private `documents` bucket and public graphics in `website-assets`.
+3. Set the variables in `.env.example` in the application environment. Keep private keys on the server. Configure Supabase Auth email delivery. The sign-in email template must include the one-time code `{{ .Token }}`. The recovery template must link to `PIGEM_RECOVERY_CALLBACK` with `#pigem_recovery={{ .TokenHash }}`. Allow that callback URL in Supabase Auth.
+4. Use the existing web and API routes with `vercel dev` in an isolated environment. Run the API separately with `python -m uvicorn api.index:app` if Uvicorn is installed.
+5. Invite the project owner in Supabase Auth. After they verify their address and set a password, run the command below in SQL Editor. Open Admin Login, expand **First Admin setup**, and enter the verified owner email, password, setup code, username and full name. The code expires after 15 minutes or when used. Generating a new code replaces the previous one.
+6. Schedule an authenticated POST to `/api/screen/worker` using `SCREENING_WORKER_SECRET` for background screening.
 
-## Folder structure
 
-```text
-web/html/      Public and portal pages
-web/css/       main.css imports layout, components and page styles in order
-web/js/        Page behavior, secure account and document calls, Supabase queries
-api/           FastAPI, email, the screening pipeline and its worker
-scripts/       Guided first Admin setup
-migrations/    Preserved SQL patches and the guarded security upgrade
-tests/         Fictional screening, access and PostgreSQL fixtures
-schema.sql     Fresh Supabase database
-vercel.json    Existing page and API routes
+```sql
+select public.pigem_generate_admin_code('owner@example.com');
 ```
 
-## How screening works
+Use the exact verified owner email from Supabase Auth. Keep the returned code private.
 
-- The Python worker reads the submitted photos from private Supabase Storage. OpenAI assesses the application checks and ID photos together. It identifies suspected non-ID uploads, wrong sides and quality problems.
-- Dynamsoft and Pillow prepare a separate reading copy when a photo is judged fixable. Azure Document Intelligence reads the ID fields, and Python compares them against the form.
-- OpenAI generates a preliminary recommendation from the comparison. Staff see a short queue summary and detailed findings. Confirmed physical defects can request a photo replacement. Staff review uncertain cases and make the decisions.
-- Gmail SMTP is the email provider. The notification API checks the signed-in staff role and application and uses the recipient from the application record. Existing in-app history stays available for the workflows that use it.
+## Fresh project configuration
 
-## Checks and release
+- In Supabase Auth, enable email sign-in and email confirmation. Set the Site URL to the app origin. Add the exact recovery page URL to Redirect URLs. For example, allow `http://localhost:3000/login.html` for local testing and assign that same value to `PIGEM_RECOVERY_CALLBACK`.
+- In the Auth **Magic Link** and **Confirm signup** templates, show `{{ .Token }}` as the email verification code. In **Reset Password**, use `{{ .RedirectTo }}#pigem_recovery={{ .TokenHash }}` as the link. Configure SMTP in Supabase Auth for its email delivery. Configure the application SMTP separately for application references and status emails.
+- In the app environment, set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `APP_BASE_URL`, `PIGEM_RECOVERY_CALLBACK`, `RECAPTCHA_SITE_KEY` and `RECAPTCHA_SECRET_KEY`. Allow the app hostname in the reCAPTCHA v2 configuration. Keep the service role key server-side.
+- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM_NAME`. Keep `PIGEM_PAUSE_NOTIFICATION_API=0` while testing application status emails.
+- Set `OPENAI_API_KEY`, `OPENAI_QUALITY_MODEL`, `OPENAI_MODEL`, `AZURE_DI_ENDPOINT`, `AZURE_DI_KEY` and `DYNAMSOFT_SERVER_LICENSE` using credentials and model IDs your accounts support. Schedule `POST /api/screen/worker` with `Authorization: Bearer <SCREENING_WORKER_SECRET>` and set the same secret in the app environment.
+- Original and corrected photos and provider evidence upload directly to private Storage. The maximum is 12 MB per photo. The API validates uploaded content before linking photos to records. The optional phone transfer uses its existing smaller limit. Start with a fictional submission and check activation, staff review, correction, status email, and all exports before release.
 
-Run Python checks with `python -m unittest discover -s tests`. The database fixtures use the optional Node package `@electric-sql/pglite`. After installing it in a local test environment, run `node tests/test_fresh_schema.cjs` and `node tests/test_s5_policies.cjs` from the project root. Python tests stub external services. The database fixtures use embedded PostgreSQL.
+## Source
 
-Before release, finish server-owned intake and email activation, protected portal writes, and complete document mapping. Rehearse Auth, PostgreSQL, Storage and provider calls together in isolation. Keep real document collection paused until the owner has verified Production containment. Preserve the database and original objects, and review the upgrade and recovery plan in `PIGEM_S5_R2_RELEASE_CHECKPOINT.md` and `PIGEM_S5_R2_CONTAINMENT.md`. Set up the existing worker schedule from `migrations/schedule-background-screening.sql` only after the verified release is ready.
+- `web/html` contains public pages and portals. `web/css/main.css` loads the styles in order. `web/js` contains page behavior and API calls.
+- `api/index.py` defines API routes. `api/access.py` checks identity, role and document permissions. `api/applications.py` handles public intake.
+- `api/screening_queue.py` processes saved applications. `quality.py` sends form checks and ID photos to OpenAI. `enhancement.py` uses Dynamsoft and Pillow when a reading copy is needed. `extraction.py` reads the ID with Azure Document Intelligence. `comparison.py` compares fields and `screening.py` builds the preliminary recommendation.
+- `schema.sql` defines profiles, applications, supporting records, private ownership bindings, worker jobs and permissions.
+
+Use fictional accounts and sample documents until the full workflow passes with Auth, Storage, email and screening providers. Configure OpenAI model IDs that your API account supports.

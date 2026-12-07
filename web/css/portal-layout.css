@@ -631,4 +631,3 @@ button.overview-record { cursor: pointer; }
 #portal-account > .portal-panel-action { display: flex; align-items: center; gap: 8px; }
 #portal-account > .portal-panel-action svg { width: 16px; height: 16px; }
 #portal-account > .portal-logout { border-top: 1px solid var(--line); margin-top: 4px; }
-

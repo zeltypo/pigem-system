@@ -214,6 +214,9 @@ function switchStaffRecoveryTab(tabName) {
   openStaffResetRequestModal(_staffRecoveryTab);
 }
 
+let staffRecoveryCaptcha = "";
+let staffRecoveryWidget;
+
 function openStaffResetRequestModal(initialTab) {
   var tab = (initialTab === "username") ? "username" : "password";
   _staffRecoveryTab = tab;
@@ -230,7 +233,7 @@ function openStaffResetRequestModal(initialTab) {
         '<b>Forgot Password</b><span>Request password reset from Admin</span>' +
       '</button>' +
       '<button type="button" class="recovery-tab-btn' + (isUser ? " active" : "") + '" onclick="switchStaffRecoveryTab(\'username\')">' +
-        '<b>Forgot Username</b><span>Retrieve your @username</span>' +
+        '<b>Forgot Username</b><span>Ask Admin for your username</span>' +
       '</button>' +
     '</div>' +
     '<div class="notice mt" style="font-size:12.5px; line-height:1.5; margin-bottom:12px;">' +
@@ -241,11 +244,23 @@ function openStaffResetRequestModal(initialTab) {
       '<input id="staff-reset-username" type="text" placeholder="' + fieldPlaceholder + '">' +
       '<label for="staff-reset-note" class="mt">Optional Note / Contact Extension</label>' +
       '<input id="staff-reset-note" type="text" placeholder="e.g. Forgot ' + tab + ' - Cavite Desk">' +
+      '<div id="staff-recovery-captcha" class="mt"></div>' +
       '<div id="staff-reset-feedback" class="mt"></div>' +
       '<button type="submit" id="btn-staff-reset-submit" class="btn btn-red btn-full mt-big">Send Request to System Admin</button>' +
     '</form>',
     { showCloseX: true, closeOnBackdrop: true }
   );
+  staffRecoveryCaptcha = "";
+  const box = document.getElementById("staff-recovery-captcha");
+  try {
+    staffRecoveryWidget = grecaptcha.render(box, {
+      sitekey: CONFIG.RECAPTCHA_SITE_KEY,
+      callback: token => { staffRecoveryCaptcha = token; },
+      "expired-callback": () => { staffRecoveryCaptcha = ""; }
+    });
+  } catch {
+    box.textContent = "The security check is unavailable. Contact System Admin.";
+  }
 }
 
 async function submitStaffResetRequest(event) {
@@ -268,12 +283,12 @@ async function submitStaffResetRequest(event) {
   btn.textContent = "Sending Request...";
   try {
     var reqNote = (_staffRecoveryTab === "username" ? "[Forgot Username] " : "[Forgot Password] ") + note;
-    var info = await dbRequestStaffPasswordReset(uname, reqNote.trim());
-    if (fbEl) {
-      fbEl.innerHTML = _staffRecoveryTab === "username"
-        ? '<div class="notice ok"><b>Account Found &amp; Admin Notified!</b> Your staff username is <b>@' + escapeHtml(info.username) + '</b>. System Administrator has also been notified.</div>'
-        : '<div class="notice ok"><b>Request Sent!</b> System Administrator has been notified to reset the password for <b>@' + escapeHtml(info.username) + '</b>. You may also reach Admin Support at Tel: <b>(046) 458-0908</b>.</div>';
-    }
+    if (!staffRecoveryCaptcha) throw new Error("Complete the security check.");
+    const captcha = staffRecoveryCaptcha;
+    staffRecoveryCaptcha = "";
+    grecaptcha.reset(staffRecoveryWidget);
+    await dbRequestStaffPasswordReset(uname, reqNote.trim(), captcha);
+    if (fbEl) fbEl.textContent = "Request received. Contact System Admin to verify your identity before receiving account details or a new password.";
   } catch (err) {
     if (typeof setFieldError === "function") setFieldError("staff-reset-username", err.message || "Could not submit reset request.");
     else if (fbEl) fbEl.innerHTML = '<div class="notice bad">' + escapeHtml(err.message || "Could not submit reset request.") + '</div>';

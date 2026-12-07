@@ -1001,27 +1001,21 @@ async function showAgentPreparedPhoto(container) {
     (!preparation.cropped || preparation.crop_verified === true || preparation.suggested_preview_crop === true)
     ? preparation.preview_data_url : "";
   var showPreview = activePhotoCopyMode !== "original" && activeIdImgMode === "cropped";
-  if (secureAccountSessions) {
-    const copyMode = activePhotoCopyMode;
-    const imageMode = activeIdImgMode;
-    const links = await Promise.allSettled([
-      dbGetDocumentLink(source),
-      showPreview && preview && !preview.startsWith("data:") ? dbGetDocumentLink(preview) : preview
-    ]);
-    if (!container.isConnected || activeDetailAppId !== app?.id ||
-        copyMode !== activePhotoCopyMode || imageMode !== activeIdImgMode) return;
-    url = links[0].status === "fulfilled" ? links[0].value : "";
-    preview = links[1].status === "fulfilled" ? links[1].value : "";
-    if (!url) {
-      status.textContent = "Original photo unavailable.";
-      return;
-    }
-    container.dataset.originalPreview = url;
-  } else if (preview && /^https:\/\//i.test(preview) && activePhotoCopyMode === "latest" && app?.screening?.finished_at) {
-    var previewUrl = new URL(preview);
-    previewUrl.searchParams.set("v", app.screening.finished_at);
-    preview = previewUrl.href;
+  const copyMode = activePhotoCopyMode;
+  const imageMode = activeIdImgMode;
+  const links = await Promise.allSettled([
+    dbGetDocumentLink(source),
+    showPreview && preview && !preview.startsWith("data:") ? dbGetDocumentLink(preview) : preview
+  ]);
+  if (!container.isConnected || activeDetailAppId !== app?.id ||
+      copyMode !== activePhotoCopyMode || imageMode !== activeIdImgMode) return;
+  url = links[0].status === "fulfilled" ? links[0].value : "";
+  preview = links[1].status === "fulfilled" ? links[1].value : "";
+  if (!url) {
+    status.textContent = "Original photo unavailable.";
+    return;
   }
+  container.dataset.originalPreview = url;
   var usingPreview = Boolean(showPreview && preview);
   image.dataset.suggestedCrop = String(Boolean(usingPreview && preparation.suggested_preview_crop));
   image.onerror = usingPreview ? function () {
@@ -1060,19 +1054,6 @@ function compareAgentDocumentType(text, selected) {
   return evidence[0].label;
 }
 
-async function areSameAgentPhotos(front, back) {
-  if (!front || !back || !front.size || front.size !== back.size ||
-      typeof front.arrayBuffer !== "function" || typeof back.arrayBuffer !== "function") return false;
-  try {
-    var bytes = await withAgentReadTimeout(Promise.all([front.arrayBuffer(), back.arrayBuffer()]), 3000);
-    var left = new Uint8Array(bytes[0]);
-    var right = new Uint8Array(bytes[1]);
-    return left.every(function (value, index) { return value === right[index]; });
-  } catch (error) {
-    return false;
-  }
-}
-
 async function collectAgentIdFindings(sources, expected, job) {
   var unclearSides = [];
   var unavailableSides = [];
@@ -1085,50 +1066,19 @@ async function collectAgentIdFindings(sources, expected, job) {
       accessDenied: sessionStatus === 401 || sessionStatus === 403 };
   }
 
-  var photos = sources.map(async function (side) {
-    try {
-      var options = { referrerPolicy: "no-referrer", signal: job.controller.signal };
-      var url = secureAccountSessions ? await dbGetDocumentLink(side.url) : side.url;
-      if (!url) return null;
-      var response = await withAgentReadTimeout(fetch(url, options), 30000);
-      if (!response.ok) return null;
-      return await withAgentReadTimeout(response.blob(), 30000);
-    } catch (error) {
-      return null;
-    }
-  });
-
   try {
     if (job.expired || job.controller.signal.aborted) throw new Error("Document check cancelled");
-    var frontRaw = await photos[0];
-    var backRaw = sources.length > 1 ? await photos[1] : null;
-    if (!frontRaw) {
-      unavailableSides.push(sources[0] ? sources[0].label : "Front");
-      return { fields: [], unclearSides: [], unavailableSides: unavailableSides, failedReads: [] };
-    }
-    if (sources.length > 1 && !backRaw) {
-      return { fields: [], unclearSides: [], unavailableSides: [sources[1].label], failedReads: [] };
-    }
-
-    var duplicatePhotos = sources.length === 2 && backRaw && await areSameAgentPhotos(frontRaw, backRaw);
-    var frontUpload = frontRaw;
-    var backUpload = (!duplicatePhotos && backRaw) ? backRaw : null;
-
-    var screenData = await withAgentReadTimeout(
-      apiRunScreening(frontUpload, {
-        full_name: expected.name || "",
-        birth_date: expected.birth || "",
-        id_type: expected.type || "",
-        id_number: expected.number || "",
-        previous_response_id: expected.previous_response_id || "",
-        browserPreparedFront: false,
-        browserPreparedBack: false,
-        id_back: backUpload
-      }, backUpload, job.controller.signal),
+    const screenData = await withAgentReadTimeout(
+      apiRunScreening(sources[0]?.url, {
+        full_name: expected.name || "", birth_date: expected.birth || "",
+        id_type: expected.type || "", id_number: expected.number || ""
+      }, sources[1]?.url, job.controller.signal),
       100000
     );
+    const duplicatePhotos = Boolean(screenData?.quality?.duplicate_front_back);
+    const backUpload = Boolean(sources[1]?.url);
 
-    if (!screenData || screenData.status === "offline" || !(screenData.ocr && screenData.ocr.available)) {
+    if (!screenData || screenData.status === "offline" || !(screenData.ocr?.available || screenData.quality?.upload_review || screenData.quality?.confirmed_defects?.length)) {
       return {
         fields: [
           { key: "name", label: "Name", status: "unreadable" },
@@ -1392,8 +1342,6 @@ function getAgentIdCheck(front, back, expected, existingOnly, revisionKey) {
   return agentDocumentChecks.get(key);
 }
 
-var agentScreeningWrites = new Set();
-
 function agentScreeningRevision(app) {
   return (app.corrected_copy && app.corrected_copy.submitted_at) || app.created_at;
 }
@@ -1446,149 +1394,13 @@ function buildSavedAgentFindings(result) {
   };
 }
 
-async function saveAgentFindings(app, result) {
-  if (!currentAgent || !app || !app.updated_at || !agentScreeningRevision(app) || getSavedAgentFindings(app)) return;
-  var isFailedOrOffline = Boolean(
-    !agentScreeningAvailable() ||
-    result.failed ||
-    result.offline ||
-    result.timedOut ||
-    (result.unavailableSides && result.unavailableSides.length) ||
-    (result.failedReads && result.failedReads.length)
-  );
-  var version = agentScreeningRevision(app);
-  var key = app.id + "|" + version;
-  if (agentScreeningWrites.has(key)) return;
-  agentScreeningWrites.add(key);
-  try {
-    if (isFailedOrOffline) {
-      var fallbackMsg = "Manual Review Fallback — Automated document check could not finish. Please inspect the ID photos and applicant details manually.";
-      var fbScreening = Object.assign({}, app.screening || {}, {
-        state: "manual_fallback",
-        background_state: "failed",
-        manual_fallback: true,
-        eta_seconds: 0,
-        summary: fallbackMsg,
-        final_recommendation: fallbackMsg
-      });
-      var fbSaved = await dbUpdateApplication(app.id, { screening: fbScreening }, app.updated_at).catch(function () { return null; });
-      if (fbSaved) {
-        app.screening = fbSaved.screening;
-        app.updated_at = fbSaved.updated_at;
-      } else {
-        app.screening = fbScreening;
-      }
-      return;
-    }
-
-    async function saveForRevision(latest) {
-      if (!latest || agentScreeningRevision(latest) !== version || !latest.updated_at) return null;
-      if (getSavedAgentFindings(latest)) return latest;
-      var summaryText = result.queueSummary || summarizeAgentIdFindings(result);
-      var finalRecText = result.finalRecommendation || summaryText;
-      var triage = result.triage || (agentFindingsReadyForReview(result) ? "green" : "yellow");
-      var reviewRec = triage !== "green";
-      var politeMsg = result.suggestedPoliteRemark || "";
-      var savedFindingsObj = buildSavedAgentFindings(result);
-      var screening = Object.assign({}, latest.screening, {
-        state: "completed",
-        background_state: "completed",
-        background_revision: version,
-        background_findings: savedFindingsObj,
-        manual_fallback: false,
-        eta_seconds: 0,
-        triage: triage,
-        route: result.route || "good",
-        summary: summaryText,
-        final_recommendation: finalRecText,
-        review_recommended: reviewRec,
-        overall_match: !reviewRec,
-        Suggested_remark: politeMsg,
-        openai_response_id: result.openaiResponseId || (latest.screening && latest.screening.openai_response_id) || "",
-        browser_check: { reader_version: 5, revision: version, checked_at: new Date().toISOString(), findings: savedFindingsObj }
-      });
-      var aiResult = Object.assign({}, latest.ai_result, {
-        overall_status: triage === "green" ? "Verified" : (triage === "red" ? "Needs Correction" : "Needs Review"),
-        triage: triage,
-        route: result.route || "good",
-        name_match: Boolean(result.fields.find(function (f) { return f.key === "name" && f.status === "match"; })),
-        birth_date_match: Boolean(result.fields.find(function (f) { return f.key === "birth_date" && f.status === "match"; })),
-        id_number_match: Boolean(result.fields.find(function (f) { return f.key === "id_number" && f.status === "match"; })),
-        issues: (result.aiFindings || []).concat(result.tamperingFlags || [])
-      });
-      var aiLog = Array.isArray(latest.ai_log) ? latest.ai_log.slice() : [];
-      aiLog.push({
-        at: new Date().toISOString(),
-        who: "Stage 1 (gpt-6.2-sol) + Stage 4 (gpt-5.4)",
-        text: finalRecText
-      });
-
-      var patchBody = {
-        screening: screening,
-        ai_result: aiResult,
-        ai_log: aiLog
-      };
-
-      if (triage === "red" && result.autoNeedsCorrection && (latest.status === "Pending Review" || latest.status === "Under Agent Review")) {
-        var autoMsg = politeMsg || "Hello! Thank you for applying with PIGEM. Please sign in to your Customer Account to update your highlighted details or upload a clearer Valid ID photo.";
-        var targetFields = (result.targetFields && result.targetFields.length) ? result.targetFields : ["id_photo"];
-        screening.auto_correction_sent = true;
-        screening.auto_correction_type = "pigem_screening";
-        screening.auto_correction_reason = summaryText;
-        screening.correction_fields = targetFields;
-        patchBody.status = "Needs Correction";
-        patchBody.agent_remarks = autoMsg;
-        patchBody.correction_note = autoMsg;
-        patchBody.customer_instruction = autoMsg;
-        patchBody.has_correction = false;
-      }
-
-      return await dbUpdateApplication(app.id, patchBody, latest.updated_at);
-    }
-
-    var saved;
-    try {
-      saved = await saveForRevision(app);
-    } catch (error) {
-      saved = await saveForRevision(await dbGetApplication(app.id));
-    }
-    if (saved) {
-      var wasPending = app.status === "Pending Review" || app.status === "Under Agent Review";
-      app.screening = saved.screening;
-      app.ai_result = saved.ai_result;
-      app.ai_log = saved.ai_log;
-      app.status = saved.status || app.status;
-      app.agent_remarks = saved.agent_remarks || app.agent_remarks;
-      app.updated_at = saved.updated_at;
-
-      if (wasPending && saved.status === "Needs Correction" && saved.screening && saved.screening.auto_correction_sent) {
-        var recipientEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
-        var autoRemarks = saved.agent_remarks || result.suggestedPoliteRemark || "";
-        var tFields = (result.targetFields && result.targetFields.length) ? result.targetFields : ["id_photo"];
-        var targetSummaryLabel = tFields.map(function (f) { return FIELD_SUMMARY_LABELS[f]; }).filter(Boolean).join(", ");
-        try {
-          await dbAddNotification({
-            email: recipientEmail,
-            role: "customer",
-            title: "Update Needed for Application (" + app.reference_no + ")",
-            message: autoRemarks,
-            target_tab: "tab-apps",
-            target_id: app.id
-          });
-          await apiSendStatusEmail(recipientEmail, app.full_name, app.reference_no, "Needs Correction", autoRemarks, targetSummaryLabel);
-        } catch (e) {}
-      }
-    }
-  } catch (error) {
-
-  } finally {
-    agentScreeningWrites.delete(key);
-  }
-}
-
 function getAgentAppIdCheck(app, existingOnly) {
   var saved = getSavedAgentFindings(app);
-  return saved ? { result: saved, pending: Promise.resolve(saved) } : null;
+  if (saved) return { result: saved, pending: Promise.resolve(saved) };
+  if (!app || ["queued", "running"].includes(app.screening?.background_state)) return null;
+  return getAgentIdCheck(app.id_front_path || app.id_image_url, app.id_back_path || app.id_back_image_url,
+    {name: app.full_name, birth: app.birth_date, type: app.id_type, number: app.id_number},
+    existingOnly, app.id + "|" + agentScreeningRevision(app));
 }
 
 async function showAgentIdFindings(panel, app, copySnapshot) {
@@ -1598,6 +1410,7 @@ async function showAgentIdFindings(panel, app, copySnapshot) {
     panel._documentFindings = histResult;
     var histHeader = histResult.finalRecommendation || summarizeAgentIdFindings(histResult);
     var histLines = [histHeader];
+    if (histResult.aiFindings?.length) histLines.push(histResult.aiFindings.join("\n"));
     if (Array.isArray(histResult.fields) && histResult.fields.some(function (f) { return f.status !== "unreadable"; })) {
       histLines.push(histResult.fields.filter(function (f) { return f.status !== "unreadable"; }).map(describeAgentIdField).join("\n"));
     }
@@ -1627,6 +1440,7 @@ async function showAgentIdFindings(panel, app, copySnapshot) {
 
   var headerLine = result.finalRecommendation || summarizeAgentIdFindings(result);
   var linesOut = [headerLine];
+  if (result.aiFindings?.length) linesOut.push(result.aiFindings.join("\n"));
   var readableFields = (result.fields || []).filter(function (field) {
     return field.status !== "unreadable";
   });
@@ -1639,6 +1453,24 @@ async function showAgentIdFindings(panel, app, copySnapshot) {
     if (nlpLines.length) linesOut.push(nlpLines.join("\n"));
   }
   panel.textContent = linesOut.join("\n");
+  if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
+    let read = panel.parentElement.querySelector("[data-read-findings]");
+    if (!read) {
+      read = document.createElement("button");
+      read.type = "button";
+      read.className = "btn btn-outline btn-small mt";
+      read.dataset.readFindings = "";
+      read.textContent = "Read Aloud";
+      panel.after(read);
+    }
+    read.onclick = () => {
+      if (window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+        return;
+      }
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(panel.textContent));
+    };
+  }
 
   if (document.querySelectorAll) {
     document.querySelectorAll("#det-body [data-photo-container]").forEach(showAgentPreparedPhoto);
@@ -2085,15 +1917,9 @@ async function saveAgentDecision(newStatus) {
   }
 
   var proofUrl = app.encoding_proof_url || "";
-  if (pendingProofFile && typeof dbUploadDocument === "function") {
-    var safeRefFolder = String(app.reference_no || app.ref_no || app.id || "proof").replace(/[^a-zA-Z0-9_-]/g, "_");
-    proofUrl = secureAccountSessions
-      ? await secureDocumentUpload("provider-evidence", pendingProofFile, app.id)
-      : await dbUploadDocument(pendingProofFile, "applications/encoding-proofs/" + safeRefFolder, "encoding-proof");
+  if (pendingProofFile) {
+    proofUrl = await secureDocumentUpload("provider-evidence", pendingProofFile, app.id);
     pendingProofFile = null;
-    pendingProofDataUrl = "";
-  } else if (pendingProofDataUrl && !secureAccountSessions) {
-    proofUrl = pendingProofDataUrl;
     pendingProofDataUrl = "";
   }
   var autoDraft = chosenField === "auto" ? getFindingCorrectionDraft(getCurrentCorrectionFindings()) : null;
@@ -2123,7 +1949,6 @@ async function saveAgentDecision(newStatus) {
     correction_fields: newStatus === "Needs Correction" ? targetFields : [],
     validator_raw_remark: rawValidator,
     customer_instruction: remarks,
-    screening: updatedScreening,
     has_correction: newStatus === "Needs Correction" ? false : app.has_correction,
     encoded: isEncoded,
     provider_ref: providerRef,

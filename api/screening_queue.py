@@ -6,9 +6,9 @@ import secrets
 import time
 import traceback
 import httpx
-import _ai
-import _mailer
-import _s5_access
+import screening
+import mailer
+import access
 
 def enabled():
     return all(os.getenv(key, "").strip() for key in (
@@ -46,7 +46,7 @@ def rpc(name, data=None):
 def download_raw_photo(url):
     if not url:
         raise ValueError("Missing document location")
-    return _s5_access.load_document(url)
+    return access.load_document(url)
 
 class ScreeningWorker:
     def report_stage(self, job, stage):
@@ -66,7 +66,7 @@ class ScreeningWorker:
         try:
             response = httpx.post(f"{base}/storage/v1/object/documents/{path}", content=data, headers=headers, timeout=15)
             response.raise_for_status()
-            registered = rpc("pigem_s5_confirm_legacy_document", {
+            registered = rpc("pigem_bind_stored_document", {
                 "application_key": application_id, "object_key": path,
             })
             if registered:
@@ -78,7 +78,7 @@ class ScreeningWorker:
         payload = job["payload"]
         front = download_raw_photo(payload.get("front"))
         back = download_raw_photo(payload["back"]) if payload.get("back") else None
-        result = _ai.run_conditional_screening_pipeline(front, back, payload, check_id=str(job["id"]),
+        result = screening.run_conditional_screening_pipeline(front, back, payload, check_id=str(job["id"]),
             stage_callback=lambda stage, _: self.report_stage(job, stage))
         extraction = result["ocr"]
         quality = result.get("quality") or {}
@@ -136,9 +136,9 @@ class ScreeningWorker:
         finished = bool(rpc("pigem_finish_screening", {
             "job_id": job["id"], "job_attempt": job["attempt"], "findings": result
         }))
-        if finished and result and result.get("autoNeedsCorrection") and job.get("customer_email") and _mailer.is_configured():
+        if finished and result and result.get("autoNeedsCorrection") and job.get("customer_email") and mailer.is_configured():
             try:
-                _mailer.send(to=job["customer_email"], subject="PIGEM: Application update needed",
+                mailer.send(to=job["customer_email"], subject="PIGEM: Application update needed",
                     message=f"Reference: {job.get('reference_no', '')}\n\n{result['suggestedPoliteRemark']}")
             except Exception:
                 # In-app notification and correction status were saved atomically already.
