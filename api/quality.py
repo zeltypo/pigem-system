@@ -20,6 +20,10 @@ _QUALITY_SCHEMA = {
         },
         "quality_score": {"type": "INTEGER"},
         "is_id_document": {"type": "BOOLEAN"},
+        "visual_subject": {
+            "type": "STRING",
+            "enum": ["possible_identification", "clearly_unrelated", "uncertain"],
+        },
         "side_matches_expected": {"type": "BOOLEAN"},
         "detected_side": {"type": "STRING", "enum": ["front", "back", "unknown"]},
         "rotation_degrees": {
@@ -57,7 +61,7 @@ _QUALITY_SYSTEM_PROMPT = (
     "<task>Review the application field checks and all supplied ID photos together. Report observed image defects per side. "
     "Application field checks describe form completeness, format and eligibility. They do not verify identity.</task> "
     "<authority>Do not decide authenticity, send customer requests, or change applicant details. "
-    "Only the server's independent physical checks can confirm defects for automatic correction.</authority> "
+    "The server checks structured evidence to decide whether a replacement is required.</authority> "
     "Use different_visual_document_type only when recognizable printed evidence clearly conflicts with the declared type; "
     "otherwise leave it uncertain for Agent review. Check only the supplied sides; a missing back may be allowed. "
     "ANTI-HALLUCINATION RULE: Evaluate ONLY the exact image bytes provided in this single request. "
@@ -68,8 +72,13 @@ _QUALITY_SYSTEM_PROMPT = (
     "Use unknown when the card type or layout is unfamiliar, obscured, or ambiguous. A portrait, barcode, QR code, signature, "
     "or absence of a field alone cannot establish a side. Mark wrong_side_uploaded only when a clearly identified side "
     "contradicts expected_side. An uncertain side is not a photo defect. A clear photo of the wrong side may have good image quality. "
-    "If the image clearly contains only an unrelated subject (such as a computer mouse, a selfie, or a receipt) and no recognizable ID, "
-    "return is_id_document=false, detected_side=unknown, and include not_an_id_card. "
+    "Set visual_subject=clearly_unrelated only when a plainly visible unrelated object or scene fills the upload "
+    "and there is no visible or plausible ID, accepted document, or fragment of one. Examples are a keyboard, a pet, or a landscape. "
+    "In that case return verdict=unfixable, is_id_document=false, detected_side=unknown, side_matches_expected=false "
+    "and issues=[not_an_id_card] only. Do not infer an unrelated subject from image quality or a low score. "
+    "Use possible_identification for cards, official clearances, and plausible identification documents, including accepted "
+    "non-photo credit cards and unfamiliar layouts. Use uncertain for cropped, obscured, unreadable or ambiguous evidence. "
+    "Absence of a portrait does not make an image unrelated. "
     "ORIENTATION RULE: IDs may be legitimately PORTRAIT (vertical) or LANDSCAPE (horizontal). "
     "If the printed text on the card is right-side-up and readable as-is (even in portrait mode), "
     "`rotation_degrees` MUST be 0. "
@@ -217,11 +226,21 @@ def _assess_application(photos, declared_id_type, form_quality):
                 raise ValueError
             score = int(review["quality_score"])
             rotation = review["rotation_degrees"]
+            unrelated = (
+                review["visual_subject"] == "clearly_unrelated"
+                and verdict == "unfixable"
+                and review["is_id_document"] is False
+                and review["detected_side"] == "unknown"
+                and review["side_matches_expected"] is False
+                and review["issues"] == ["not_an_id_card"]
+            )
             assessments[side] = {
                 **physical,
+                **({"confirmed_defect": "unrelated_image"} if unrelated else {}),
                 "verdict": verdict,
                 "quality_score": max(0, min(score, 19 if verdict == "unfixable" else 100)),
                 "is_id_document": review["is_id_document"],
+                "visual_subject": review["visual_subject"],
                 "side_matches_expected": review["side_matches_expected"],
                 "detected_side": review["detected_side"],
                 "rotation_degrees": rotation if verdict == "fixable" and rotation in (90, 180, 270) else 0,
@@ -301,9 +320,14 @@ def assess_document_uploads(
             for _, _, assessment in photos:
                 assessment["visual_assessment_unavailable"] = True
 
-    upload_review = None if confirmed else _review_upload_slots(front_assessment, back_assessment)
+    defects = [
+        {"side": item["side"].lower(), "code": item["confirmed_defect"]}
+        for item in (front_assessment, back_assessment) if item and item.get("confirmed_defect")
+    ]
+    upload_review = None if duplicate_front_back or defects else _review_upload_slots(front_assessment, back_assessment)
 
     if duplicate_front_back:
+        defects.append({"side": "back", "code": "identical_sides"})
         back_assessment = {
             "side": "BACK",
             "verdict": "unfixable",
@@ -351,7 +375,7 @@ def assess_document_uploads(
         "visual_assessment_unavailable": any(
             side and side.get("visual_assessment_unavailable") for side in (front_assessment, back_assessment)
         ),
-        "confirmed_defects": [{"side": item["side"].lower(), "code": item["confirmed_defect"]} for item in (front_assessment, back_assessment) if item and item.get("confirmed_defect")],
+        "confirmed_defects": defects,
         "front_sha256": front_sha,
         "back_sha256": back_sha,
         "front": front_assessment,

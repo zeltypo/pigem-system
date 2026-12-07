@@ -163,8 +163,12 @@ class OpenAIScreeningService:
                 "reasons": ["The photo assessment could not finish. Check the uploaded ID photos."],
             }
 
-        is_yellow = bool(photo_type_review or not all_core_matched or not ocr_payload.get("front_readable") or not ocr_payload.get("back_readable") or q_verdict == "unfixable" or q_score < 20 or is_expired or doc_type_mismatch or core_mismatches or partials or not format_ok or not age_ok or not nlp_rules.get("mrz_valid", True) or not ocr_payload.get("is_valid_government_id") or ocr_payload.get("confidence") != "high" or ocr_payload.get("authenticity_flags"))
+        uncertain_subject = any((q.get(side) or {}).get("visual_subject") == "uncertain"
+                                for side in ("front", "back"))
+        is_yellow = bool(uncertain_subject or photo_type_review or not all_core_matched or not ocr_payload.get("front_readable") or not ocr_payload.get("back_readable") or q_verdict == "unfixable" or q_score < 20 or is_expired or doc_type_mismatch or core_mismatches or partials or not format_ok or not age_ok or not nlp_rules.get("mrz_valid", True) or not ocr_payload.get("is_valid_government_id") or ocr_payload.get("confidence") != "high" or ocr_payload.get("authenticity_flags"))
         if is_yellow:
+            if uncertain_subject:
+                reasons.append("The upload could not be classified confidently. Review the original photo.")
             if target_fields_hint:
                 reasons.append(target_fields_hint)
                 if "id_photo" not in target_fields:
@@ -212,7 +216,7 @@ class OpenAIScreeningService:
         quality_report: Optional[dict] = None,
     ) -> dict:
         upload_review = (quality_report or {}).get("upload_review")
-        if upload_review:
+        if upload_review and not (quality_report or {}).get("confirmed_defects"):
             return {
                 "available": True,
                 "model": (quality_report or {}).get("model", ""),
@@ -264,7 +268,15 @@ class OpenAIScreeningService:
             queue_summary = "Document details appear to match."
             final_rec = "Review the original ID and confirm the details before encoding in the provider portal."
         elif triage == "red":
-            primary_reason = triage_info["reasons"][0] if triage_info["reasons"] else "Major ID or detail discrepancy detected."
+            unrelated_sides = [
+                defect["side"] for defect in triage_info["confirmed_defects"] if defect["code"] == "unrelated_image"
+            ]
+            if unrelated_sides:
+                primary_reason = "The " + " and ".join(unrelated_sides) + " upload" + (
+                    "s show unrelated images." if len(unrelated_sides) > 1 else " shows an unrelated image."
+                )
+            else:
+                primary_reason = next(iter(triage_info["reasons"]), "A submitted ID photo needs replacement.")
             queue_summary = f"Confirmed upload problem: {primary_reason}"
             final_rec = (
                 f"Suggested correction: {primary_reason} "
@@ -319,11 +331,17 @@ class OpenAIScreeningService:
 
         if triage == "red":
             defects = triage_info["confirmed_defects"]
-            labels = {"identical_sides": "matches the front photo", "unopenable_photo": "cannot be opened", "tiny_photo": "is too small to read", "blank_photo": "is blank"}
+            labels = {
+                "identical_sides": "matches the front photo",
+                "unopenable_photo": "cannot be opened",
+                "tiny_photo": "is too small to read",
+                "blank_photo": "is blank",
+                "unrelated_image": "shows an unrelated image",
+            }
             if quality_report and quality_report.get("duplicate_front_back"):
                 polite_default = "Hello! The same photo was uploaded for both sides of your ID. Please upload separate, clear front and back photos in My Account."
             else:
-                polite_default = "Hello! Please replace these ID photos in My Account: " + "; ".join(d["side"].capitalize() + " photo " + labels[d["code"]] for d in defects) + ". Upload clear photos showing the complete ID."
+                polite_default = "Hello! Please replace these ID photos in My Account: " + "; ".join(d["side"].capitalize() + " photo " + labels[d["code"]] for d in defects) + ". Upload a clear photo of the corresponding side of an accepted ID for each affected upload."
         return {
             "available": self.is_available(),
             "model": openai_client.configured_model(),
@@ -606,9 +624,10 @@ def run_conditional_screening_pipeline(
         "back": {"bypassed": True, "enhanced": False, "cropped": False, "applied_ops": []} if back_bytes else None,
     }
 
-    upload_review = quality_report.get("upload_review")
-    if quality_report.get("confirmed_defects") or upload_review:
-        reason = "check_upload_sides" if upload_review else "unfixable_quality"
+    confirmed_defects = quality_report.get("confirmed_defects")
+    upload_review = None if confirmed_defects else quality_report.get("upload_review")
+    if confirmed_defects or upload_review:
+        reason = "confirmed_upload_defect" if confirmed_defects else "check_upload_sides"
         print(f"screening check={check_id} stage=early_stop reason={reason}", flush=True)
         empty_ocr = {
             "available": True,
@@ -678,7 +697,7 @@ def run_conditional_screening_pipeline(
             "mrz_valid": True,
             "mrz_note": "",
         }
-        # Verified physical defects must not depend on an external model or OCR.
+        # A confirmed upload defect requires no downstream AI or OCR check.
         ai_reasoning = _ai_service._build_rule_guidance(comparisons, nlp_rules, empty_ocr, quality_report)
         return {
             "route": verdict,

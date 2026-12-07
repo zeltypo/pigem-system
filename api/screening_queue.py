@@ -87,16 +87,19 @@ class ScreeningWorker:
             if isinstance(preparation.get(side), dict):
                 self.prepare_preview(preparation[side], job["id"], side, job["application_id"])
         guidance = result["ai"]
+        defects = quality.get("confirmed_defects") or []
+        auto_correction = bool(result.get("triage") == "red" and guidance.get("auto_needs_correction") and defects)
+        correction_sides = ["front", "back"] if quality.get("duplicate_front_back") else sorted({d["side"] for d in defects})
         labels = {"name": "Name", "birth_date": "Birth date", "id_number": "ID number"}
         statuses = {"match": "match", "mismatch": "difference"}
         compared = {item["key"]: item["status"] for item in result["comparisons"]}
         return {
             "route": result.get("route", "good"),
             "triage": result.get("triage", "yellow"),
-            "autoNeedsCorrection": bool(guidance.get("auto_needs_correction") and quality.get("confirmed_defects")),
-            "manualFallback": not bool(guidance.get("available")) and not bool(guidance.get("auto_needs_correction")),
-            "confirmedDefects": quality.get("confirmed_defects") or [],
-            "correctionPhotoSides": ["front", "back"] if quality.get("duplicate_front_back") else sorted({d["side"] for d in quality.get("confirmed_defects", [])}),
+            "autoNeedsCorrection": auto_correction,
+            "manualFallback": not guidance.get("available") and not auto_correction,
+            "confirmedDefects": defects,
+            "correctionPhotoSides": correction_sides if auto_correction else [],
             "correctionType": guidance.get("correction_type", "none"),
             "targetFields": guidance.get("target_fields") or [],
             "queueSummary": guidance.get("queue_summary", ""),

@@ -29,7 +29,7 @@ window.openDashTabById = function (tabId, targetId) {
 var activeCopyMode = "latest";
 var activePhotoCopyMode = "latest";
 var activePersonalCopyMode = "latest";
-var activeIdImgMode = "cropped";
+var activeIdImgMode = "raw";
 var pendingProofDataUrl = "";
 var pendingProofFile = null;
 var lastDetectedFields = null;
@@ -851,7 +851,7 @@ async function openAppDetail(appId, mode, requestedStatus) {
   activePhotoCopyMode = "latest";
   activePersonalCopyMode = "latest";
   var app = findAppById(appId);
-  activeIdImgMode = "cropped";
+  activeIdImgMode = "raw";
   pendingProofDataUrl = "";
   pendingProofFile = null;
   var opener = document.activeElement;
@@ -879,7 +879,7 @@ function switchCopyMode(mode, section) {
     activePhotoCopyMode = mode;
     activePersonalCopyMode = mode;
   }
-  activeIdImgMode = activePhotoCopyMode === "original" ? "raw" : "cropped";
+  activeIdImgMode = "raw";
   renderDetailModalContent();
 }
 
@@ -1015,6 +1015,17 @@ function withAgentReadTimeout(work, milliseconds) {
   ]).finally(function () { clearTimeout(timer); });
 }
 
+function agentEnhancedPhoto(app, side) {
+  if (!app || activePhotoCopyMode === "original") return null;
+  const copy = getAgentPreviewCopy(app, activePhotoCopyMode);
+  const findings = activePhotoCopyMode === "latest" ? getSavedAgentFindings(app) : copy.screening_findings;
+  const preparation = findings?.stages?.photoPreparation?.[side];
+  if (preparation?.engine !== "dynamsoft" || !preparation.preview_data_url ||
+      (preparation.cropped && (preparation.crop_revision !== 2 ||
+        !(preparation.crop_verified || preparation.suggested_preview_crop)))) return null;
+  return preparation;
+}
+
 async function showAgentPreparedPhoto(container) {
   var image = container.querySelector("img");
   var status = container.querySelector("[data-photo-status]");
@@ -1022,15 +1033,9 @@ async function showAgentPreparedPhoto(container) {
   if (!image || !status || !source) return;
   var url = source;
   var app = findAppById(activeDetailAppId);
-  var current = getAgentPreviewCopy(app, activePhotoCopyMode);
-  var findings = activePhotoCopyMode === "latest" ? getSavedAgentFindings(app) : current.screening_findings;
-  var side = container.dataset.photoSide || "front";
-  var preparation = findings && findings.stages && findings.stages.photoPreparation && findings.stages.photoPreparation[side];
-  var previousCrop = preparation?.cropped && preparation.crop_revision !== 2;
-  var preview = preparation?.engine === "dynamsoft" && !previousCrop &&
-    (!preparation.cropped || preparation.crop_verified === true || preparation.suggested_preview_crop === true)
-    ? preparation.preview_data_url : "";
-  var showPreview = activePhotoCopyMode !== "original" && activeIdImgMode === "cropped";
+  var preparation = agentEnhancedPhoto(app, container.dataset.photoSide || "front");
+  var preview = preparation?.preview_data_url || "";
+  var showPreview = activeIdImgMode === "cropped";
   const copyMode = activePhotoCopyMode;
   const imageMode = activeIdImgMode;
   const links = await Promise.allSettled([
@@ -1059,12 +1064,8 @@ async function showAgentPreparedPhoto(container) {
     ? (preparation.suggested_preview_crop ? "Suggested crop. Compare with the original to check all edges."
       : preparation.cropped ? "Cropped reading copy" : "Adjusted reading copy")
     : "Original uploaded photo";
-  if (activeIdImgMode === "cropped" && activePhotoCopyMode !== "original") {
-    if (previousCrop || preparation?.crop_status === "edges_uncertain") {
-      status.textContent += ". Full image kept because the card edges could not be confirmed.";
-    } else if (preparation?.crop_status === "normalizer_unavailable") {
-      status.textContent += ". Enhanced reading copy is unavailable.";
-    }
+  if (showPreview && !usingPreview) {
+    status.textContent += ". No enhanced copy for this photo.";
   }
 }
 
@@ -1577,6 +1578,9 @@ async function renderDetailModalContent(updateResultsOnly) {
   var rawFrontUrl = frontIdPhotoUrl || "/api/assets/black-logo-white-mode.png";
   var displayedFrontUrl = rawFrontUrl;
   var idBackPhotoUrl = photoData.id_back_image_url || photoData.id_back_path || "";
+  const hasEnhancedPhoto = Boolean((frontIdPhotoUrl && agentEnhancedPhoto(app, "front")) ||
+    (idBackPhotoUrl && agentEnhancedPhoto(app, "back")));
+  if (!hasEnhancedPhoto) activeIdImgMode = "raw";
   var displayedBackUrl = idBackPhotoUrl;
   var providerProofUrl = "";
   if (secureAccountSessions) {
@@ -1667,7 +1671,11 @@ async function renderDetailModalContent(updateResultsOnly) {
         '<div class="section-head-title"><span class="step-badge">2</span>Valid ID Photos</div>' +
         renderAgentSubmissionPicker(app, "photo") +
       '</div>' +
-      '<div class="row" style="margin-bottom:12px"><label for="photo-display-mode">Photo view</label><select id="photo-display-mode" onchange="switchIdImgMode(this.value)"><option value="cropped"' + (activeIdImgMode === "cropped" ? " selected" : "") + '>Enhanced reading copy</option>' + '<option value="raw"' + (activeIdImgMode === "raw" ? " selected" : "") + '>Original image</option></select></div>' +
+      (hasEnhancedPhoto
+        ? '<div class="row" style="margin-bottom:12px"><label for="photo-display-mode">Photo view</label><select id="photo-display-mode" onchange="switchIdImgMode(this.value)">' +
+          '<option value="raw"' + (activeIdImgMode === "raw" ? " selected" : "") + '>Original image</option>' +
+          '<option value="cropped"' + (activeIdImgMode === "cropped" ? " selected" : "") + '>Enhanced reading copy</option></select></div>'
+        : '<p class="small muted">Photo view: Original image</p>') +
       '<div class="grid-2" style="margin-bottom:12px">' +
         '<div data-photo-container data-photo-side="front" data-photo="' + escapeHtml(frontIdPhotoUrl) + '" style="border:1px solid var(--line); border-radius:10px; padding:10px; background:var(--soft); text-align:center">' +
           '<div style="font-size:11.5px; font-weight:700; margin-bottom:6px">' + "FRONT ID" + '</div>' +
