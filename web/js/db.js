@@ -16,9 +16,11 @@ var supabaseClient = null;
 var secureAccountSessions = true;
 
 if (CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY && window.supabase) {
-
+  const recovery = SYSTEM === "customer" && typeof passwordRecoveryLink === "function" && passwordRecoveryLink();
   supabaseClient = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
-    auth: { storageKey: "pigem-" + SYSTEM, storage: sessionStore }
+    auth: recovery
+      ? { storageKey: "pigem-password-recovery", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      : { storageKey: "pigem-" + SYSTEM, storage: sessionStore }
   });
 } else {
   document.addEventListener("DOMContentLoaded", function () {

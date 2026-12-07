@@ -434,8 +434,8 @@ function renderRecoveryStep1() {
   if (secureAccountSessions) {
     secureRecoveryCaptchaToken = "";
     openPopup(
-      '<h3>Reset your password</h3><p>Enter your registered Gmail address. If it is linked to an account, we will send a reset link.</p>' +
-      '<label for="recovery-query-input">Registered Gmail address</label>' +
+      '<h3>Reset your password</h3><p>Enter the email address for your account. If eligible, it will receive a reset link.</p>' +
+      '<label for="recovery-query-input">Account email address</label>' +
       '<input id="recovery-query-input" type="email" autocomplete="email">' +
       '<div id="secure-recovery-captcha" class="mt"></div>' +
       '<button type="button" id="btn-recovery-send" class="btn btn-red mt" onclick="startRecoveryVerification()">Send reset link</button>',
@@ -495,14 +495,10 @@ async function startRecoveryVerification() {
   if (typeof clearFieldError === "function") clearFieldError("recovery-query-input");
   var inp = document.getElementById("recovery-query-input");
   var query = inp ? inp.value.trim() : "";
-  if (/^[a-z0-9][a-z0-9._+-]*$/i.test(query)) query = query.toLowerCase() + "@gmail.com";
+  if (window.SYSTEM === "customer" && /^[a-z0-9][a-z0-9._+-]*$/i.test(query)) query = query.toLowerCase() + "@gmail.com";
   if (inp) inp.value = query;
-  if (!query) {
-    if (typeof setFieldError === "function") setFieldError("recovery-query-input", "Please enter your registered @gmail.com email address.");
-    return;
-  }
-  if (typeof isCustomerGmail === "function" && !isCustomerGmail(query)) {
-    if (typeof setFieldError === "function") setFieldError("recovery-query-input", "Please enter a valid @gmail.com email address.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query)) {
+    setFieldError("recovery-query-input", "Enter a valid email address.");
     return;
   }
 
@@ -549,17 +545,25 @@ async function startRecoveryVerification() {
 }
 
 function openSecureRecoveryCallback() {
-  if (!secureAccountSessions || window.SYSTEM !== "customer") return;
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const token = params.get("pigem_recovery");
-  if (!token) return;
-  history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (window.SYSTEM !== "customer" || !supabaseClient) return;
+  const link = passwordRecoveryLink();
+  if (!link) {
+    if (new URLSearchParams(location.search).get("reset") === "1") renderRecoveryStep1();
+    return;
+  }
+  history.replaceState(null, "", window.location.pathname);
+  if (!link.hash || !/^[A-Za-z0-9_-]+$/.test(link.hash)) {
+    showAlert("Password reset link unavailable", "Request a new password reset email and open the latest link.", "bad");
+    return;
+  }
+  const token = link.hash;
+  let verified = false;
   openPopup(
     '<h3>Create New Password</h3><form id="secure-recovery-form">' +
     '<label for="rec-new-pw">New Password</label><input id="rec-new-pw" type="password" autocomplete="new-password" data-pw-check="1" required>' +
     '<label for="rec-new-pw2">Confirm New Password</label><input id="rec-new-pw2" type="password" autocomplete="new-password" required>' +
     '<p role="status" id="secure-recovery-status"></p><button class="btn btn-red" type="submit">Save New Password</button></form>',
-    {showCloseX: true, closeOnBackdrop: false}
+    {showCloseX: true, closeOnBackdrop: false, onClose: () => location.replace("login.html")}
   );
   const form = document.getElementById("secure-recovery-form");
   const password = document.getElementById("rec-new-pw");
@@ -576,21 +580,31 @@ function openSecureRecoveryCallback() {
     }
     const button = form.querySelector("button");
     button.disabled = true;
-    const client = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
-      auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false}
-    });
+    const status = document.getElementById("secure-recovery-status");
     try {
-      const recovery = await client.auth.verifyOtp({token_hash: token, type: "recovery"});
-      if (recovery.error || !recovery.data.session) throw new Error("Recovery link expired.");
-      const update = await client.auth.updateUser({password: password.value});
-      if (update.error) throw update.error;
-      showAlert("Password Updated", "Sign in using your new password.", "good");
-    } catch (error) {
-      const status = document.getElementById("secure-recovery-status");
-      if (status) status.textContent = "Could not complete password reset. Request a new link and try again.";
+      if (!verified) {
+        const recovery = await supabaseClient.auth.verifyOtp({token_hash: token, type: "recovery"});
+        if (recovery.error || !recovery.data.session) {
+          status.textContent = "This reset link is invalid, expired, or already used. Request a new email.";
+          return;
+        }
+        verified = true;
+      }
+      const update = await supabaseClient.auth.updateUser({password: password.value});
+      if (update.error) {
+        status.textContent = update.error.code === "same_password"
+          ? "Choose a password different from your current password."
+          : "Could not save the password. Try again or request a new reset link.";
+        return;
+      }
+      await supabaseClient.auth.signOut({scope: "local"}).catch(() => {});
+      showAlert("Password Updated", 'Use your new password to sign in. Setting up the first Admin? <a href="admin-login.html">Open Admin Login</a>.', "good");
+    } catch {
+      status.textContent = "Could not complete password reset. Try again or request a new link.";
     } finally {
-      await client.auth.signOut({scope: "local"}).catch(() => {});
+      button.disabled = false;
     }
+
   });
 }
 

@@ -136,15 +136,14 @@ def request_recovery(identifier, captcha):
     if (not location.hostname or location.query or location.fragment or location.username or location.password
             or (location.scheme != "https" and not (loopback and location.scheme == "http"))):
         raise HTTPException(503, "Recovery service unavailable.")
-    identity = identity_for(identifier, "customer")
-    if identity and identity.get("email"):
-        try:
-            auth_request("recover", {
-                "email": identity["email"],
-            }, {"redirect_to": callback})
-        except HTTPException:
-            # The caller gets the same response for unknown and undeliverable accounts.
-            return
+    email = identifier.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(422, "Enter a valid email address.")
+    try:
+        auth_request("recover", {"email": email}, {"redirect_to": callback})
+    except HTTPException:
+        # Keep the response the same for unknown and undeliverable accounts.
+        return
 
 
 def application_access(actor, application):

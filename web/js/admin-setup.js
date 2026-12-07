@@ -4,26 +4,35 @@ document.getElementById("admin-setup").addEventListener("submit", async event =>
   const button = form.querySelector("button");
   const status = document.getElementById("setup-result");
   const value = id => document.getElementById(id).value;
-  const client = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
-  });
+  let signedIn = false;
   button.disabled = true;
   try {
-    const login = await client.auth.signInWithPassword({
-      email: value("owner-email").trim(), password: value("owner-password")
+    const login = await supabaseClient.auth.signInWithPassword({
+      email: value("owner-email").trim().toLowerCase(), password: value("owner-password")
     });
-    if (login.error) throw login.error;
-    const result = await client.rpc("pigem_activate_admin", {
+    if (login.error || !login.data.session) {
+      status.textContent = login.error?.code === "invalid_credentials"
+        ? "Supabase rejected the email or password. Use a fresh password reset link, then try again."
+        : "Could not sign in to Supabase. Check that the owner email is verified and try again.";
+      return;
+    }
+    signedIn = true;
+    const result = await supabaseClient.rpc("pigem_activate_admin", {
       setup_code: value("setup-code").trim(), admin_username: value("setup-username").trim(),
       admin_name: value("setup-name").trim()
     });
-    if (result.error || result.data !== true) throw result.error || new Error();
+    if (result.error || result.data !== true) {
+      status.textContent = /code has expired|code, username and name/i.test(result.error?.message || "")
+        ? "The setup code is invalid, expired, already used, or issued for another owner. Check the code in SQL Editor."
+        : "Owner sign-in succeeded, but Admin activation failed. Check the username and that first Admin setup is available.";
+      return;
+    }
     form.reset();
     status.textContent = "Admin activated. Sign in above with your Admin username.";
   } catch {
-    status.textContent = "Setup failed. Check the verified owner account and the current setup code.";
+    status.textContent = signedIn ? "Admin activation could not finish. Try again." : "Could not reach Supabase to sign in. Try again.";
   } finally {
-    await client.auth.signOut({ scope: "local" }).catch(() => {});
+    if (signedIn) await supabaseClient.auth.signOut({ scope: "local" }).catch(() => {});
     button.disabled = false;
   }
 });

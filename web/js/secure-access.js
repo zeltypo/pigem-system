@@ -21,6 +21,17 @@ async function secureCurrentUser() {
   }
 }
 
+function passwordRecoveryLink() {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const query = new URLSearchParams(location.search);
+  const hash = fragment.get("pigem_recovery") ||
+    (query.get("type") === "recovery" ? query.get("token_hash") : null);
+  const implicit = fragment.get("type") === "recovery";
+  if (!hash && !implicit && !fragment.has("error_code") && !query.has("error_code") &&
+      !query.has("pigem_recovery") && query.get("type") !== "recovery") return null;
+  return { hash };
+}
+
 const documentUploadLimit = window.PIGEM_CONFIG.DOCUMENT_LIMIT;
 const phoneTransferLimit = window.PIGEM_CONFIG.PHONE_TRANSFER_LIMIT;
 const documentFormats = window.PIGEM_CONFIG.IMAGE_MIME;
