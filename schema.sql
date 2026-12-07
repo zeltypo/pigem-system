@@ -716,7 +716,9 @@ BEGIN
   INSERT INTO public.users(id,username,email,full_name,role)
     VALUES(profile_key,admin_username,owner_email,btrim(admin_name),'admin');
   INSERT INTO pigem_private.account_bindings VALUES(owner_id,profile_key);
-  DELETE FROM pigem_private.admin_setup;
+  DELETE FROM pigem_private.admin_setup
+  WHERE singleton AND auth_user_id = owner_id
+    AND code_hash = extensions.digest(setup_code, 'sha256');
   RETURN true;
 END
 $$;
