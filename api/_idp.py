@@ -1,17 +1,15 @@
-from concurrent.futures import ThreadPoolExecutor
-"""Step 2 (IDP Extraction): Azure AI Document Intelligence, Nanonets OCR-3 / ID Analyzer, with GPT-5.4 IDP fallback."""
-import base64
-import json
+"""Extract typed ID fields and text with Azure Document Intelligence."""
+
 import os
 import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
+
 import httpx
 from PIL import Image
 
 from _photo import PHOTO_ERRORS, decode_photo, jpeg_bytes
-
-import _openai_client
 
 
 def _azure_endpoint() -> str:
@@ -28,22 +26,6 @@ def _azure_key() -> str:
         os.getenv("AZURE_DI_KEY")
         or os.getenv("AZURE_DOCUMENT_INTELLIGENCE_KEY")
         or os.getenv("AZURE_FORM_RECOGNIZER_KEY")
-        or ""
-    ).strip()
-
-
-def _nanonets_key() -> str:
-    return (os.getenv("NANONETS_API_KEY") or "").strip()
-
-
-def _nanonets_model() -> str:
-    return (os.getenv("NANONETS_MODEL_ID") or "").strip()
-
-
-def _id_analyzer_key() -> str:
-    return (
-        os.getenv("ID_ANALYZER_API_KEY")
-        or os.getenv("IDANALYZER_API_KEY")
         or ""
     ).strip()
 
@@ -202,7 +184,10 @@ def _analyze_bytes_azure(image_bytes: bytes, model="prebuilt-idDocument") -> Opt
             except Exception:
                 continue
 
-        if not op_location:
+        operation = urlsplit(op_location)
+        resource = urlsplit(endpoint)
+        if (not op_location or operation.scheme != resource.scheme or operation.netloc != resource.netloc
+                or operation.username or operation.password):
             return None
 
         poll_headers = {"Ocp-Apim-Subscription-Key": key}
@@ -347,303 +332,6 @@ def _parse_azure_analyze_result(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _analyze_bytes_nanonets(image_bytes: bytes) -> Optional[Dict[str, Any]]:
-    key = _nanonets_key()
-    model_id = _nanonets_model()
-    if not key or not image_bytes:
-        return None
-    url = (
-        f"https://app.nanonets.com/api/v2/OCR/Model/{model_id}/LabelFile/"
-        if model_id
-        else "https://app.nanonets.com/api/v2/OCR/FullText"
-    )
-    try:
-        with httpx.Client(timeout=25.0) as client:
-            resp = client.post(
-                url,
-                auth=(key, ""),
-                files={"file": ("id.jpg", image_bytes, "image/jpeg")},
-            )
-            if resp.status_code != 200:
-                return None
-            data = resp.json()
-    except Exception:
-        return None
-
-    results = data.get("result") or []
-    lines: List[str] = []
-    fields_map: Dict[str, Tuple[str, float]] = {}
-    for res in results:
-        raw_text = str(res.get("raw_text") or "")
-        if raw_text:
-            lines.extend([ln.strip() for ln in raw_text.splitlines() if ln.strip()])
-        for pred in res.get("prediction") or []:
-            lbl = str(pred.get("label") or "").lower()
-            txt = str(pred.get("ocr_text") or "").strip()
-            score = float(pred.get("score") or 0.85)
-            if txt:
-                lines.append(txt)
-                fields_map[lbl] = (txt, score)
-
-    if not lines and not fields_map:
-        return None
-
-    labeled = _extract_labeled_fallbacks(lines)
-    first_name = fields_map.get("first_name", (labeled["first_name"], 0.85))[0]
-    middle_name = fields_map.get("middle_name", (labeled["middle_name"], 0.85))[0]
-    last_name = fields_map.get("last_name", (labeled["last_name"], 0.85))[0]
-    full_name = (
-        fields_map.get("full_name", ("", 0.0))[0]
-        or fields_map.get("name", ("", 0.0))[0]
-        or " ".join(p for p in [first_name, middle_name, last_name] if p)
-        or labeled["full_name"]
-    )
-    dob = (
-        fields_map.get("date_of_birth", ("", 0.0))[0]
-        or fields_map.get("birth_date", ("", 0.0))[0]
-        or fields_map.get("dob", ("", 0.0))[0]
-        or labeled["birth_date"]
-    )
-    expiry = (
-        fields_map.get("expiry_date", ("", 0.0))[0]
-        or fields_map.get("date_of_expiry", ("", 0.0))[0]
-        or labeled["expiry_date"]
-    )
-    doc_number = (
-        fields_map.get("id_number", ("", 0.0))[0]
-        or fields_map.get("document_number", ("", 0.0))[0]
-        or labeled["id_number"]
-    )
-    alt_ids = list(labeled["alternate_ids"])
-    if doc_number and doc_number not in alt_ids:
-        alt_ids.insert(0, doc_number)
-
-    return {
-        "doc_type": "idDocument.nanonets",
-        "doc_confidence": 0.88 if lines else 0.0,
-        "first_name": first_name,
-        "middle_name": middle_name,
-        "last_name": last_name,
-        "full_name": full_name,
-        "birth_date": dob,
-        "expiry_date": expiry,
-        "issue_date": "",
-        "id_number": doc_number,
-        "alternate_ids": alt_ids,
-        "sex": "",
-        "country": "PHL",
-        "address": "",
-        "mrz_text": "",
-        "field_confidences": {
-            "name": 0.88 if full_name else 0.0,
-            "birth_date": 0.88 if dob else 0.0,
-            "id_number": 0.88 if doc_number else 0.0,
-            "expiry_date": 0.88 if expiry else 0.0,
-            "document": 0.88 if lines else 0.0,
-        },
-        "lines": lines,
-    }
-
-
-def _analyze_bytes_id_analyzer(
-    front_bytes: bytes, back_bytes: Optional[bytes] = None
-) -> Optional[Dict[str, Any]]:
-    key = _id_analyzer_key()
-    if not key or not front_bytes:
-        return None
-    b64_front = base64.b64encode(front_bytes).decode("ascii")
-    payload: Dict[str, Any] = {
-        "document": b64_front,
-        "profile": "security_medium",
-    }
-    if back_bytes:
-        payload["documentback"] = base64.b64encode(back_bytes).decode("ascii")
-
-    try:
-        with httpx.Client(timeout=25.0) as client:
-            resp = client.post(
-                "https://api2.idanalyzer.com/scan",
-                headers={"X-API-KEY": key, "Content-Type": "application/json"},
-                json=payload,
-            )
-            if resp.status_code != 200:
-                return None
-            data = resp.json()
-    except Exception:
-        return None
-
-    result = data.get("data") or data.get("result") or {}
-    if not isinstance(result, dict) or not result:
-        return None
-
-    def _val(field_key: str) -> str:
-        item = result.get(field_key)
-        if isinstance(item, list) and item:
-            item = item[0]
-        if isinstance(item, dict):
-            return str(item.get("value") or "").strip()
-        return str(item or "").strip()
-
-    first_name = _val("firstName")
-    middle_name = _val("middleName")
-    last_name = _val("lastName")
-    full_name = _val("fullName") or " ".join(p for p in [first_name, middle_name, last_name] if p)
-    dob = _val("dob")
-    expiry = _val("expiry")
-    doc_number = _val("documentNumber") or _val("personalNumber")
-    doc_type = _val("documentName") or _val("documentType") or "idDocument.idAnalyzer"
-    lines = [x for x in [doc_type, full_name, dob, doc_number, expiry] if x]
-
-    return {
-        "doc_type": doc_type,
-        "doc_confidence": 0.90 if (full_name or doc_number) else 0.0,
-        "first_name": first_name,
-        "middle_name": middle_name,
-        "last_name": last_name,
-        "full_name": full_name,
-        "birth_date": dob,
-        "expiry_date": expiry,
-        "issue_date": _val("issued"),
-        "id_number": doc_number,
-        "alternate_ids": [doc_number] if doc_number else [],
-        "sex": _val("sex"),
-        "country": _val("nationality") or "PHL",
-        "address": _val("address1"),
-        "mrz_text": _val("mrz"),
-        "field_confidences": {
-            "name": 0.90 if full_name else 0.0,
-            "birth_date": 0.90 if dob else 0.0,
-            "id_number": 0.90 if doc_number else 0.0,
-            "expiry_date": 0.90 if expiry else 0.0,
-            "document": 0.90 if (full_name or doc_number) else 0.0,
-        },
-        "lines": lines,
-    }
-
-
-_GPT_IDP_SCHEMA = {
-    "type": "OBJECT",
-    "properties": {
-        "is_valid_government_id": {"type": "BOOLEAN"},
-        "detected_document_type": {"type": "STRING"},
-        "first_name": {"type": "STRING"},
-        "middle_name": {"type": "STRING"},
-        "last_name": {"type": "STRING"},
-        "full_name": {"type": "STRING"},
-        "birth_date": {"type": "STRING"},
-        "expiry_date": {"type": "STRING"},
-        "id_number": {"type": "STRING"},
-        "alternate_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
-        "mrz_text": {"type": "STRING"},
-        "doc_confidence": {"type": "NUMBER"},
-        "front_readable": {"type": "BOOLEAN"},
-        "back_readable": {"type": "BOOLEAN"},
-        "authenticity_flags": {"type": "ARRAY", "items": {"type": "STRING"}},
-        "lines": {"type": "ARRAY", "items": {"type": "STRING"}},
-    },
-    "required": [
-        "is_valid_government_id",
-        "detected_document_type",
-        "first_name",
-        "middle_name",
-        "last_name",
-        "full_name",
-        "birth_date",
-        "expiry_date",
-        "id_number",
-        "alternate_ids",
-        "mrz_text",
-        "doc_confidence",
-        "front_readable",
-        "back_readable",
-        "authenticity_flags",
-        "lines",
-    ],
-}
-
-
-def _detect_mime(image_bytes: bytes) -> str:
-    if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if image_bytes.startswith(b"RIFF") and b"WEBP" in image_bytes[:16]:
-        return "image/webp"
-    return "image/jpeg"
-
-
-def _analyze_bytes_gpt_idp(
-    front_bytes: bytes, back_bytes: Optional[bytes] = None, declared_id_type: str = ""
-) -> Optional[Dict[str, Any]]:
-    if not _openai_client.is_configured() or not front_bytes:
-        return None
-    parts = [
-        {
-            "text": (
-                f"Declared ID Type: {declared_id_type or 'Government ID'}. "
-                "Extract structured IDP fields from the uploaded ID image(s). "
-                "Normalize birth_date and expiry_date to YYYY-MM-DD when visible. "
-                "Include all visible printed lines in `lines`, and flag any screen recapture, tampering, or severe blur in `authenticity_flags`."
-            )
-        },
-        {
-            "inline_data": {
-                "mime_type": _detect_mime(front_bytes),
-                "data": base64.b64encode(front_bytes).decode("ascii"),
-            }
-        },
-    ]
-    if back_bytes:
-        parts.append(
-            {
-                "inline_data": {
-                    "mime_type": _detect_mime(back_bytes),
-                    "data": base64.b64encode(back_bytes).decode("ascii"),
-                }
-            }
-        )
-
-    raw = _openai_client.complete(
-        parts=parts,
-        expect_json=True,
-        max_tokens=700,
-        response_schema=_GPT_IDP_SCHEMA,
-        system_instruction="You are an Intelligent Document Processing (IDP) extraction engine for Philippine IDs. Return only strict JSON.",
-        effort_override="low",
-    )
-    if not raw:
-        return None
-    try:
-        parsed = json.loads(raw)
-        conf = float(parsed.get("doc_confidence") or 0.85)
-        return {
-            "doc_type": str(parsed.get("detected_document_type") or ""),
-            "doc_confidence": conf,
-            "is_valid_government_id": bool(parsed.get("is_valid_government_id", True)),
-            "first_name": str(parsed.get("first_name") or "").strip(),
-            "middle_name": str(parsed.get("middle_name") or "").strip(),
-            "last_name": str(parsed.get("last_name") or "").strip(),
-            "full_name": str(parsed.get("full_name") or "").strip(),
-            "birth_date": str(parsed.get("birth_date") or "").strip(),
-            "expiry_date": str(parsed.get("expiry_date") or "").strip(),
-            "issue_date": "",
-            "id_number": str(parsed.get("id_number") or "").strip(),
-            "alternate_ids": [str(x).strip() for x in (parsed.get("alternate_ids") or []) if str(x).strip()],
-            "mrz_text": str(parsed.get("mrz_text") or "").strip(),
-            "front_readable": bool(parsed.get("front_readable", True)),
-            "back_readable": bool(parsed.get("back_readable", True)),
-            "authenticity_flags": [str(x).strip() for x in (parsed.get("authenticity_flags") or []) if str(x).strip()],
-            "field_confidences": {
-                "name": conf if parsed.get("full_name") else 0.0,
-                "birth_date": conf if parsed.get("birth_date") else 0.0,
-                "id_number": conf if parsed.get("id_number") else 0.0,
-                "expiry_date": conf if parsed.get("expiry_date") else 0.0,
-                "document": conf,
-            },
-            "lines": [str(x).strip() for x in (parsed.get("lines") or []) if str(x).strip()],
-        }
-    except Exception:
-        return None
-
-
 def extract_id_document(
     front_bytes: bytes, back_bytes: Optional[bytes] = None, declared_id_type: str = ""
 ) -> Dict[str, Any]:
@@ -672,26 +360,22 @@ def extract_id_document(
             "back_readable": True,
         }
 
-    front_parsed: Optional[Dict[str, Any]] = None
-    back_parsed: Optional[Dict[str, Any]] = None
     used_provider = provider_name()
 
-    if _azure_endpoint() and _azure_key():
-        def read_azure_side(image, model):
+    def read_side(image, models):
+        for model in models:
             raw = _analyze_bytes_azure(image, model)
             if raw:
                 parsed = _parse_azure_analyze_result(raw)
                 if parsed.get("lines") or parsed.get("id_number") or parsed.get("full_name"):
                     return parsed
-            if model != "prebuilt-read":
-                return read_azure_side(image, "prebuilt-read")
-            return None
+        return None
 
-        # F0 has a low request rate; process sides sequentially.
-        front_parsed = read_azure_side(front_bytes, "prebuilt-idDocument")
-        if back_bytes:
-            time.sleep(1.1)
-            back_parsed = read_azure_side(back_bytes, "prebuilt-read")
+    front_parsed = read_side(front_bytes, ("prebuilt-idDocument", "prebuilt-read"))
+    back_parsed = None
+    if back_bytes:
+        time.sleep(1.1)
+        back_parsed = read_side(back_bytes, ("prebuilt-read",))
 
     if not front_parsed:
         return {

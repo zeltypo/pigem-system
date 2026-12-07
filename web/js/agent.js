@@ -985,11 +985,12 @@ function withAgentReadTimeout(work, milliseconds) {
   ]).finally(function () { clearTimeout(timer); });
 }
 
-function showAgentPreparedPhoto(container) {
+async function showAgentPreparedPhoto(container) {
   var image = container.querySelector("img");
   var status = container.querySelector("[data-photo-status]");
-  var url = container.dataset.photo;
-  if (!image || !status || !url) return;
+  var source = container.dataset.photo;
+  if (!image || !status || !source) return;
+  var url = source;
   var app = findAppById(activeDetailAppId);
   var current = getAgentPreviewCopy(app, activePhotoCopyMode);
   var findings = activePhotoCopyMode === "latest" ? getSavedAgentFindings(app) : current.screening_findings;
@@ -999,12 +1000,29 @@ function showAgentPreparedPhoto(container) {
   var preview = preparation?.engine === "dynamsoft" && !previousCrop &&
     (!preparation.cropped || preparation.crop_verified === true || preparation.suggested_preview_crop === true)
     ? preparation.preview_data_url : "";
-  if (preview && /^https:\/\//i.test(preview) && activePhotoCopyMode === "latest" && app?.screening?.finished_at) {
+  var showPreview = activePhotoCopyMode !== "original" && activeIdImgMode === "cropped";
+  if (secureAccountSessions) {
+    const copyMode = activePhotoCopyMode;
+    const imageMode = activeIdImgMode;
+    const links = await Promise.allSettled([
+      dbGetDocumentLink(source),
+      showPreview && preview && !preview.startsWith("data:") ? dbGetDocumentLink(preview) : preview
+    ]);
+    if (!container.isConnected || activeDetailAppId !== app?.id ||
+        copyMode !== activePhotoCopyMode || imageMode !== activeIdImgMode) return;
+    url = links[0].status === "fulfilled" ? links[0].value : "";
+    preview = links[1].status === "fulfilled" ? links[1].value : "";
+    if (!url) {
+      status.textContent = "Original photo unavailable.";
+      return;
+    }
+    container.dataset.originalPreview = url;
+  } else if (preview && /^https:\/\//i.test(preview) && activePhotoCopyMode === "latest" && app?.screening?.finished_at) {
     var previewUrl = new URL(preview);
     previewUrl.searchParams.set("v", app.screening.finished_at);
     preview = previewUrl.href;
   }
-  var usingPreview = Boolean(activePhotoCopyMode !== "original" && activeIdImgMode === "cropped" && preview);
+  var usingPreview = Boolean(showPreview && preview);
   image.dataset.suggestedCrop = String(Boolean(usingPreview && preparation.suggested_preview_crop));
   image.onerror = usingPreview ? function () {
     image.onerror = null;
@@ -1070,7 +1088,9 @@ async function collectAgentIdFindings(sources, expected, job) {
   var photos = sources.map(async function (side) {
     try {
       var options = { referrerPolicy: "no-referrer", signal: job.controller.signal };
-      var response = await withAgentReadTimeout(fetch(side.url, options), 30000);
+      var url = secureAccountSessions ? await dbGetDocumentLink(side.url) : side.url;
+      if (!url) return null;
+      var response = await withAgentReadTimeout(fetch(url, options), 30000);
       if (!response.ok) return null;
       return await withAgentReadTimeout(response.blob(), 30000);
     } catch (error) {
@@ -1696,6 +1716,19 @@ async function renderDetailModalContent(updateResultsOnly) {
   var displayedFrontUrl = rawFrontUrl;
   var idBackPhotoUrl = photoData.id_back_image_url || photoData.id_back_path || "";
   var displayedBackUrl = idBackPhotoUrl;
+  var providerProofUrl = "";
+  if (secureAccountSessions) {
+    const requestedCopy = activePhotoCopyMode;
+    const links = await Promise.allSettled([
+      dbGetDocumentLink(frontIdPhotoUrl), dbGetDocumentLink(idBackPhotoUrl),
+      dbGetDocumentLink(app.encoding_proof_url)
+    ]);
+    if (activeDetailAppId !== app.id || activePhotoCopyMode !== requestedCopy) return;
+    displayedFrontUrl = rawFrontUrl = links[0].status === "fulfilled" && links[0].value
+      ? links[0].value : "/api/assets/black-logo-white-mode.png";
+    displayedBackUrl = links[1].status === "fulfilled" ? links[1].value || "" : "";
+    providerProofUrl = links[2].status === "fulfilled" ? links[2].value || "" : "";
+  }
 
   var currentSt = app.status || "Under Agent Review";
   var selectedReqStatus = (currentSt === "Approved" || currentSt === "Rejected" || currentSt === "Encoding" || currentSt === "Under Agent Review")
@@ -1831,7 +1864,8 @@ async function renderDetailModalContent(updateResultsOnly) {
         '<div class="field" style="margin-bottom:0">' +
           '<label>Encoding Proof Screenshot (Optional)</label>' +
           '<input type="file" accept="image/*" onchange="onEncodingProofPick(this)" />' +
-          (app.encoding_proof_url ? '<div style="margin-top:4px"><span class="badge badge-green">Proof Attached</span></div>' : '') +
+          (app.encoding_proof_url ? '<div style="margin-top:4px"><span class="badge badge-green">Proof Attached</span>' +
+            (providerProofUrl ? ' <a target="_blank" rel="noopener noreferrer" href="' + escapeHtml(providerProofUrl) + '">View proof</a>' : '') + '</div>' : '') +
         '</div>' +
       '</div>' +
       '<div class="field" style="margin-bottom:8px">' +
@@ -2053,10 +2087,12 @@ async function saveAgentDecision(newStatus) {
   var proofUrl = app.encoding_proof_url || "";
   if (pendingProofFile && typeof dbUploadDocument === "function") {
     var safeRefFolder = String(app.reference_no || app.ref_no || app.id || "proof").replace(/[^a-zA-Z0-9_-]/g, "_");
-    proofUrl = await dbUploadDocument(pendingProofFile, "applications/encoding-proofs/" + safeRefFolder, "encoding-proof");
+    proofUrl = secureAccountSessions
+      ? await secureDocumentUpload("provider-evidence", pendingProofFile, app.id)
+      : await dbUploadDocument(pendingProofFile, "applications/encoding-proofs/" + safeRefFolder, "encoding-proof");
     pendingProofFile = null;
     pendingProofDataUrl = "";
-  } else if (pendingProofDataUrl) {
+  } else if (pendingProofDataUrl && !secureAccountSessions) {
     proofUrl = pendingProofDataUrl;
     pendingProofDataUrl = "";
   }
@@ -2208,7 +2244,8 @@ async function downloadAgentIdPhoto(side) {
   var version = activePhotoCopyMode;
   var container = document.querySelector('#det-body [data-photo-container][data-photo-side="' + side + '"]');
   var imgEl = container ? container.querySelector("img") : null;
-  var url = imgEl?.dataset.suggestedCrop === "true" ? container.dataset.photo : imgEl?.src;
+  var url = imgEl?.dataset.suggestedCrop === "true"
+    ? container.dataset.originalPreview || container.dataset.photo : imgEl?.src;
   url = url || (side === "front" ? copy.id_image_url || copy.id_front_path : copy.id_back_image_url || copy.id_back_path);
   if (!url) return;
   try {

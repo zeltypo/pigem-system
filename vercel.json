@@ -2,7 +2,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 300,
-      "excludeFiles": "{web/**}"
+      "excludeFiles": "{web/**,tests/**,scripts/**,migrations/**}"
     }
   },
   "rewrites": [
@@ -23,6 +23,14 @@
       "destination": "/web/style.css"
     },
     {
+      "source": "/html/css/(.*)",
+      "destination": "/web/css/$1"
+    },
+    {
+      "source": "/css/(.*)",
+      "destination": "/web/css/$1"
+    },
+    {
       "source": "/html/js/(.*)",
       "destination": "/web/js/$1"
     },
@@ -39,11 +47,11 @@
       "destination": "/web/html/$1"
     },
     {
-      "source": "/(index|about|apply|privacy|login|activate|customer|staff-login|agent|manager|admin-login|admin|setup-accounts|agent-register)\\.html",
+      "source": "/(index|about|apply|privacy|login|activate|customer|staff-login|agent|manager|admin-login|admin|agent-register)\\.html",
       "destination": "/web/html/$1.html"
     },
     {
-      "source": "/(index|about|apply|privacy|login|activate|customer|staff-login|agent|manager|admin-login|admin|setup-accounts|agent-register)",
+      "source": "/(index|about|apply|privacy|login|activate|customer|staff-login|agent|manager|admin-login|admin|agent-register)",
       "destination": "/web/html/$1.html"
     }
   ]

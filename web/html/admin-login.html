@@ -8,7 +8,7 @@
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
   <title>Admin Login | PIGEM Combined Facilities Support Services</title>
 
-  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="../css/main.css">
 
   <script src="https://www.google.com/recaptcha/api.js" async defer></script>
 </head>
@@ -26,14 +26,6 @@
       <div class="center">
         <h2>Admin Login</h2>
         <p class="small muted mt" style="margin-top:4px;">Sign in to Technical Management System</p>
-      </div>
-
-      <div id="admin-provision-box" class="notice mt" hidden>
-        <b style="display:block; margin-bottom:4px;">First-Time System Setup</b>
-        No System Administrator account has been provisioned yet. Register the single Administrator account first to initialize internal accounts.
-        <div class="mt">
-          <a href="setup-accounts.html" class="btn btn-dark btn-full btn-small">Provision Admin Account &rarr;</a>
-        </div>
       </div>
 
       <div id="login-attempt-banner" class="notice bad mt" hidden></div>
@@ -69,6 +61,7 @@ window.SYSTEM = "admin";
   <script src="/api/config.js"></script>
   <script src="../js/config.js"></script>
 
+  <script src="../js/secure-access.js"></script>
   <script src="../js/db.js"></script>
 
   <script src="../js/api.js"></script>

@@ -93,6 +93,9 @@ async function openCustomerPhoneQrModal() {
   status.textContent = "Creating phone link…";
   stopCustomerPhoneQrPolling();
   try {
+    if (secureAccountSessions) {
+      session = { id: currentCustomer?.id, tok: await dbGetToken() };
+    }
     var link = await phoneTransfer("create", { mode: "correction", customer_id: session.id, credential: session.tok });
     if (selectedAppId !== applicationId || !button.isConnected) return;
     status.textContent = "";
@@ -436,7 +439,7 @@ function findMyApp(id) {
   return null;
 }
 
-function selectMyApp(id, showModal) {
+async function selectMyApp(id, showModal) {
   if (selectedAppId !== id) {
     stopCustomerPhoneQrPolling();
     _custQrLoadedUrls = { front: "", back: "" };
@@ -450,6 +453,12 @@ function selectMyApp(id, showModal) {
     var addrStr = [app.house_no, app.street, app.subdivision, app.barangay, app.city, app.province].filter(Boolean).join(", ");
     var frontImg = app.cropped_id_url || app.id_image_url || app.id_front_path || "";
     var backImg = app.cropped_back_url || app.id_back_image_url || app.id_back_path || "";
+    if (secureAccountSessions) {
+      const previews = await Promise.allSettled([dbGetDocumentLink(frontImg), dbGetDocumentLink(backImg)]);
+      if (selectedAppId !== id) return;
+      frontImg = previews[0].status === "fulfilled" ? previews[0].value : null;
+      backImg = previews[1].status === "fulfilled" ? previews[1].value : null;
+    }
     var modalHtml =
       '<div style="text-align:left;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:12px;">' +
@@ -859,10 +868,10 @@ async function submitCustomerCorrection(appId) {
     var ownerId = app.customer_id || (currentCustomer && currentCustomer.id);
     var refTag = app.reference_no || app.ref_no || "app";
     if (file) {
-      idUrl = await dbUploadIdPhoto(file, refTag + "-front-corrected", ownerId);
+      idUrl = await dbUploadIdPhoto(file, refTag + "-front-corrected", ownerId, app.id);
     }
     if (fileBack) {
-      idBackUrl = await dbUploadIdPhoto(fileBack, refTag + "-back-corrected", ownerId);
+      idBackUrl = await dbUploadIdPhoto(fileBack, refTag + "-back-corrected", ownerId, app.id);
     }
 
     var correctedSnapshot = {

@@ -5,10 +5,10 @@ import os
 import secrets
 import time
 import traceback
-from urllib.parse import urlsplit
 import httpx
 import _ai
 import _mailer
+import _s5_access
 
 def enabled():
     return all(os.getenv(key, "").strip() for key in (
@@ -44,19 +44,9 @@ def rpc(name, data=None):
     return response.json()
 
 def download_raw_photo(url):
-    allowed = urlsplit(os.environ["SUPABASE_URL"])
-    source = urlsplit(url or "")
-    prefix = "/storage/v1/object/public/documents/"
-    if source.scheme != "https" or source.netloc != allowed.netloc or not source.path.startswith(prefix):
-        raise ValueError("Unexpected document location")
-    data = bytearray()
-    with httpx.stream("GET", url, timeout=20, follow_redirects=False) as response:
-        response.raise_for_status()
-        for block in response.iter_bytes():
-            data.extend(block)
-            if len(data) > 12_000_000:
-                raise ValueError("Document exceeds screening size limit")
-    return bytes(data)
+    if not url:
+        raise ValueError("Missing document location")
+    return _s5_access.load_document(url)
 
 class ScreeningWorker:
     def report_stage(self, job, stage):
@@ -65,7 +55,7 @@ class ScreeningWorker:
         except httpx.HTTPError:
             pass
 
-    def prepare_preview(self, preparation, job_id, side):
+    def prepare_preview(self, preparation, job_id, side, application_id):
         data_url = preparation.pop("preview_data_url", "")
         if not data_url.startswith("data:image/jpeg;base64,"):
             return
@@ -76,7 +66,11 @@ class ScreeningWorker:
         try:
             response = httpx.post(f"{base}/storage/v1/object/documents/{path}", content=data, headers=headers, timeout=15)
             response.raise_for_status()
-            preparation["preview_data_url"] = f"{base}/storage/v1/object/public/documents/{path}"
+            registered = rpc("pigem_s5_confirm_legacy_document", {
+                "application_key": application_id, "object_key": path,
+            })
+            if registered:
+                preparation["preview_data_url"] = path
         except httpx.HTTPError:
             preparation["preview_data_url"] = ""
 
@@ -91,7 +85,7 @@ class ScreeningWorker:
         preparation = quality.get("preprocessed") or {}
         for side in ("front", "back"):
             if isinstance(preparation.get(side), dict):
-                self.prepare_preview(preparation[side], job["id"], side)
+                self.prepare_preview(preparation[side], job["id"], side, job["application_id"])
         guidance = result["ai"]
         labels = {"name": "Name", "birth_date": "Birth date", "id_number": "ID number"}
         statuses = {"match": "match", "mismatch": "difference"}

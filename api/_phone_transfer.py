@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from qrcode.image.svg import SvgPathFillImage
 
 import _screening_queue
+import _s5_access
 
 router = APIRouter(prefix="/api/phone-transfer")
 BUCKET = "pigem-phone-transfers"
@@ -124,6 +125,11 @@ def _require_token(token, modes):
 
 
 def _verify_customer(user_id, token):
+    if _s5_access.enabled():
+        actor = _s5_access.verified_actor("Bearer " + token)
+        if actor.role != "customer" or actor.profile_id != user_id:
+            raise HTTPException(403, "Phone transfer unavailable for this account.")
+        return
     if not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", user_id) or not re.fullmatch(r"[a-zA-Z0-9_-]{20,128}", token):
         raise HTTPException(401, "Sign in to send photos from your phone.")
     try:

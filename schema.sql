@@ -1,44 +1,13 @@
-
+-- Fresh Supabase database only. Preserve existing installations and use reviewed migrations there.
 BEGIN;
 
-
-DROP FUNCTION IF EXISTS public.pigem_provision_admin(text, text, text, text);
-DROP FUNCTION IF EXISTS public.pigem_create_screening_staff(text, text, text, text, text);
-DROP FUNCTION IF EXISTS public.pigem_screening_sign_in(text, text);
-DROP FUNCTION IF EXISTS public.pigem_screening_session(text, boolean);
-DROP FUNCTION IF EXISTS public.pigem_enqueue_screening(text, text);
-DROP FUNCTION IF EXISTS public.pigem_claim_screening();
-DROP FUNCTION IF EXISTS public.pigem_finish_screening(uuid, integer, jsonb);
-DROP FUNCTION IF EXISTS public.pigem_screening_progress(uuid, integer, text);
-
-DROP TABLE IF EXISTS
-  pigem_private.admin_setup,
-  pigem_private.screening_jobs,
-  pigem_private.screening_intake,
-  pigem_private.screening_staff
-CASCADE;
-
-DROP TABLE IF EXISTS
-  public.screenings,
-  public.documents,
-  public.corrections,
-  public.provider_updates,
-  public.applications,
-  public.agent_links,
-  public.notifications,
-  public.login_history,
-  public.system_logs,
-  public.system_settings,
-  public.website_content,
-  public.plans,
-  public.users,
-  public.qa_tester_sync
-CASCADE;
-
-DROP POLICY IF EXISTS "Allow public access to website-assets" ON storage.objects;
-DROP POLICY IF EXISTS "Allow access to documents" ON storage.objects;
-
-
+DO $$
+BEGIN
+  IF to_regclass('public.users') IS NOT NULL OR to_regclass('public.applications') IS NOT NULL THEN
+    RAISE EXCEPTION 'PIGEM tables already exist. Use a reviewed upgrade migration.';
+  END IF;
+END
+$$;
 
 CREATE TABLE public.users (
   id                  TEXT PRIMARY KEY,
@@ -48,14 +17,8 @@ CREATE TABLE public.users (
   role                TEXT NOT NULL DEFAULT 'customer'
                         CHECK (role IN ('admin', 'manager', 'agent', 'customer')),
   phone               TEXT,
-  password_hash       TEXT,
-  password_changed_at TIMESTAMPTZ DEFAULT now(),
-  password_history    JSONB NOT NULL DEFAULT '[]'::jsonb,
-  session_token       TEXT,
   active              BOOLEAN NOT NULL DEFAULT true,
   activated           BOOLEAN NOT NULL DEFAULT true,
-  activation_code     TEXT,
-  reset_code          TEXT,
   avatar_url          TEXT,
   intro               TEXT,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -333,53 +296,30 @@ ALTER TABLE public.notifications    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.login_history    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.system_logs      ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Allow all on users"            ON public.users            FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on plans"            ON public.plans            FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on system_settings"  ON public.system_settings  FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on website_content"  ON public.website_content  FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on agent_links"      ON public.agent_links      FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on applications"     ON public.applications     FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on documents"        ON public.documents        FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on screenings"       ON public.screenings       FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on corrections"      ON public.corrections      FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on provider_updates" ON public.provider_updates FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on notifications"    ON public.notifications    FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on login_history"    ON public.login_history    FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow all on system_logs"      ON public.system_logs      FOR ALL USING (true) WITH CHECK (true);
+REVOKE ALL ON public.users, public.plans, public.system_settings, public.website_content,
+  public.agent_links, public.applications, public.documents, public.screenings,
+  public.corrections, public.provider_updates, public.notifications,
+  public.login_history, public.system_logs FROM PUBLIC, anon, authenticated;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.users, public.plans, public.system_settings, public.website_content,
   public.agent_links, public.applications, public.documents, public.screenings,
   public.corrections, public.provider_updates, public.notifications,
-  public.login_history, public.system_logs
-TO anon, authenticated, service_role;
+  public.login_history, public.system_logs TO service_role;
 
-GRANT USAGE, SELECT ON SEQUENCE
-  public.agent_links_id_seq, public.documents_id_seq, public.screenings_id_seq,
+REVOKE ALL ON SEQUENCE public.agent_links_id_seq, public.documents_id_seq, public.screenings_id_seq,
   public.corrections_id_seq, public.provider_updates_id_seq,
   public.notifications_id_seq, public.login_history_id_seq, public.system_logs_id_seq
-TO anon, authenticated, service_role;
+FROM PUBLIC, anon, authenticated;
 
-
+GRANT USAGE, SELECT ON SEQUENCE public.agent_links_id_seq, public.documents_id_seq, public.screenings_id_seq,
+  public.corrections_id_seq, public.provider_updates_id_seq,
+  public.notifications_id_seq, public.login_history_id_seq, public.system_logs_id_seq
+TO service_role;
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit) VALUES
   ('website-assets', 'website-assets', true, 52428800),
-  ('documents',      'documents',      true, 52428800)
-ON CONFLICT (id) DO UPDATE
-SET public          = EXCLUDED.public,
-    file_size_limit = EXCLUDED.file_size_limit;
-
-CREATE POLICY "Allow public access to website-assets"
-  ON storage.objects FOR ALL
-  USING (bucket_id = 'website-assets')
-  WITH CHECK (bucket_id = 'website-assets');
-
-CREATE POLICY "Allow access to documents"
-  ON storage.objects FOR ALL
-  USING (bucket_id = 'documents')
-  WITH CHECK (bucket_id = 'documents');
-
-
+  ('documents',      'documents',      false, 52428800);
 
 INSERT INTO public.plans (id, name, speed, price, tag, featured, active) VALUES
   ('1000', 'Plan 1000', 100, 1000.00, 'Fiber for your home', false, true),
@@ -399,185 +339,9 @@ INSERT INTO public.website_content (id, data) VALUES (
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
+-- The private schema holds the worker queue and ownership bindings.
 CREATE SCHEMA IF NOT EXISTS pigem_private;
 REVOKE ALL ON SCHEMA pigem_private FROM PUBLIC, anon, authenticated;
-
-CREATE TABLE IF NOT EXISTS pigem_private.screening_staff (
-  username       text PRIMARY KEY CHECK (username = lower(username)),
-  staff_id       text NOT NULL UNIQUE,
-  role           text NOT NULL CHECK (role IN ('admin', 'agent', 'manager')),
-  password_hash  text NOT NULL,
-  active         boolean NOT NULL DEFAULT true,
-  attempts       integer NOT NULL DEFAULT 0,
-  attempt_window timestamptz NOT NULL DEFAULT now(),
-  token_hash     text,
-  expires_at     timestamptz
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS screening_staff_token_hash
-  ON pigem_private.screening_staff (token_hash)
-  WHERE token_hash IS NOT NULL;
-
-REVOKE ALL ON pigem_private.screening_staff FROM PUBLIC, anon, authenticated;
-
-
-CREATE OR REPLACE FUNCTION public.pigem_screening_sign_in(
-  login_username text,
-  login_password text
-)
-RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
-AS $function$
-DECLARE
-  staff pigem_private.screening_staff%ROWTYPE;
-  token text;
-BEGIN
-  IF login_username IS NULL OR length(login_username) NOT BETWEEN 3 AND 30 THEN
-    RETURN NULL;
-  END IF;
-
-  SELECT * INTO staff
-  FROM pigem_private.screening_staff
-  WHERE username = lower(login_username)
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN NULL;
-  END IF;
-
-  IF NOT staff.active THEN
-    RETURN jsonb_build_object('enrolled', true, 'reason', 'disabled');
-  END IF;
-
-  IF staff.attempt_window < now() - interval '30 minutes' THEN
-    staff.attempt_window := now();
-    staff.attempts := 0;
-  END IF;
-
-  IF staff.attempts >= 5 THEN
-    RETURN jsonb_build_object('enrolled', true, 'reason', 'locked', 'locked_until', staff.attempt_window + interval '30 minutes');
-  END IF;
-
-  IF login_password IS NULL
-     OR octet_length(login_password) NOT BETWEEN 1 AND 72
-     OR extensions.crypt(login_password, staff.password_hash) IS DISTINCT FROM staff.password_hash THEN
-    UPDATE pigem_private.screening_staff
-    SET attempts       = staff.attempts + 1,
-        attempt_window = CASE WHEN staff.attempts + 1 >= 5 THEN now() ELSE staff.attempt_window END
-    WHERE username = staff.username;
-
-    IF staff.attempts + 1 >= 5 THEN
-      RETURN jsonb_build_object('enrolled', true, 'reason', 'locked', 'locked_until', now() + interval '30 minutes');
-    END IF;
-    RETURN jsonb_build_object('enrolled', true, 'reason', 'wrong_password');
-  END IF;
-
-  token := 'pigem_staff_' || encode(extensions.gen_random_bytes(32), 'hex');
-
-  UPDATE pigem_private.screening_staff
-  SET attempts       = 0,
-      attempt_window = now(),
-      token_hash     = encode(extensions.digest(token, 'sha256'), 'hex'),
-      expires_at     = now() + interval '2 hours'
-  WHERE username = staff.username;
-
-  RETURN jsonb_build_object(
-    'token',    token,
-    'staff_id', staff.staff_id,
-    'role',     staff.role
-  );
-END;
-$function$;
-
-
-CREATE OR REPLACE FUNCTION public.pigem_screening_session(
-  session_token  text,
-  revoke_session boolean DEFAULT false
-)
-RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
-AS $function$
-DECLARE
-  staff pigem_private.screening_staff%ROWTYPE;
-BEGIN
-  IF session_token IS NULL OR session_token !~ '^pigem_staff_[0-9a-f]{64}$' THEN
-    RETURN NULL;
-  END IF;
-
-  SELECT * INTO staff
-  FROM pigem_private.screening_staff
-  WHERE token_hash = encode(extensions.digest(session_token, 'sha256'), 'hex')
-    AND active
-    AND expires_at > now();
-
-  IF NOT FOUND THEN
-    RETURN NULL;
-  END IF;
-
-  IF revoke_session THEN
-    UPDATE pigem_private.screening_staff
-    SET token_hash = NULL,
-        expires_at = NULL
-    WHERE username = staff.username
-      AND token_hash = staff.token_hash;
-    RETURN NULL;
-  END IF;
-
-  RETURN jsonb_build_object('id', staff.staff_id, 'role', staff.role);
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.pigem_screening_sign_in(text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.pigem_screening_session(text, boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pigem_screening_sign_in(text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_screening_session(text, boolean) TO anon, authenticated;
-
-
-CREATE OR REPLACE FUNCTION public.pigem_create_screening_staff(
-  admin_token    text,
-  staff_username text,
-  staff_name     text,
-  staff_password text,
-  staff_role     text
-)
-RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
-AS $function$
-DECLARE
-  new_id text;
-BEGIN
-  IF (public.pigem_screening_session(admin_token)->>'role') IS DISTINCT FROM 'admin' THEN
-    RAISE EXCEPTION 'Sign in with your verified Admin password to create staff.';
-  END IF;
-
-  IF staff_role IS NULL OR staff_role NOT IN ('agent', 'manager')
-     OR staff_username IS NULL OR staff_username !~ '^[A-Za-z0-9_.-]{3,30}$'
-     OR staff_name IS NULL OR length(trim(staff_name)) NOT BETWEEN 1 AND 200
-     OR staff_password IS NULL OR octet_length(staff_password) NOT BETWEEN 8 AND 72 THEN
-    RAISE EXCEPTION 'Check the staff details. Password must be 8 to 72 bytes.';
-  END IF;
-
-  new_id := gen_random_uuid()::text;
-
-  INSERT INTO public.users (id, username, full_name, role, active, activated)
-  VALUES (new_id, staff_username, trim(staff_name), staff_role, true, true);
-
-  INSERT INTO pigem_private.screening_staff (staff_id, username, role, password_hash)
-  VALUES (
-    new_id,
-    lower(staff_username),
-    staff_role,
-    extensions.crypt(staff_password, extensions.gen_salt('bf', 12))
-  );
-
-  RETURN jsonb_build_object('id', new_id, 'username', staff_username, 'role', staff_role);
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.pigem_create_screening_staff(text, text, text, text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pigem_create_screening_staff(text, text, text, text, text) TO anon, authenticated;
-
-
 
 CREATE TABLE pigem_private.screening_jobs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -772,78 +536,13 @@ GRANT EXECUTE ON FUNCTION public.pigem_screening_progress(uuid,integer,text) TO 
 
 
 
-CREATE TABLE pigem_private.admin_setup (
-  singleton  boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-  code_hash  text NOT NULL,
-  expires_at timestamptz NOT NULL
-);
-REVOKE ALL ON pigem_private.admin_setup FROM PUBLIC, anon, authenticated;
-
-CREATE OR REPLACE FUNCTION public.pigem_provision_admin(
-  setup_code     text,
-  admin_username text,
-  admin_name     text,
-  admin_password text
-)
-RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
-AS $function$
-DECLARE
-  setup  pigem_private.admin_setup%ROWTYPE;
-  new_id text;
-BEGIN
-  IF setup_code IS NULL OR setup_code !~ '^[0-9a-f]{48}$' THEN
-    RAISE EXCEPTION 'Enter the setup code returned by schema.sql.';
-  END IF;
-
-  IF admin_username IS NULL OR admin_username !~ '^[A-Za-z0-9_.]{3,30}$'
-     OR admin_name IS NULL OR length(trim(admin_name)) NOT BETWEEN 1 AND 200
-     OR admin_password IS NULL OR octet_length(admin_password) NOT BETWEEN 8 AND 72 THEN
-    RAISE EXCEPTION 'Check your Admin details. Password must be 8 to 72 bytes.';
-  END IF;
-
-  SELECT * INTO setup
-  FROM pigem_private.admin_setup
-  WHERE singleton
-  FOR UPDATE;
-
-  IF NOT FOUND
-     OR setup.expires_at <= now()
-     OR setup.code_hash <> encode(extensions.digest(setup_code, 'sha256'), 'hex') THEN
-    RAISE EXCEPTION 'The Admin setup code is invalid, expired, or already used.';
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM public.users WHERE role = 'admin') THEN
-    RAISE EXCEPTION 'An Admin account already exists.';
-  END IF;
-
-  new_id := gen_random_uuid()::text;
-
-  INSERT INTO public.users (id, username, full_name, role, active, activated)
-  VALUES (new_id, admin_username, trim(admin_name), 'admin', true, true);
-
-  INSERT INTO pigem_private.screening_staff (staff_id, username, role, password_hash)
-  VALUES (
-    new_id,
-    lower(admin_username),
-    'admin',
-    extensions.crypt(admin_password, extensions.gen_salt('bf', 12))
-  );
-
-  DELETE FROM pigem_private.admin_setup WHERE singleton;
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.pigem_provision_admin(text, text, text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pigem_provision_admin(text, text, text, text) TO anon, authenticated;
-
 -- Resolve an approved referral without returning personal profile records.
 CREATE OR REPLACE FUNCTION public.pigem_resolve_referral(referral_code text)
 RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
 AS $$
   SELECT jsonb_build_object('code', l.code, 'agent_id', u.id,
-    'assigned_agent', CASE WHEN coalesce(u.username,'')<>'' THEN '@'||ltrim(u.username,'@') ELSE u.email END)
+    'assigned_agent', '@'||ltrim(u.username,'@'))
   FROM public.agent_links l
   JOIN public.users u ON (l.agent_id=u.id OR (coalesce(u.username,'')<>'' AND lower(ltrim(coalesce(l.agent_email,''),'@'))=lower(ltrim(u.username,'@')))
     OR lower(l.agent_email)=lower(u.email))
@@ -854,84 +553,6 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.pigem_resolve_referral(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.pigem_resolve_referral(text) TO anon, authenticated;
-
--- Protect referral writes using the same active staff sessions as the rest of PIGEM.
--- Legacy staff can use their current portal session until migrated to verified staff credentials.
-CREATE OR REPLACE FUNCTION public.pigem_referral_actor(verified_token text, portal_token text)
-RETURNS text
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE actor jsonb; actor_id text;
-BEGIN
-  actor := public.pigem_screening_session(verified_token, false);
-  IF actor IS NOT NULL THEN RETURN actor->>'id'; END IF;
-  IF coalesce(portal_token,'')='' THEN RETURN NULL; END IF;
-  SELECT u.id INTO actor_id FROM public.users u
-  WHERE u.session_token=portal_token AND u.active AND u.role IN ('agent','manager')
-    AND NOT EXISTS (SELECT 1 FROM pigem_private.screening_staff s WHERE s.staff_id=u.id);
-  RETURN actor_id;
-END;
-$$;
-REVOKE ALL ON FUNCTION public.pigem_referral_actor(text,text) FROM PUBLIC, anon, authenticated;
-
-CREATE OR REPLACE FUNCTION public.pigem_release_claim(app_id text, verified_token text, portal_token text)
-RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE agent public.users%ROWTYPE;
-BEGIN
-  SELECT * INTO agent FROM public.users
-  WHERE id=public.pigem_referral_actor(verified_token,portal_token) AND active AND role='agent';
-  IF NOT FOUND THEN RAISE EXCEPTION 'Sign in as an agent to release a claim'; END IF;
-  UPDATE public.applications
-  SET assigned_agent=NULL,status='Pending Review',updated_at=now()
-  WHERE id=app_id AND status='Under Agent Review' AND (
-    (nullif(trim(agent.username),'') IS NOT NULL AND
-      lower(ltrim(trim(assigned_agent),'@'))=lower(ltrim(trim(agent.username),'@'))) OR
-    (nullif(trim(agent.email),'') IS NOT NULL AND lower(trim(assigned_agent))=lower(trim(agent.email)))
-  );
-  RETURN FOUND;
-END;
-$$;
-REVOKE ALL ON FUNCTION public.pigem_release_claim(text,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pigem_release_claim(text,text,text) TO anon, authenticated;
-
-CREATE OR REPLACE FUNCTION public.pigem_request_referral(verified_token text, portal_token text)
-RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE agent public.users%ROWTYPE; link public.agent_links%ROWTYPE; new_code text;
-BEGIN
-  SELECT * INTO agent FROM public.users WHERE id=public.pigem_referral_actor(verified_token,portal_token) AND active AND role='agent' FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Sign in as an agent to request a link'; END IF;
-  SELECT * INTO link FROM public.agent_links WHERE code LIKE 'REF-%' AND
-    (agent_id=agent.id OR lower(ltrim(coalesce(agent_email,''),'@'))=lower(ltrim(agent.username,'@')) OR lower(agent_email)=lower(agent.email))
-    ORDER BY active DESC, created_at ASC LIMIT 1;
-  IF FOUND THEN RETURN to_jsonb(link); END IF;
-  new_code := 'REF-'||upper(substr(encode(extensions.digest(agent.id,'sha256'),'hex'),1,24));
-  INSERT INTO public.agent_links(code,agent_id,agent_email,agent_name,active,note)
-  VALUES(new_code,agent.id,'@'||ltrim(agent.username,'@'),agent.full_name,false,'Requested') RETURNING * INTO link;
-  RETURN to_jsonb(link);
-END;
-$$;
-CREATE OR REPLACE FUNCTION public.pigem_approve_referral(referral_code text, verified_token text, portal_token text)
-RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id=public.pigem_referral_actor(verified_token,portal_token) AND active AND role='manager') THEN
-    RAISE EXCEPTION 'Sign in as a manager to approve a link';
-  END IF;
-  UPDATE public.agent_links SET active=true,note='Approved' WHERE code=referral_code AND code LIKE 'REF-%' AND NOT active;
-  RETURN FOUND;
-END;
-$$;
-REVOKE ALL ON FUNCTION public.pigem_request_referral(text,text), public.pigem_approve_referral(text,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pigem_request_referral(text,text), public.pigem_approve_referral(text,text,text) TO anon, authenticated;
-
--- Existing one-time registration invitations remain compatible; referral changes use the RPCs.
-DROP POLICY IF EXISTS "Allow all on agent_links" ON public.agent_links;
-DROP POLICY IF EXISTS "Read agent links" ON public.agent_links;
-DROP POLICY IF EXISTS "Manage registration invitations" ON public.agent_links;
-CREATE POLICY "Read agent links" ON public.agent_links FOR SELECT USING (true);
-CREATE POLICY "Manage registration invitations" ON public.agent_links FOR ALL
-USING (code LIKE 'INV-%') WITH CHECK (code LIKE 'INV-%');
 
 CREATE OR REPLACE FUNCTION public.pigem_assign_referral()
 RETURNS trigger
@@ -949,48 +570,228 @@ BEGIN
   RETURN NEW;
 END;
 $$;
-DROP TRIGGER IF EXISTS pigem_assign_referral ON public.applications;
 CREATE TRIGGER pigem_assign_referral BEFORE INSERT ON public.applications
 FOR EACH ROW EXECUTE FUNCTION public.pigem_assign_referral();
 
--- Remove only the known sample referral if it has no linked application.
-DELETE FROM public.agent_links l WHERE l.code='REF-CAV01' AND l.agent_email='agent@demo.test'
-AND NOT EXISTS (SELECT 1 FROM public.applications a WHERE a.agent_link_code=l.code);
+-- Verified Auth bindings and protected document ownership.
+CREATE TABLE pigem_private.account_bindings (
+    auth_user_id uuid PRIMARY KEY REFERENCES auth.users(id),
+    profile_id text NOT NULL UNIQUE REFERENCES public.users(id)
+);
 
-CREATE OR REPLACE FUNCTION public.pigem_change_verified_password(verified_token text, current_password text, new_password text)
-RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE actor jsonb; staff pigem_private.screening_staff%ROWTYPE;
+CREATE TABLE pigem_private.document_bindings (
+    object_path text PRIMARY KEY,
+    application_id text NOT NULL REFERENCES public.applications(id)
+);
+
+REVOKE ALL ON pigem_private.account_bindings, pigem_private.document_bindings
+    FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.pigem_s5_actor(auth_user uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+    SELECT jsonb_build_object('id', u.id, 'role', u.role, 'username', u.username,
+                              'email', u.email, 'full_name', u.full_name)
+    FROM pigem_private.account_bindings b
+    JOIN public.users u ON u.id = b.profile_id
+    JOIN auth.users a ON a.id = b.auth_user_id
+    WHERE b.auth_user_id = auth_user
+      AND u.active IS TRUE
+      AND u.activated IS TRUE
+      AND a.email_confirmed_at IS NOT NULL
+      AND a.is_anonymous IS NOT TRUE
+      AND u.role IN ('customer', 'agent', 'manager', 'admin')
+$$;
+
+CREATE FUNCTION public.pigem_s5_document_application(object_key text)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+    SELECT jsonb_build_object('id', a.id, 'customer_id', a.customer_id, 'status', a.status,
+                             'agent_id', a.agent_id, 'assigned_agent', a.assigned_agent)
+    FROM pigem_private.document_bindings d
+    JOIN public.applications a ON a.id = d.application_id
+    WHERE d.object_path = object_key
+$$;
+
+CREATE FUNCTION public.pigem_s5_sign_in_identity(login_identifier text, portal_roles text[])
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+    SELECT CASE WHEN count(*) = 1 THEN jsonb_build_object(
+        'id', min(a.id::text), 'email', min(a.email)) END
+    FROM pigem_private.account_bindings b
+    JOIN public.users u ON u.id = b.profile_id
+    JOIN auth.users a ON a.id = b.auth_user_id
+    WHERE u.active IS TRUE AND u.activated IS TRUE AND u.role = ANY(portal_roles)
+      AND a.email_confirmed_at IS NOT NULL AND a.is_anonymous IS NOT TRUE
+      AND (u.username = ltrim(login_identifier, '@')
+           OR (u.role = 'customer' AND lower(a.email) = lower(login_identifier)))
+$$;
+
+CREATE FUNCTION public.pigem_s5_register_document(application_key text, object_key text)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+    INSERT INTO pigem_private.document_bindings(object_path, application_id)
+    VALUES (object_key, application_key)
+$$;
+
+CREATE FUNCTION public.pigem_s5_confirm_legacy_document(application_key text, object_key text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
 BEGIN
-  actor := public.pigem_screening_session(verified_token,false);
-  IF actor IS NULL THEN RAISE EXCEPTION 'Sign in again to change your password'; END IF;
-  SELECT * INTO staff FROM pigem_private.screening_staff WHERE staff_id=actor->>'id' AND active FOR UPDATE;
-  IF NOT FOUND OR current_password IS NULL OR octet_length(current_password) NOT BETWEEN 1 AND 72
-    OR extensions.crypt(current_password,staff.password_hash) IS DISTINCT FROM staff.password_hash
-    THEN RAISE EXCEPTION 'Current password is incorrect'; END IF;
-  IF new_password IS NULL OR length(new_password)<8 OR octet_length(new_password)>72
-     OR new_password !~ '[A-Z]' OR new_password !~ '[a-z]' OR new_password !~ '[0-9]' OR new_password !~ '[^A-Za-z0-9]'
-    THEN RAISE EXCEPTION 'New password does not meet the password requirements'; END IF;
-  IF new_password=current_password THEN RAISE EXCEPTION 'Choose a different password'; END IF;
-  UPDATE pigem_private.screening_staff SET password_hash=extensions.crypt(new_password,extensions.gen_salt('bf',12))
-    WHERE staff_id=staff.staff_id;
-  UPDATE public.users SET password_changed_at=now() WHERE id=staff.staff_id;
-  RETURN true;
+    IF object_key IS NULL OR application_key IS NULL OR NOT EXISTS (
+        SELECT 1 FROM storage.objects WHERE bucket_id = 'documents' AND name = object_key
+    ) THEN
+        RETURN false;
+    END IF;
+    INSERT INTO pigem_private.document_bindings(object_path, application_id)
+    VALUES (object_key, application_key) ON CONFLICT (object_path) DO NOTHING;
+    RETURN EXISTS (
+        SELECT 1 FROM pigem_private.document_bindings d
+        WHERE d.object_path = object_key AND d.application_id = application_key
+    );
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.pigem_s5_actor(uuid),
+    public.pigem_s5_document_application(text), public.pigem_s5_register_document(text,text),
+    public.pigem_s5_sign_in_identity(text,text[]), public.pigem_s5_confirm_legacy_document(text,text)
+    FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_s5_actor(uuid),
+    public.pigem_s5_document_application(text), public.pigem_s5_register_document(text,text),
+    public.pigem_s5_sign_in_identity(text,text[]), public.pigem_s5_confirm_legacy_document(text,text)
+    TO service_role;
+
+-- The owner binds an explicitly selected and verified Supabase Auth account.
+CREATE FUNCTION public.pigem_owner_provision_admin(
+  admin_auth_user uuid,
+  admin_username text,
+  admin_name text
+)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+DECLARE
+  profile_id text := gen_random_uuid()::text;
+  verified_email text;
+BEGIN
+  IF admin_username IS NULL OR admin_username !~ '^[A-Za-z0-9_.]{3,30}$'
+     OR admin_name IS NULL OR length(btrim(admin_name)) NOT BETWEEN 1 AND 200 THEN
+    RAISE EXCEPTION 'Check the Admin username and name.';
+  END IF;
+
+  SELECT email INTO verified_email FROM auth.users
+  WHERE id = admin_auth_user AND email_confirmed_at IS NOT NULL AND is_anonymous IS NOT TRUE;
+  IF verified_email IS NULL THEN
+    RAISE EXCEPTION 'A verified Supabase Auth account is required.';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(73480315);
+  IF EXISTS (SELECT 1 FROM public.users WHERE role = 'admin') THEN
+    RAISE EXCEPTION 'An Admin already exists.';
+  END IF;
+
+  INSERT INTO public.users (id, username, email, full_name, role, active, activated)
+    VALUES (profile_id, admin_username, verified_email, btrim(admin_name), 'admin', true, true);
+  INSERT INTO pigem_private.account_bindings (auth_user_id, profile_id)
+    VALUES (admin_auth_user, profile_id);
+  RETURN profile_id;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.pigem_change_verified_password(text,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.pigem_change_verified_password(text,text,text) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.pigem_owner_provision_admin(uuid,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_owner_provision_admin(uuid,text,text) TO service_role;
+
+-- Browser access is limited to public content and records allowed by role.
+CREATE POLICY s5_public_read ON public.plans FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY s5_public_read ON public.website_content FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY public_system_settings ON public.system_settings FOR SELECT TO anon, authenticated USING (id = 'main');
+GRANT SELECT ON public.plans, public.website_content, public.system_settings TO anon, authenticated;
+
+CREATE FUNCTION public.pigem_s5_current_role()
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+    SELECT public.pigem_s5_actor(auth.uid())->>'role'
+$$;
+REVOKE ALL ON FUNCTION public.pigem_s5_current_role() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_s5_current_role() TO authenticated;
+
+CREATE POLICY manage_public_content ON public.website_content FOR ALL TO authenticated
+USING (id = 'main' AND (SELECT public.pigem_s5_current_role()) = 'manager')
+WITH CHECK (id = 'main' AND (SELECT public.pigem_s5_current_role()) = 'manager');
+CREATE POLICY manage_public_plans ON public.plans FOR ALL TO authenticated
+USING ((SELECT public.pigem_s5_current_role()) = 'manager')
+WITH CHECK ((SELECT public.pigem_s5_current_role()) = 'manager');
+CREATE POLICY manage_system_settings ON public.system_settings FOR ALL TO authenticated
+USING (id = 'main' AND (SELECT public.pigem_s5_current_role()) = 'admin')
+WITH CHECK (id = 'main' AND (SELECT public.pigem_s5_current_role()) = 'admin');
+GRANT INSERT, UPDATE ON public.website_content, public.plans, public.system_settings TO authenticated;
+
+CREATE FUNCTION public.pigem_s5_can_read_application(owner_id text, referral_id text, assignment text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+    SELECT coalesce(CASE actor->>'role'
+        WHEN 'customer' THEN owner_id = actor->>'id'
+        WHEN 'agent' THEN CASE WHEN nullif(btrim(assignment), '') IS NULL
+            THEN referral_id = actor->>'id'
+            ELSE lower(ltrim(btrim(assignment), '@')) IN (
+                lower(nullif(btrim(actor->>'username'), '')),
+                lower(nullif(btrim(actor->>'email'), '')))
+            END
+        WHEN 'manager' THEN true
+        WHEN 'admin' THEN true
+        ELSE false
+    END, false)
+    FROM (SELECT public.pigem_s5_actor(auth.uid()) AS actor) AS identity
+$$;
+REVOKE ALL ON FUNCTION public.pigem_s5_can_read_application(text,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_s5_can_read_application(text,text,text) TO authenticated;
+
+CREATE POLICY s5_scoped_applications ON public.applications FOR SELECT TO authenticated
+USING (public.pigem_s5_can_read_application(customer_id, agent_id, assigned_agent));
+CREATE POLICY read_agent_queue ON public.applications FOR SELECT TO authenticated
+USING ((SELECT public.pigem_s5_current_role()) = 'agent' AND status = 'Pending Review'
+       AND nullif(btrim(assigned_agent), '') IS NULL);
+GRANT SELECT ON public.applications TO authenticated;
+
+CREATE FUNCTION public.pigem_claim_application(application_key text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+DECLARE
+  actor jsonb := public.pigem_s5_actor(auth.uid());
+  username text := actor->>'username';
+BEGIN
+  IF actor->>'role' IS DISTINCT FROM 'agent' OR nullif(username, '') IS NULL THEN
+    RAISE EXCEPTION 'An Agent session is required.' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.applications AS a
+  SET assigned_agent = '@' || ltrim(username, '@'), status = 'Under Agent Review', updated_at = now()
+  WHERE a.id = application_key AND a.status = 'Pending Review'
+    AND (nullif(btrim(a.assigned_agent), '') IS NULL
+         OR public.pigem_s5_can_read_application(a.customer_id, a.agent_id, a.assigned_agent))
+    AND coalesce(a.screening->>'background_state', '') NOT IN ('queued', 'running');
+  RETURN FOUND;
+END
+$$;
+REVOKE ALL ON FUNCTION public.pigem_claim_application(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_claim_application(text) TO authenticated;
+
+CREATE POLICY s5_scoped_documents ON public.documents FOR SELECT TO authenticated
+USING (EXISTS (SELECT 1 FROM public.applications a WHERE a.id = documents.application_id));
+GRANT SELECT ON public.documents TO authenticated;
+
+CREATE POLICY read_application_screening ON public.screenings FOR SELECT TO authenticated
+USING (
+  (SELECT public.pigem_s5_current_role()) IN ('agent', 'manager', 'admin')
+  AND EXISTS (SELECT 1 FROM public.applications a WHERE a.id = screenings.application_id)
+);
+GRANT SELECT ON public.screenings TO authenticated;
+
+CREATE POLICY s5_assets_select ON storage.objects FOR SELECT TO authenticated
+USING (bucket_id = 'website-assets' AND (SELECT public.pigem_s5_current_role()) IN ('manager','admin'));
+CREATE POLICY s5_assets_insert ON storage.objects FOR INSERT TO authenticated
+WITH CHECK (bucket_id = 'website-assets' AND (SELECT public.pigem_s5_current_role()) IN ('manager','admin'));
+CREATE POLICY s5_assets_update ON storage.objects FOR UPDATE TO authenticated
+USING (bucket_id = 'website-assets' AND (SELECT public.pigem_s5_current_role()) IN ('manager','admin'))
+WITH CHECK (bucket_id = 'website-assets' AND (SELECT public.pigem_s5_current_role()) IN ('manager','admin'));
+CREATE POLICY s5_assets_delete ON storage.objects FOR DELETE TO authenticated
+USING (bucket_id = 'website-assets' AND (SELECT public.pigem_s5_current_role()) IN ('manager','admin'));
 
 COMMIT;
-
-
-WITH setup AS MATERIALIZED (
-  SELECT encode(extensions.gen_random_bytes(24), 'hex') AS code
-), saved AS (
-  INSERT INTO pigem_private.admin_setup (code_hash, expires_at)
-  SELECT encode(extensions.digest(code, 'sha256'), 'hex'), now() + interval '24 hours'
-  FROM setup
-  RETURNING singleton
-)
-SELECT setup.code AS admin_setup_code
-FROM setup CROSS JOIN saved;

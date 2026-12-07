@@ -1,4 +1,6 @@
 var loginCaptchaVerified = false;
+var secureLoginCaptchaToken = "";
+var secureRecoveryCaptchaToken = "";
 var loginCaptchaVersion = 0;
 var loginCaptchaWidget;
 var loginAttempts = 0;
@@ -49,6 +51,11 @@ var _recoveryState = {
 window.onLoginCaptchaVerified = async function (token) {
   var version = ++loginCaptchaVersion;
   loginCaptchaVerified = false;
+  if (secureAccountSessions) {
+    secureLoginCaptchaToken = token || "";
+    loginCaptchaVerified = Boolean(secureLoginCaptchaToken);
+    return;
+  }
   if (!token || typeof apiVerifyCaptcha !== "function") return;
   var status = document.getElementById("login-captcha-status");
   if (status) status.textContent = "Checking…";
@@ -62,6 +69,7 @@ window.onLoginCaptchaVerified = async function (token) {
 window.onLoginCaptchaExpired = function () {
   loginCaptchaVersion++;
   loginCaptchaVerified = false;
+  secureLoginCaptchaToken = "";
   var status = document.getElementById("login-captcha-status");
   if (status) status.textContent = "";
 };
@@ -127,14 +135,6 @@ function resetLoginFieldsAndCaptcha() {
   renderLoginCaptchaBox();
 }
 
-async function checkAdminProvisionState() {
-  if (window.SYSTEM !== "admin" || typeof dbHasAdminAccount !== "function") return;
-  var box = document.getElementById("admin-provision-box");
-  if (!box) return;
-  var hasAdmin = await dbHasAdminAccount();
-  box.hidden = Boolean(hasAdmin);
-}
-
 function showSessionReasonBanner() {
   var params = new URLSearchParams(window.location.search);
   var reason = String(params.get("reason") || "").toLowerCase();
@@ -170,7 +170,6 @@ window.addEventListener("DOMContentLoaded", function () {
   } catch (error) {}
   showSessionReasonBanner();
   renderLoginCaptchaBox();
-  checkAdminProvisionState();
   var idEl = document.getElementById("email");
   var pwEl = document.getElementById("password");
   if (idEl && typeof clearFieldError === "function") idEl.addEventListener("input", function () { clearFieldError("email"); });
@@ -345,7 +344,7 @@ async function handleLogin(event) {
   btn.textContent = "Signing in...";
 
   try {
-    var user = await dbSignIn(login.value, password);
+    var user = await dbSignIn(login.value, password, secureLoginCaptchaToken);
     try {
       if (window.SYSTEM === "customer") sessionStorage.setItem("pigem_show_application_updates", String(user.id));
       else localStorage.setItem("pigem_login_name_" + window.SYSTEM, login.value);
@@ -417,6 +416,28 @@ function switchRecoveryTab(tabName) {
 }
 
 function renderRecoveryStep1() {
+  if (secureAccountSessions) {
+    secureRecoveryCaptchaToken = "";
+    openPopup(
+      '<h3>Reset your password</h3><p>Enter your registered Gmail address. If it is linked to an account, we will send a reset link.</p>' +
+      '<label for="recovery-query-input">Registered Gmail address</label>' +
+      '<input id="recovery-query-input" type="email" autocomplete="email">' +
+      '<div id="secure-recovery-captcha" class="mt"></div>' +
+      '<button type="button" id="btn-recovery-send" class="btn btn-red mt" onclick="startRecoveryVerification()">Send reset link</button>',
+      {showCloseX: true, closeOnBackdrop: true}
+    );
+    var box = document.getElementById("secure-recovery-captcha");
+    try {
+      grecaptcha.render(box, {
+        sitekey: CONFIG.RECAPTCHA_SITE_KEY,
+        callback: token => { secureRecoveryCaptchaToken = token; },
+        "expired-callback": () => { secureRecoveryCaptchaToken = ""; }
+      });
+    } catch (error) {
+      box.textContent = "The security check could not load. Reopen password recovery to try again.";
+    }
+    return;
+  }
   var tab = (_recoveryState.tab === "username") ? "username" : "password";
   _recoveryState.tab = tab;
   var isPw = tab === "password";
@@ -478,6 +499,18 @@ async function startRecoveryVerification() {
   }
 
   try {
+    if (secureAccountSessions) {
+      if (!secureRecoveryCaptchaToken) throw new Error("Complete the security check first.");
+      var captcha = secureRecoveryCaptchaToken;
+      secureRecoveryCaptchaToken = "";
+      await secureAccountRequest("recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: query, captcha })
+      });
+      showAlert("Check your email", "If the address is linked to an account, a reset link will arrive by email.", "good");
+      return;
+    }
     var info = await dbFindAccountForRecovery(query, _recoveryState.tab);
     _recoveryState.account = info;
     _recoveryState.channel = "email";
@@ -499,6 +532,54 @@ async function startRecoveryVerification() {
     if (typeof setFieldError === "function") setFieldError("recovery-query-input", err.message || "Could not find a matching account.");
   }
 }
+
+function openSecureRecoveryCallback() {
+  if (!secureAccountSessions || window.SYSTEM !== "customer") return;
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const token = params.get("pigem_recovery");
+  if (!token) return;
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  openPopup(
+    '<h3>Create New Password</h3><form id="secure-recovery-form">' +
+    '<label for="rec-new-pw">New Password</label><input id="rec-new-pw" type="password" autocomplete="new-password" data-pw-check="1" required>' +
+    '<label for="rec-new-pw2">Confirm New Password</label><input id="rec-new-pw2" type="password" autocomplete="new-password" required>' +
+    '<p role="status" id="secure-recovery-status"></p><button class="btn btn-red" type="submit">Save New Password</button></form>',
+    {showCloseX: true, closeOnBackdrop: false}
+  );
+  const form = document.getElementById("secure-recovery-form");
+  const password = document.getElementById("rec-new-pw");
+  const confirm = document.getElementById("rec-new-pw2");
+  for (const input of [password, confirm]) {
+    input.addEventListener("input", () => validateRecoveryPasswordConfirmation(password, confirm));
+  }
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!validateRecoveryPasswordConfirmation(password, confirm)) return;
+    if (!isStrongPassword(password.value)) {
+      setFieldError(password, "Use at least 8 characters with uppercase, lowercase, number, and special symbol.");
+      return;
+    }
+    const button = form.querySelector("button");
+    button.disabled = true;
+    const client = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+      auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false}
+    });
+    try {
+      const recovery = await client.auth.verifyOtp({token_hash: token, type: "recovery"});
+      if (recovery.error || !recovery.data.session) throw new Error("Recovery link expired.");
+      const update = await client.auth.updateUser({password: password.value});
+      if (update.error) throw update.error;
+      showAlert("Password Updated", "Sign in using your new password.", "good");
+    } catch (error) {
+      const status = document.getElementById("secure-recovery-status");
+      if (status) status.textContent = "Could not complete password reset. Request a new link and try again.";
+    } finally {
+      await client.auth.signOut({scope: "local"}).catch(() => {});
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", openSecureRecoveryCallback);
 
 function renderRecoveryOtpPinModal(emailRes) {
   var info = _recoveryState.account;

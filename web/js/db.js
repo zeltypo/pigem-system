@@ -13,6 +13,7 @@ var sessionStore = SYSTEM === "staff" ? sessionStorage : localStorage;
 
 var IS_DEMO_MODE = false;
 var supabaseClient = null;
+var secureAccountSessions = window.PIGEM_CONFIG?.SECURE_ACCOUNT_SESSIONS === true;
 
 if (CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY && window.supabase) {
 
@@ -210,6 +211,11 @@ async function dbHasPublicCustomerSession() {
 }
 
 async function dbVerifyActiveSession(expectedUserId, allowedRoles, verifiedPair) {
+  if (secureAccountSessions) {
+    var actor = await secureCurrentUser();
+    return { valid: Boolean(actor && (!expectedUserId || actor.id === expectedUserId) &&
+      (!allowedRoles || allowedRoles.includes(actor.role))), reason: actor ? "" : "disabled" };
+  }
   if (typeof allowedRoles === "string") allowedRoles = [allowedRoles];
   var pair = verifiedPair || getActiveSessionPair(allowedRoles);
   var currentId = expectedUserId || pair.id;
@@ -394,6 +400,7 @@ function getLoginPage() {
 }
 
 async function dbGetCurrentUser(allowCustomerAuth, signingOut) {
+  if (secureAccountSessions) return secureCurrentUser();
   var pair = getActiveSessionPair(window.PORTAL_ALLOWED_ROLES || null);
   var currentId = pair.id;
   var allowedForSystem = SYSTEM_ROLES[SYSTEM] || null;
@@ -495,7 +502,24 @@ async function dbGetCurrentUser(allowCustomerAuth, signingOut) {
   return res.data;
 }
 
-async function dbSignIn(identifier, password) {
+async function dbSignIn(identifier, password, captcha) {
+  if (secureAccountSessions) {
+    var tokens = await secureAccountRequest("sign-in", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier, password, captcha, portal: SYSTEM })
+    });
+    var session = await supabaseClient.auth.setSession(tokens);
+    if (session.error) throw new Error("Unable to start a verified session.");
+    try {
+      var actor = await secureCurrentUser();
+      if (actor) return actor;
+      throw new Error("Account access is unavailable.");
+    } catch (error) {
+      await supabaseClient.auth.signOut({ scope: "local" });
+      throw error;
+    }
+  }
   var rawInput = String(identifier || "").trim();
   var cleanInput = rawInput.toLowerCase();
   if (!cleanInput) {
@@ -697,6 +721,11 @@ async function dbSignIn(identifier, password) {
 }
 
 async function dbSignOut(clearServerToken) {
+  if (secureAccountSessions) {
+    var result = await supabaseClient.auth.signOut({ scope: "local" });
+    if (result.error) throw new Error("Unable to sign out. Please try again.");
+    return;
+  }
   var pair = getActiveSessionPair(window.PORTAL_ALLOWED_ROLES || null);
   var role = SYSTEM === "staff" ? sessionStorage.getItem(SESSION_KEY + "_role") : SYSTEM;
   var user;
@@ -757,6 +786,7 @@ async function dbResetPassword(email) {
 }
 
 async function dbGetScreeningToken() {
+  if (secureAccountSessions) return dbGetToken();
   return sessionStorage.getItem("pigem_verified_screening_token") || await dbGetToken();
 }
 
@@ -764,6 +794,7 @@ async function dbGetToken() {
   if (IS_DEMO_MODE) return "";
   var res = await supabaseClient.auth.getSession();
   var session = res.data.session;
+  if (secureAccountSessions) return session?.access_token || "";
   if (session && SYSTEM === "staff") {
     var role = session.user && session.user.app_metadata && session.user.app_metadata.role;
     var currentUser = await dbGetCurrentUser();
@@ -776,6 +807,12 @@ async function dbGetToken() {
 async function checkPageAccess(allowedRoles) {
   if (typeof allowedRoles === "string") allowedRoles = [allowedRoles];
   window.PORTAL_ALLOWED_ROLES = allowedRoles;
+  if (secureAccountSessions) {
+    var actor = await secureCurrentUser();
+    if (actor && allowedRoles.includes(actor.role)) return actor;
+    window.location.replace(getLoginPage());
+    return null;
+  }
   var pair = getActiveSessionPair(allowedRoles);
   if (pair.id && typeof dbVerifyActiveSession === "function") {
     var chk = await dbVerifyActiveSession(pair.id, allowedRoles);
@@ -1386,6 +1423,11 @@ async function dbCreateDocumentRecord(appId, docPayload) {
 }
 
 async function dbClaimApplication(appId, staffId, expectedAssignee, expectedStatus) {
+  if (secureAccountSessions) {
+    var result = await supabaseClient.rpc("pigem_claim_application", { application_key: appId });
+    if (result.error) throw result.error;
+    return result.data === true;
+  }
   var status = expectedStatus === "Needs Correction" ? expectedStatus : "Pending Review";
   var changes = { assigned_agent: staffId, status: status === "Needs Correction" ? status : "Under Agent Review", updated_at: new Date().toISOString() };
   if (IS_DEMO_MODE) {
@@ -1537,6 +1579,17 @@ async function dbUploadDocument(file, folder, label) {
 
 async function dbGetDocumentLink(path) {
   if (!path) return null;
+  if (secureAccountSessions) {
+    var token = await dbGetToken();
+    if (!token) return null;
+    var response = await fetch("/api/documents/link", {
+      method: "POST",
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ path })
+    });
+    return response.ok ? (await response.json()).url : null;
+  }
   if (path.indexOf("data:") === 0 || path.indexOf("http") === 0 || IS_DEMO_MODE) return path;
   for (var b = 0; b < DOCUMENT_BUCKETS.length; b++) {
     try {
@@ -2536,7 +2589,8 @@ async function dbListApplicationsForCustomer(customerOrEmail) {
   return results;
 }
 
-async function dbUploadIdPhoto(file, label, customerId) {
+async function dbUploadIdPhoto(file, label, customerId, applicationId) {
+  if (secureAccountSessions) return secureDocumentUpload("correction", file, applicationId);
   return await dbUploadDocument(file, "corrected", label || "id-update");
 }
 
@@ -2802,24 +2856,9 @@ async function dbGetUsers() {
   return await dbListProfiles();
 }
 
-async function dbHasAdminAccount() {
-  if (IS_DEMO_MODE) {
-    var demoList = getDemoUsers();
-    for (var i = 0; i < demoList.length; i++) {
-      if (demoList[i].role === "admin") return true;
-    }
-    return false;
-  }
-  try {
-    var res = await supabaseClient.from("users").select("id").eq("role", "admin").limit(1);
-    return Boolean(res.data && res.data.length > 0);
-  } catch (e) {
-    return false;
-  }
-}
-
 async function dbCreateUserAccount(fullName, email, password, role, username) {
   var targetRole = role || "agent";
+  if (targetRole === "admin") throw new Error("The project owner sets up the first Admin.");
   var cleanEmail = email ? String(email).trim().toLowerCase() : null;
   var cleanUsername = String(username || "").trim().replace(/^@/, "");
 
@@ -2843,13 +2882,6 @@ async function dbCreateUserAccount(fullName, email, password, role, username) {
     }
   } else {
     cleanUsername = await dbGenerateUniqueUsername(fullName, cleanEmail || fullName);
-  }
-
-  if (targetRole === "admin") {
-    var alreadyHasAdmin = await dbHasAdminAccount();
-    if (alreadyHasAdmin) {
-      throw new Error("Only one System Administrator account is permitted in the system.");
-    }
   }
 
   if (SYSTEM === "admin" && !IS_DEMO_MODE && supabaseClient && ["agent", "manager"].includes(targetRole)) {
