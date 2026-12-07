@@ -1778,6 +1778,7 @@ async function performApplicationSubmission() {
       id_type: idType,
       id_number: idNumber,
       remarks: document.getElementById("remarks").value.trim(),
+      agree_sub: document.getElementById("agree_sub").checked,
       agree_tu: document.getElementById("agree_tu").checked,
       screening: screening
     });

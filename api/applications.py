@@ -51,9 +51,22 @@ def submit(user, data, front, back, version=None, answers=None, additional=None,
             if type(value) not in (int, float) or not -maximum <= value <= maximum:
                 raise HTTPException(422, "Check the installation location.")
             row[key] = value
-    required = ("first_name", "last_name", "birth_date", "phone", "id_type", "id_number", "plan")
-    if any(not row.get(field) for field in required) or data.get("agree_tu") is not True:
-        raise HTTPException(422, "Complete the required fields and agreement.")
+    required = {
+        "first_name": "first name",
+        "last_name": "last name",
+        "birth_date": "birth date",
+        "phone": "mobile number",
+        "id_type": "ID type",
+        "id_number": "ID number",
+        "plan": "internet plan",
+    }
+    missing = [label for field, label in required.items() if not row.get(field)]
+    if missing:
+        raise HTTPException(422, "Complete these required fields: " + ", ".join(missing) + ".")
+    if data.get("agree_sub") is not True:
+        raise HTTPException(422, "Accept the Subscriber Certificate and Terms of Service before submitting.")
+    row["agree_sub"] = True
+    row["agree_tu"] = data.get("agree_tu") is True
 
     if site_content.rpc("pigem_maintenance_active"):
         raise HTTPException(503, "New submissions are paused for maintenance. Your draft remains on this page.")

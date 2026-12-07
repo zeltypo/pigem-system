@@ -865,7 +865,7 @@ BEGIN
     form.birth_date, form.phone, form.phone_alt, account_email, form.house_no, form.house_suffix, form.unit_no, form.unit_type,
     form.floor_no, form.building_name, form.street, form.subdivision, form.barangay, form.city, form.province, form.landmark,
     form.address_line, form.lat, form.lng, form.id_type, form.id_number, front_key, back_key, front_key, back_key, form.remarks,
-    true, details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key),
+    coalesce(form.agree_tu, false), details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key),
     details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key,'email',account_email),
     form.plan, (SELECT name FROM public.plans WHERE id=form.plan),
     concat_ws(' ', form.first_name, nullif(nullif(form.middle_name, 'N/A'), ''), form.last_name)
@@ -1616,7 +1616,7 @@ BEGIN
     form.birth_date, form.phone, form.phone_alt, account_email, form.house_no, form.house_suffix, form.unit_no, form.unit_type,
     form.floor_no, form.building_name, form.street, form.subdivision, form.barangay, form.city, form.province, form.landmark,
     form.address_line, form.lat, form.lng, form.id_type, form.id_number, front_key, back_key, front_key, back_key, form.remarks,
-    true, details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key),
+    coalesce(form.agree_tu, false), details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key),
     details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key,'email',account_email),
     form.plan, (SELECT name FROM public.plans WHERE id=form.plan),
     concat_ws(' ', form.first_name, nullif(nullif(form.middle_name, 'N/A'), ''), form.last_name)
