@@ -1,0 +1,5 @@
+.agent-referral-card { margin-bottom: 14px; }
+.agent-referral-card h3 { margin: 0 0 5px; }
+.agent-referral-card p { margin: 0 0 12px; }
+.agent-referral-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.agent-referral-controls input { flex: 1 1 220px; min-width: 0; max-width: 100%; }

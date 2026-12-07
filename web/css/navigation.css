@@ -1,0 +1,38 @@
+.back-to-top {
+  position: fixed;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 49;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 21px;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 22%);
+}
+.back-to-top[hidden] { display: none; }
+@media (min-width: 641px) {
+  .back-to-top-phone-only { display: none; }
+}
+
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  z-index: 250;
+  padding: 10px 16px;
+  transform: translateY(-150%);
+  background: var(--card);
+  color: var(--text);
+  border: 2px solid var(--text);
+  border-radius: 8px;
+}
+.skip-link:focus { transform: none; }
+#account-help, #my-applications { scroll-margin-top: 132px; }
+#account-help { margin-top: 10px; }
+#account-help p a, .login-help a { text-decoration: underline; }
+.captcha-inline { min-width: 0; margin-bottom: 10px; }
+.captcha-inline :is(#apply-captcha-box, #login-captcha-box) { min-height: 78px; }
+.captcha-inline p:empty, #apply-phone-status:empty, #cust-phone-status:empty { display: none; }
+.upload-instructions > summary { cursor: pointer; font-weight: 700; }
+.phone-transfer-code { display: block; width: min(220px, 100%); height: auto; margin: 12px auto; }

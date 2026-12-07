@@ -1,0 +1,9 @@
+.customer-notification-detail {
+  position: fixed; inset: 0; margin: auto; width: min(530px, calc(100vw - 24px)); max-height: min(80dvh, 640px);
+  padding: clamp(14px, 3vw, 24px); overflow: auto; overflow-wrap: anywhere; background: var(--card); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--portal-shadow);
+}
+.customer-notification-detail::backdrop { background: #101c2c99; }
+.customer-notification-detail form { display: flex; justify-content: flex-end; }
+.customer-notification-detail h2 { margin: 4px 0; font-size: 19px; }
+[data-notification-message] { white-space: pre-wrap; }
