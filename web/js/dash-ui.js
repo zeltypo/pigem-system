@@ -252,6 +252,37 @@ async function loadDashNotifications(user) {
 }
 
 var _expandedNotifIndex = -1;
+let notificationPage = 0;
+const notificationPageSize = 10;
+let notificationSearch = "";
+let notificationFilter = "";
+
+function notificationCategory(item) {
+  if (item.event_key?.startsWith("announcement:")) return "Announcement";
+  if (item.target_id && (item.target_tab === "tab-apps" || item.title?.startsWith("Application"))) return "Application";
+  return "Account and system";
+}
+
+function filterNotifications() {
+  notificationSearch = document.getElementById("notification-search").value;
+  notificationFilter = document.getElementById("notification-filter").value;
+  notificationPage = 0;
+  renderNotifBellState();
+  document.getElementById("notification-search").focus();
+}
+
+function changeNotificationPage(step) {
+  notificationPage += step;
+  renderNotifBellState();
+  document.querySelector("#notif-list [data-notification-page='" + step + "']:not(:disabled)")?.focus();
+}
+
+function applicationNotificationBadge(item) {
+  if (!item.target_id || item.target_tab !== "tab-apps") return "";
+  const match = /^Application (Approved|Rejected|Encoding)(?:\s|$)/.exec(item.title || "");
+  if (match) return statusBadge(match[1]);
+  return /^Update Needed for Application\b/.test(item.title || "") ? statusBadge("Needs Correction") : "";
+}
 
 function renderNotifBellState() {
   var countEl = document.getElementById("notif-count");
@@ -274,21 +305,31 @@ function renderNotifBellState() {
         bodyEl.innerHTML = empty;
       }
     } else {
-      var h = "";
+      var h = '<div class="content-editor-grid"><label>Search notifications<input id="notification-search" type="search" value="' +
+        escapeHtml(notificationSearch) + '" onchange="filterNotifications()"></label><label>Category<select id="notification-filter" onchange="filterNotifications()">' +
+        ["", "Unread", "Application", "Announcement", "Account and system"].map(value => '<option' +
+          (value === notificationFilter ? ' selected' : '') + ' value="' + value + '">' + (value || "All categories") + '</option>').join("") + '</select></label></div>';
+      const query = notificationSearch.trim().toLowerCase();
+      const matching = dashNotifItems.map((item,index) => ({item,index})).filter(({item}) =>
+        (!query || ((item.title || "") + " " + (item.message || "")).toLowerCase().includes(query)) &&
+        (!notificationFilter || (notificationFilter === "Unread" ? !item.is_read : notificationCategory(item) === notificationFilter)));
+      if (!matching.length) h += '<p class="muted" role="status">No notifications match these filters.</p>';
       if (unreadCount > 0) {
         h += '<div style="display:flex; justify-content:space-between; align-items:center; padding:0 2px 10px; margin-bottom:6px; border-bottom:1px solid var(--line); font-size:12px;">' +
           '<span class="muted"><b>' + unreadCount + '</b> unread notification' + (unreadCount === 1 ? '' : 's') + '</span>' +
           '<button type="button" class="link-btn" style="font-size:12px;" onclick="markAllDashNotificationsRead()">Mark all as read</button>' +
         '</div>';
       }
-      for (var i = 0; i < dashNotifItems.length; i++) {
-        var n = dashNotifItems[i];
+      const pages = Math.max(1, Math.ceil(matching.length / notificationPageSize));
+      notificationPage = Math.min(pages - 1, Math.max(0, notificationPage));
+      const start = notificationPage * notificationPageSize;
+      for (const {item:n, index:i} of matching.slice(start, start + notificationPageSize)) {
         var isUnread = !n.is_read;
         if (dashCurrentUser?.role === "customer") {
           h += '<button type="button" class="portal-panel-action notif-item-clickable' + (isUnread ? ' notif-unread' : '') +
             '" data-customer-notification="' + i + '" onclick="onNotificationItemClick(' + i + ', true, this)"><strong>' + escapeHtml(n.title || "Notification") +
-            '</strong><small>' + escapeHtml(formatDate(n.created_at)) + (isUnread ? ' · Unread' : '') +
-            '</small><span>View notification</span></button>';
+            '</strong>' + applicationNotificationBadge(n) + '<small>' + escapeHtml(formatDate(n.created_at)) + (isUnread ? ' · Unread' : '') +
+            '</small><span>' + notificationCategory(n) + ' · View notification</span></button>';
           continue;
         }
         var isExpanded = (_expandedNotifIndex === i);
@@ -297,15 +338,22 @@ function renderNotifBellState() {
             '<b style="font-size:13px; color:var(--text);">' + escapeHtml(staffNotificationText(n.title)) + '</b>' +
             (isUnread ? '<span class="notif-unread-dot" title="Unread"></span>' : '<span class="muted" style="font-size:10.5px;">Read</span>') +
           '</div>' +
-          '<div style="line-height:1.5; font-size:12.5px; color:var(--muted);' + (isExpanded ? ' white-space:pre-wrap; color:var(--text); margin-top:4px; padding:8px 10px; background:var(--soft); border-radius:6px;' : '') + '">' + autoLinkUrls(staffNotificationText(n.message)) + '</div>' +
+          '<div style="line-height:1.5; font-size:12.5px; color:var(--muted);' + (isExpanded ? ' white-space:pre-wrap; color:var(--text); margin-top:4px; padding:8px 10px; background:var(--soft); border-radius:6px;' : '') + '">' + autoLinkUrls(staffNotificationText(n.message)) + '</div>' + applicationNotificationBadge(n) +
           '<div class="muted" style="font-size:11px; margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
-            '<span>' + formatDate(n.created_at) + '</span>' +
+            '<span>' + notificationCategory(n) + ' · ' + formatDate(n.created_at) + '</span>' +
             '<span style="display:inline-flex; gap:10px; align-items:center;">' +
               '<button type="button" class="link-btn" style="font-size:11.5px; font-weight:700;" onclick="event.stopPropagation(); onNotificationItemClick(' + i + ', false)">' + (isExpanded ? 'Hide Details' : 'View') + '</button>' +
               '<button type="button" class="link-btn" style="font-size:11.5px; font-weight:700; color:var(--red);" onclick="event.stopPropagation(); onNotificationItemClick(' + i + ', true)">Go to Record &rarr;</button>' +
             '</span>' +
           '</div>' +
           '</div>';
+      }
+      if (pages > 1) {
+        h += '<div class="application-pager"><p role="status">Page ' + (notificationPage + 1) + ' of ' + pages +
+          '</p><div class="row"><button type="button" data-notification-page="-1" class="btn btn-outline btn-sm" onclick="changeNotificationPage(-1)"' +
+          (notificationPage === 0 ? ' disabled' : '') + '>Previous</button>' +
+          '<button type="button" data-notification-page="1" class="btn btn-outline btn-sm" onclick="changeNotificationPage(1)"' +
+          (notificationPage === pages - 1 ? ' disabled' : '') + '>Next</button></div></div>';
       }
       if (bodyEl.notificationMarkup !== h) {
         bodyEl.notificationMarkup = h;
@@ -331,7 +379,7 @@ function renderNotificationPreview(unreadCount) {
     var data = ' data-notification-index="' + index + '" data-notification-id="' + escapeHtml(String(item.id ?? index)) + '"';
     return '<div class="portal-notification-item"><button type="button" class="portal-panel-action"' + data + '>' +
       '<strong>' + (!item.is_read ? '<span class="portal-unread-dot" aria-label="Unread"></span>' : '') +
-      escapeHtml(staffNotificationText(item.title) || "Notification") + '</strong>' +
+      escapeHtml(staffNotificationText(item.title) || "Notification") + '</strong>' + applicationNotificationBadge(item) +
       (item.message ? '<span>' + escapeHtml(staffNotificationText(item.message)) + '</span>' : '') + date + '</button>' +
       (!item.is_read ? '<button type="button" class="link-btn portal-mark-read" data-mark-read' + data + '>Mark as read</button>' : '') + '</div>';
   }).join("");
@@ -494,6 +542,7 @@ function toggleProfileDrawer(trigger, section = "settings") {
     else button.removeAttribute("aria-current");
   });
   reflectAccountSection();
+  if (section === "communication") loadCustomerChannels();
   portalShell.sync();
   const panel = workspace.querySelector("[data-account-panel]:not([hidden]), #account-notifications:not([hidden])");
   panel?.querySelector("h2, h3")?.focus();
@@ -577,14 +626,7 @@ function renderProfileDrawer(user) {
       '<button type="button" class="btn btn-primary btn-sm" onclick="saveProfileChanges()">Save Profile</button>' +
     '</section>' +
 
-    pwSection +
-
-    '<div class="profile-actions">' +
-      '<a href="index.html" target="_blank" rel="noopener" class="btn btn-outline">' +
-        'Back to Website' +
-      '</a>' +
-      '<button type="button" class="btn btn-red" onclick="confirmDashboardSignOut()">Sign Out</button>' +
-    '</div>';
+    pwSection + (user.role === "customer" && typeof customerChannelSettings === "function" ? customerChannelSettings() : "");
   if (typeof initPasswordEyeToggles === "function") initPasswordEyeToggles(box);
   box.querySelectorAll(".pw-eye").forEach(button => {
     const input = button.parentElement.querySelector("input");
@@ -918,12 +960,11 @@ function datedReportPeriod(state) {
 
 function reportApplicationStatuses(apps) {
   const counts = new Map();
-  const palette = ["#2563eb", "#15803d", "#d97706", "#dc2626", "#7c3aed", "#0284c7"];
   apps.forEach(app => {
     const label = app.status || "No status recorded";
     counts.set(label, (counts.get(label) || 0) + 1);
   });
-  return Array.from(counts, ([label, value], i) => ({label, value, color: palette[i % palette.length]}));
+  return Array.from(counts, ([label, value]) => ({label, value, color: "var(--status-" + applicationStatusTone(label) + ")"}));
 }
 
 function buildDatedApplicationReport(state) {
@@ -1183,7 +1224,8 @@ function renderReportTable(wrap, data, badgeCol, focusIndex) {
   const body = matched.slice(state.page * size, (state.page + 1) * size).map(({row, index}) =>
     '<tr data-report-row="' + index + '">' + row.map((value, i) => {
       const badge = data.badges?.[index];
-      const content = i === badgeCol && badge ? '<span class="badge ' + escapeHtml(badge) + '">' + escapeHtml(value) + '</span>' :
+      const content = /^(?:Application )?Status$/i.test(columns[i]) && applicationStatusTones.has(value) ? statusBadge(value) :
+        i === badgeCol && badge ? '<span class="badge ' + escapeHtml(badge) + '">' + escapeHtml(value) + '</span>' :
         escapeHtml(value);
       return '<td>' + content + '</td>';
     }).join("") + '</tr>').join("");

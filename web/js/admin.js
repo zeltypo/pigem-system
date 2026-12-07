@@ -51,12 +51,12 @@ async function refreshAdminData() {
   renderAdminApplicationWorkspace();
 
   var aiOn = isAiEnabled();
-  var maintOn = isMaintenanceOn();
+  const maintenance = await pigemRequest("content/public").then(data => data.maintenance).catch(() => null);
 
   document.getElementById("st-users").textContent = adminUsers.length;
   document.getElementById("st-apps").textContent = adminApps.length;
   document.getElementById("st-ai").textContent = aiOn ? "ON" : "OFF";
-  document.getElementById("st-maint").textContent = maintOn ? "ON" : "OFF";
+  document.getElementById("st-maint").textContent = maintenance === null ? "Unavailable" : maintenance ? "ON" : "OFF";
 
   var rCounts = { customer: 0, agent: 0, manager: 0, admin: 0 };
   for (var i = 0; i < adminUsers.length; i++) {
@@ -79,14 +79,13 @@ async function refreshAdminData() {
   });
   overviewChart("chart-admin-screening", [
     { label: "Waiting", value: screeningCounts.queued, color: "#64748b" },
-    { label: "Checking", value: screeningCounts.running, color: "#2563eb" },
-    { label: "Completed", value: screeningCounts.completed, color: "#15803d" },
-    { label: "Manual review", value: screeningCounts.failed, color: "#b45309" },
+    { label: "Checking", value: screeningCounts.running, color: "var(--status-gray)" },
+    { label: "Completed", value: screeningCounts.completed, color: "var(--status-gray)" },
+    { label: "Manual review", value: screeningCounts.failed, color: "var(--status-amber)" },
     { label: "No background status", value: screeningCounts.other, color: "#6b7280" }
   ], "No application screening records are available.");
   renderDatedApplicationReport("admin-full-calendar", adminApps);
 
-  renderMaintState();
   await renderAiState();
   await checkApiHealth();
   renderAdminUsers();
@@ -105,6 +104,7 @@ function openAdminOverviewAccounts() {
 
 function showTab(tab) {
   activeAdminTab = tab;
+  if (tab === "maintenance") loadContentEditor();
   var tabs = ["overview", "calendar", "applications", "maintenance", "ai", "apis", "accounts", "logs", "reports"];
   for (var i = 0; i < tabs.length; i++) {
     var btn = document.getElementById("nav-" + tabs[i]);
@@ -117,39 +117,7 @@ function showTab(tab) {
   }
 }
 
-function renderMaintState() {
-  var on = isMaintenanceOn();
-  var lbl = document.getElementById("maint-status-label");
-  var btn = document.getElementById("btn-toggle-maint");
-  if (lbl) lbl.textContent = on ? "Currently ON (Public application submissions are paused)" : "Currently OFF (Public website is accepting applications)";
-  if (btn) {
-    btn.textContent = on ? "Disable Maintenance Mode" : "Enable Maintenance Mode";
-    btn.className = "btn " + (on ? "btn-green" : "btn-red");
-  }
-}
 
-function toggleMaintMode() {
-  var next = !isMaintenanceOn();
-  openConfirmPopup(
-    next ? "Confirm Enabling Public Maintenance Mode" : "Confirm Returning Public Website to Live",
-    next
-      ? "Mutating <code>public.system_settings.maintenance_mode = true</code> will temporarily block external customer access to <code>index.html</code>, <code>apply.html</code>, and <code>activate.html</code> while keeping staff/admin portals operational."
-      : "Mutating <code>public.system_settings.maintenance_mode = false</code> will immediately restore public visitor access to the live website and application form.",
-    next ? "Enable Maintenance Mode" : "Disable Maintenance Mode",
-    async function () {
-      await setMaintenanceOn(next);
-      await dbAddLog(getStaffIdentifier(currentAdmin), "Set Maintenance Mode to " + (next ? "ON" : "OFF"));
-      var maintTitle = next ? "Website Maintenance Mode Enabled" : "Website Restored to Live";
-      var maintBody = next
-        ? "System Administrator enabled public Maintenance Mode. Public application submissions are temporarily paused while internal dashboards remain operational."
-        : "System Administrator disabled public Maintenance Mode. Public website and Customer application form are now live.";
-      await dbAddNotification(null, "agent", maintTitle, maintBody);
-      await dbAddNotification(null, "manager", maintTitle, maintBody);
-      await refreshAdminData();
-    },
-    next
-  );
-}
 
 async function renderAiState() {
   var stAiEl = document.getElementById("st-ai");
@@ -887,7 +855,8 @@ function renderAdminLogPage() {
   const category = activity ? roleFilter.value : "all";
   const sort = document.getElementById("logs-sort").value;
   const size = Number(document.getElementById("logs-size").value);
-  const key = JSON.stringify([section, query, category, sort, size]);
+  const day = document.getElementById("logs-date").value;
+  const key = JSON.stringify([section, query, category, sort, size, day]);
   if (state.key !== key) { state.key = key; state.page = 0; }
   const records = state.datasets[section] || [];
   const values = {
@@ -895,7 +864,8 @@ function renderAdminLogPage() {
     login: row => [row.username ? "@" + row.username : row.email || "user", row.role, row.action],
     ai: row => [row.reference_no, row.actor || "Screening", row.message]
   }[section];
-  const matching = records.filter(row => (category === "all" || category === classifyLogCategory(row.action)) &&
+  const matching = records.filter(row => (!day || overviewDateKey(row.created_at) === day) &&
+    (category === "all" || category === classifyLogCategory(row.action)) &&
     values(row).join(" ").toLowerCase().includes(query));
   const date = row => Date.parse(row.created_at) || 0;
   matching.sort((a,b) => (date(b) - date(a)) * (sort === "oldest" ? -1 : 1));
@@ -974,7 +944,7 @@ function renderAdminApplicationWorkspace() {
     const columns = [app.reference_no || app.ref_no || "—", app.plan_name || "—", app.status || "—",
       screeningLabels[app.screening?.background_state] || "No background status", formatDate(app.created_at)];
     return '<tr>' + columns.map((value, i) => '<td' + (i === 0 ? ' class="admin-app-reference"' : '') + '>' +
-      escapeHtml(value) + '</td>').join("") + '<td><button type="button" class="btn btn-outline btn-sm" data-open-admin-application="' +
+      (i === 2 ? statusBadge(app.status) : escapeHtml(value)) + '</td>').join("") + '<td><button type="button" class="btn btn-outline btn-sm" data-open-admin-application="' +
       index + '" aria-label="' + escapeHtml("View details for " + columns[0]) + '">View details</button></td></tr>';
   }).join("");
   const html = '<table><thead><tr><th scope="col">Reference</th><th scope="col">Plan</th><th scope="col">Status</th>' +
@@ -1003,9 +973,12 @@ function showAdminApplicationDetail(app, screeningLabels) {
     const term = document.createElement("dt");
     const detail = document.createElement("dd");
     term.textContent = label;
-    detail.textContent = value;
+    if (label === "Status") detail.innerHTML = statusBadge(app.status);
+    else detail.textContent = value;
     summary.append(term, detail);
   });
+  const extra = dialog.querySelector("[data-form-detail]");
+  if (extra) extra.innerHTML = applicationFormSummary(app);
   dialog.querySelector("[data-open-application-report]").onclick = () => {
     dialog.close();
     openAdminApplicationReport(app.id);

@@ -186,16 +186,6 @@ function getScreeningEtaLabel(app) {
   return screeningTimeLabel(scr);
 }
 
-function formatEtaLabel(seconds) {
-  var sec = Number(seconds || 0);
-  if (!sec || sec <= 0) return "";
-  if (sec >= 60) {
-    var mins = Math.ceil(sec / 60);
-    return "~" + mins + (mins === 1 ? " min" : " mins") + " left";
-  }
-  return "~" + sec + "s left";
-}
-
 function cleanScreeningText(str) {
   return String(str || "")
     .replace(/\bAI Screening Engine\b/gi, "Application Screening")
@@ -356,13 +346,14 @@ async function refreshAgentData(silent) {
   var visibleApps = allApps.filter(app => workQueues.some(branch => isAppVisibleInAgentQueue(app, branch)));
   var assigned = visibleApps.filter(app => isAssignedToStaff(app.assigned_agent, currentAgent));
   var rows = [
-    ["Public queue", unclaimed], ["My queue", myQueue], ["Claimed", myClaimed],
-    ["Encoding", encodingCount], ["Needs correction", fix], ["Approved", approvedCount], ["Rejected", rejectedCount]
+    ["Public queue", unclaimed, "Pending Review"], ["My queue", myQueue, "Pending Review"],
+    ["Claimed", myClaimed, "Under Agent Review"], ["Encoding", encodingCount, "Encoding"],
+    ["Needs correction", fix, "Needs Correction"], ["Approved", approvedCount, "Approved"], ["Rejected", rejectedCount, "Rejected"]
   ];
-  overviewChart("chart-agent-bars", rows.map(([label, value]) => ({label, value, color: "#087da5"})), "No applications in your queues.");
+  overviewChart("chart-agent-bars", rows.map(([label, value, status]) => ({label, value, color: "var(--status-" + applicationStatusTone(status) + ")"})), "No applications in your queues.");
   overviewTrend("chart-agent-intake", assigned, "No assigned submissions in the past 7 days.");
   overviewList("agent-recent", visibleApps.slice(0, 6).map(app => ({
-    title: app.reference_no || app.ref_no || "Application", detail: app.status || "Pending Review",
+    title: app.reference_no || app.ref_no || "Application", status: app.status || "Pending Review",
     action: () => openAppDetail(app.id)
   })), "No recent queue records.");
   overviewCalendar.update(visibleApps, openAppDetail);
@@ -451,9 +442,9 @@ function getScreeningCardBadge(app) {
   if (isScreeningActiveOnApp(app)) {
     var eta = screeningTimeLabel(scr);
     if (state === "layer2_running") {
-      return '<span class="badge badge-blue">Cropping and Verifying' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
+      return '<span class="badge workflow-badge workflow-gray">Cropping and Verifying' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
     }
-    return '<span class="badge badge-blue">Screening in Progress' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
+    return '<span class="badge workflow-badge workflow-gray">Screening in Progress' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
   }
   if (scr.overall_match === false || (scr.review_recommended && app.status !== "Approved" && app.status !== "Rejected")) {
     return '<span class="badge badge-yellow">Preliminary Finding - Review Needed</span>';
@@ -461,7 +452,7 @@ function getScreeningCardBadge(app) {
   var res = app.ai_result || {};
   var st = res.overall_status || "Checked";
   if (st === "Verified" || scr.overall_match === true) {
-    return '<span class="badge badge-green">Screening Passed</span>';
+    return '<span class="badge badge-green">No detected issues</span>';
   }
   if (st.indexOf("Needs") !== -1) {
     return '<span class="badge badge-yellow">Review Recommended</span>';
@@ -568,9 +559,9 @@ function openTriageQuestionPopup(appId) {
     openPopup(
       '<div style="border-left:4px solid #dc2626; padding-left:12px">' +
         '<span class="badge badge-red" style="margin-bottom:6px">Automatic Needs Correction (Document Screening)</span>' +
-        '<h3>Why this application is marked Red (?)</h3>' +
+        '<h3>Why a correction was requested</h3>' +
         '<p class="mt" style="font-size:13.5px; line-height:1.5"><b>Screening Summary:</b> ' + escapeHtml(summary) + '</p>' +
-        (finalRec ? '<p class="small muted mt"><b>Final Recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
+        (finalRec ? '<p class="small muted mt"><b>Preliminary recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
         (sentMsg ? '<div class="notice warn mt" style="font-size:12.5px"><b>Automatic Instruction Sent to Customer:</b><br>' + escapeHtml(sentMsg) + '</div>' : '') +
         '<p class="tiny muted mt">The system confirmed an objective upload problem, such as identical, blank, tiny or unreadable photos. No provider decision has been made. Wait for the customer to upload a replacement.</p>' +
       '</div>' +
@@ -586,10 +577,10 @@ function openTriageQuestionPopup(appId) {
 
   openPopup(
     '<div style="border-left:4px solid #d97706; padding-left:12px">' +
-      '<span class="badge badge-yellow" style="margin-bottom:6px">Agent Decision Required (Yellow Tag)</span>' +
+      '<span class="badge badge-yellow" style="margin-bottom:6px">Agent review required</span>' +
       '<h3>Please review this finding before claiming</h3>' +
       '<p class="mt" style="font-size:13.5px; line-height:1.5"><b>Screening Summary:</b> ' + escapeHtml(summary) + '</p>' +
-      (finalRec ? '<p class="small muted mt"><b>Final Recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
+      (finalRec ? '<p class="small muted mt"><b>Preliminary recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
       '<p class="tiny muted mt">The applicant\'s submission is reasonable and was NOT automatically rejected. Please inspect the ID photo and details before deciding whether to claim for ISP Encoding or send a Needs Correction request.</p>' +
     '</div>' +
     '<div class="row mt" style="gap:8px; justify-content:flex-end; flex-wrap:wrap">' +
@@ -599,6 +590,34 @@ function openTriageQuestionPopup(appId) {
         ? '<button type="button" class="btn btn-red" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Proceed &amp; Claim</button>'
         : '') +
     '</div>'
+  );
+}
+
+const queueScreeningLabels = new Map([
+  ["neutral", ["Not checked", "gray", "Screening has not produced a result yet."]],
+  ["green", ["No detected issues", "green", "The preliminary check found no issues."]],
+  ["yellow", ["Findings need review", "amber", "Review the flagged details and documents."]],
+  ["red", ["Correction required", "red", "A problem must be corrected before the application can move forward."]]
+]);
+
+function showQueueGuide() {
+  const rows = items => '<ul class="queue-guide-list">' + items.map(([label, tone, description]) =>
+    '<li>' + workflowBadge(label, tone) + '<span>' + escapeHtml(description) + '</span></li>'
+  ).join("") + '</ul>';
+  openPopup(
+    '<div class="queue-guide"><h2>Queue Guide</h2>' +
+    '<section aria-labelledby="queue-guide-screening"><h3 id="queue-guide-screening">Document Screening</h3>' +
+    '<p class="muted">Preliminary findings for Agent review. The provider makes the final decision.</p>' +
+    rows(Array.from(queueScreeningLabels.values())) + '</section>' +
+    '<section aria-labelledby="queue-guide-provider"><h3 id="queue-guide-provider">Provider Review</h3>' +
+    rows([
+      ["ISP Encoding", "blue", "The application is being encoded or has been forwarded for provider review."],
+      ["Needs Correction", "red", "The customer must update the requested information or documents."],
+      ["Approved", "green", "The provider approved the application."],
+      ["Rejected", "red", "The provider rejected the application."]
+    ]) + '</section><div class="queue-guide-actions">' +
+    '<button type="button" class="btn btn-primary" onclick="closePopup()">Got it</button></div></div>',
+    {wide: true, closeOnEscape: true}
   );
 }
 
@@ -619,7 +638,7 @@ function renderAgentCards() {
   if (!box || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
   var q = document.getElementById("q-filter");
   var filtered = applicationListPage(box, allApps.filter(app => isAppVisibleInAgentQueue(app, activeBranch)), renderAgentCards, {
-    search: q, scope: activeBranch,
+    search: q, scope: activeBranch, dateFilter: true,
     fields: app => [app.full_name, app.reference_no || app.ref_no, app.city, app.email]
   });
   if (filtered.length === 0) {
@@ -636,6 +655,18 @@ function renderAgentCards() {
     var place = [app.barangay, app.city, app.province].filter(Boolean).join(", ");
     var tone = getAgentQueueTone(app);
     var running = isScreeningActiveOnApp(app);
+    const screenedQueue = ["Pending Review", "Under Agent Review"].includes(app.status);
+    const screenUnavailable = !agentScreeningAvailable() || app.screening?.manual_fallback ||
+      app.screening?.state === "manual_fallback" || app.screening?.background_state === "failed";
+    const [screeningLabel, screeningTone] = running ? ["Screening in progress", "gray"] :
+      (screenUnavailable && tone === "neutral" ? ["Screening unavailable · Manual review needed", "gray"] :
+        queueScreeningLabels.get(tone) || queueScreeningLabels.get("neutral"));
+    const cardTone = screenedQueue ? screeningTone : applicationStatusTone(app.status);
+    const submitted = overviewDateKey(app.created_at);
+    const today = overviewDateKey(Date.now());
+    const days = submitted ? Math.floor((Date.parse(today) - Date.parse(submitted)) / 86400000) : -1;
+    const age = screenedQueue && days >= 0 ?
+      (days === 0 ? "Submitted today" : "Submitted " + days + (days === 1 ? " day ago" : " days ago")) : "";
 
     var actions = '<option value="">Choose an action</option><option value="documents">Check documents (Document Screening)</option>';
     if (owned) {
@@ -646,13 +677,11 @@ function renderAgentCards() {
 
     var qMarkBtn = "";
     if (!running && (tone === "red" || tone === "yellow")) {
-      var qStyle = tone === "red"
-        ? "background:#fee2e2; color:#b91c1c; border:1.5px solid #dc2626; font-weight:800; border-radius:999px; width:28px; height:28px; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer"
-        : "background:#fef3c7; color:#b45309; border:1.5px solid #d97706; font-weight:800; border-radius:999px; width:28px; height:28px; padding:0; display:inline-flex; align-items:center; justify-content:center; cursor:pointer";
+      var findingTone = tone === "red" ? "workflow-red" : "workflow-amber";
       var qTitle = tone === "red" && app.screening?.auto_correction_sent
         ? "Automatic Needs Correction sent — click to view details"
         : "Review needed before claiming — click to view findings";
-      qMarkBtn = '<button type="button" aria-label="' + qTitle + '" title="' + qTitle + '" style="' + qStyle + '" data-id="' + id + '" onclick="openTriageQuestionPopup(this.dataset.id)">?</button>';
+      qMarkBtn = '<button type="button" aria-label="' + qTitle + '" title="' + qTitle + '" class="queue-finding-button ' + findingTone + '" data-id="' + id + '" onclick="openTriageQuestionPopup(this.dataset.id)">?</button>';
     }
 
     var publish = activeBranch === "myqueue" && owned && app.agent_link_code &&
@@ -661,11 +690,11 @@ function renderAgentCards() {
     var review = getSavedAgentFindings(app)?.uploadReview || getAgentAppIdCheck(app, true)?.result?.uploadReview;
     var nonIdPhoto = review?.kind === "not_id" || /does not appear to show an ID card/i.test(review?.finding || "");
     var correctionBadge = nonIdPhoto && ["Pending Review", "Under Agent Review"].includes(app.status)
-      ? '<span class="badge badge-yellow" title="' + escapeHtml(review.finding) + '">ID photo needs correction</span>' : "";
+      ? '<span class="badge workflow-badge workflow-red" title="' + escapeHtml(review.finding) + '">ID photo needs correction</span>' : "";
 
     var control = "";
     if (running) {
-      control = '<span class="badge badge-blue" role="status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 10px">' +
+      control = '<span class="badge workflow-badge workflow-gray" role="status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 10px">' +
         '<span class="inline-spinner" style="width:12px; height:12px"></span> ' + escapeHtml(getScreeningEtaLabel(app)) + '</span>';
     } else if (shared) {
       control = '<div class="row" style="gap:6px; align-items:center">' +
@@ -684,13 +713,13 @@ function renderAgentCards() {
       var isAutoPigem = Boolean(app.screening && app.screening.auto_correction_sent);
       corrTrackBadge = isAutoPigem
         ? '<span class="badge badge-red">Auto Needs Correction (Document Screening)</span>'
-        : '<span class="badge badge-yellow">Needs Correction (Agent / ISP Validator)</span>';
+        : '<span class="badge workflow-badge workflow-red">Needs Correction (Agent / ISP Validator)</span>';
     }
 
-    return '<div class="q-card agent-queue-item queue-tone-' + tone + '"><div class="agent-queue-header"><details class="agent-queue-toggle" data-id="' + id + '"' + (expandedSummaryCards[app.id] ? " open" : "") +
+    return '<div class="q-card agent-queue-item workflow-' + cardTone + '"><div class="agent-queue-header"><details class="agent-queue-toggle" data-id="' + id + '"' + (expandedSummaryCards[app.id] ? " open" : "") +
       ' ontoggle="expandedSummaryCards[this.dataset.id] = this.open; if(this.open && !getAgentAppIdCheck(findAppById(this.dataset.id), true)) checkAgentQueueDocument(this.dataset.id)">' +
       '<summary aria-controls="queue-details-' + id + '"><strong>' + escapeHtml(app.full_name) + '</strong><span>' + escapeHtml(app.reference_no) + '</span></summary></details>' +
-       '<div class="agent-queue-header-action">' + correctionBadge + '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openAppDetail(this.dataset.id)">View details</button>' + control + publish + '</div></div>' +
+       '<div class="agent-queue-header-action">' + (screenedQueue ? workflowBadge(screeningLabel, screeningTone) : statusBadge(app.status)) + correctionBadge + '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openAppDetail(this.dataset.id)">View details</button>' + control + publish + '</div></div>' +
       '<div class="agent-queue-details" id="queue-details-' + id + '">' +
         '<div class="agent-screening-note">' +
           '<div class="row between" style="align-items:center; gap:8px; flex-wrap:wrap">' +
@@ -700,8 +729,9 @@ function renderAgentCards() {
           '<div role="status" id="check-note-' + id + '" style="margin-top:4px">' + getScreeningQuickSummary(app) + '</div>' +
         '</div>' +
         '<p class="small muted">' + escapeHtml(app.plan_name || "Red Fiber Plan") + (place ? ' &bull; ' + escapeHtml(place) : '') +
-          ' &bull; Submitted ' + escapeHtml(formatDate(app.created_at)) + '</p>' +
-        '<div class="agent-queue-controls">' + statusBadge(app.status) + corrTrackBadge +
+          ' &bull; Submitted ' + escapeHtml(formatDate(app.created_at)) + (age ? ' &bull; ' + age : '') +
+          (app.assigned_agent ? ' &bull; Assigned Agent: ' + escapeHtml(app.assigned_agent) : '') + '</p>' +
+        '<div class="agent-queue-controls">' + (screenedQueue ? statusBadge(app.status) : '') + corrTrackBadge +
         (app.agent_link_code ? '<span class="badge badge-blue">Referral · ' + escapeHtml(app.agent_link_code) + '</span>' : '') +
         '</div>' +
       '</div></div>';
@@ -737,7 +767,7 @@ function confirmAgentClaim(appId) {
   var id = escapeHtml(appId);
   openPopup(
     '<h3>Claim this application?</h3>' +
-    '<p class="mt">Screening passed (Green). If you claim this application, you will be responsible for reviewing it and encoding to the ISP. Would you like to check the documents first?</p>' +
+    '<p class="mt">The preliminary screening found no issues. If you claim this application, you will be responsible for reviewing it and encoding to the ISP. Would you like to check the documents first?</p>' +
     '<div class="row mt" style="gap:8px;justify-content:flex-end;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
       '<button type="button" class="btn btn-outline" data-id="' + id + '" onclick="closePopup(); openAppDetail(this.dataset.id)">Check documents first</button>' +
@@ -1613,7 +1643,7 @@ async function renderDetailModalContent(updateResultsOnly) {
             '<div><span>Email Address</span><b>' + emailContact + '</b></div>' +
             '<div><span>Mobile Number</span><b>' + phoneContact + '</b></div>' +
             '<div><span>Plan</span><b>' + escapeHtml(app.plan_name || '-') + '</b></div>' +
-            '<div><span>Status</span><b>' + escapeHtml(app.status || '-') + '</b></div>' +
+            '<div><span>Status</span><b>' + statusBadge(app.status) + '</b></div>' +
             '<div><span>Valid ID Type</span><b>' + escapeHtml(personalData.id_type || app.id_type || "-") + '</b></div>' +
             '<div><span>Primary ID Number</span><b>' + escapeHtml(personalData.id_number || app.id_number || "-") + '</b></div>' +
           '</div>' +
@@ -1791,7 +1821,7 @@ async function renderDetailModalContent(updateResultsOnly) {
     var nextResults = template.content.querySelector("#document-check-results");
     if (currentResults && nextResults) currentResults.replaceWith(nextResults);
   } else {
-    document.getElementById("det-body").innerHTML = detailHtml;
+    document.getElementById("det-body").innerHTML = detailHtml + applicationFormSummary(app);
   }
   var findings = document.querySelector && document.querySelector("#det-body [data-id-text-result]");
   if (findings) showAgentIdFindings(findings, activeCopyMode === "latest" ? app : null, viewData);
@@ -1969,25 +1999,14 @@ async function saveAgentDecision(newStatus) {
   );
 
   var emailNoticeNote = "";
-  if (newStatus === "Approved" || newStatus === "Rejected" || newStatus === "Needs Correction") {
-    var custTitle = newStatus === "Needs Correction"
-      ? "Update Needed for Application (" + app.reference_no + ")"
-      : "Application " + newStatus + " (" + app.reference_no + ")";
+  if (newStatus !== app.status && ["Encoding", "Approved", "Rejected", "Needs Correction"].includes(newStatus)) {
     var targetSummaryLabel = targetFields.map(function (field) { return FIELD_SUMMARY_LABELS[field]; }).filter(Boolean).join(", ");
     var recipientEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
 
-    await dbAddNotification({
-      email: recipientEmail,
-      role: "customer",
-      title: custTitle,
-      message: remarks,
-      target_tab: "tab-apps",
-      target_id: app.id
-    });
     var mailRes = await apiSendStatusEmail(recipientEmail, app.full_name, app.reference_no, newStatus, remarks, targetSummaryLabel);
     emailNoticeNote = mailRes && mailRes.sent
       ? " The customer was emailed."
-      : " The update is in the customer portal. The email could not be sent.";
+      : " The update is in the customer portal. No new email was sent.";
   }
 
   await dbAddLog(staffId, "Set application " + app.reference_no + " status to " + newStatus);
@@ -2098,13 +2117,12 @@ function exportApplicantCopy(print) {
   var copy = getAgentPreviewCopy(app);
   var panel = document.querySelector("#det-body [data-id-text-result]");
   var docFindings = panel ? panel._documentFindings : null;
-  var remarks = docFindings
-    ? (docFindings.finalRecommendation || summarizeAgentIdFindings(docFindings))
-    : (!agentScreeningAvailable()
-      ? "Manual Review Fallback: Application reviewed manually by Agent."
-      : ((app.agent_remarks || (app.screening && app.screening.final_recommendation)) || "Reviewed by Agent."));
   var duplicate = detectClientSideDuplicateId(app);
-  if (duplicate.isDup) remarks += " " + duplicate.reason;
+  const clearScreening = Boolean(docFindings?.triage === "green" && !docFindings.manualFallback && !duplicate.isDup);
+  const screeningRemark = clearScreening ? "" : docFindings
+    ? (docFindings.queueSummary || summarizeAgentIdFindings(docFindings))
+    : (app.screening?.summary || (!agentScreeningAvailable() ? "Screening unavailable. Manual review required." : ""));
+  var remarks = [...new Set([app.agent_remarks, screeningRemark, duplicate.isDup ? duplicate.reason : ""].filter(Boolean))].join(" ");
   var location = [copy.house_no || app.house_no, copy.street || app.street, copy.subdivision || app.subdivision,
     copy.barangay || app.barangay, copy.city || app.city, copy.province || app.province].filter(Boolean).join(", ");
   var rows = [
@@ -2113,6 +2131,8 @@ function exportApplicantCopy(print) {
     ["Status", app.status],
     ["Submitted", formatDate(app.created_at)],
     ["Date of birth", copy.birth_date],
+    ["ID type", copy.id_type || app.id_type],
+    ["ID number", copy.id_number || app.id_number],
     ["Email", copy.contact_email || copy.email || app.email],
     ["Mobile number", copy.phone || app.phone],
     ["Installation address", location],

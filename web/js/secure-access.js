@@ -1,3 +1,17 @@
+function isValidEmailOtp(code) {
+  return /^[0-9]{8}$/.test(code);
+}
+
+function emailOtpErrorMessage(error) {
+  if (error?.status === 429 || error?.code === "over_request_rate_limit") {
+    return "Too many attempts. Wait a few minutes before trying again.";
+  }
+  if (error?.code === "otp_expired" || error?.code === "invalid_credentials") {
+    return "This code is invalid, expired, or already used. Request a new code.";
+  }
+  return "Could not verify the email code. Try again.";
+}
+
 async function pigemRequest(path, options) {
   var response = await fetch("/api/" + path, { cache: "no-store", ...options });
   if (!response.ok) {

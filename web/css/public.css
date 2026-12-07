@@ -158,7 +158,11 @@ body.menu-open .side-menu-back { display: block; }
 .logos { display: flex; justify-content: center; align-items: center; gap: 40px; flex-wrap: wrap; margin-top: 24px; }
 .logos img { height: 70px; width: auto; cursor: pointer; }
 
-.faq { display: grid; gap: 18px; }
+.faq { display: grid; gap: 18px; max-width: 52rem; margin-inline: auto; }
+.faq-topics { display: flex; flex-wrap: wrap; gap: 8px; }
+.faq-answer:empty { display: none; }
+.faq-answer { background: var(--accent-soft); padding: 12px; margin-block-start: 12px; border-radius: var(--radius); }
+.faq-answer a { display: inline-block; margin-block-start: 4px; }
 .faq details p { max-width: 75ch; }
 .faq details a { color: var(--accent); }
 details { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }

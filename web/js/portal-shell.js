@@ -68,7 +68,7 @@ function initPortalShell(shell) {
             '<button type="button" class="link-btn" id="portal-notification-all">View all</button></div>' +
         '</section>' +
       '</div>' +
-      '<button type="button" class="topbar-user-pill" id="top-user-name" aria-controls="profile-drawer"></button>' +
+      '<span class="topbar-user-pill" id="top-user-name"></span>' +
       '<div class="portal-header-anchor">' +
         '<button type="button" id="portal-account-btn" class="portal-account-btn" aria-controls="portal-account" aria-expanded="false" aria-label="Account menu">' +
           '<span id="avatar-btn" class="avatar-btn" aria-hidden="true"></span>' + portalIcon("chevron") +
@@ -80,7 +80,7 @@ function initPortalShell(shell) {
           '<div class="portal-theme-row" role="group" aria-label="Theme">' +
             '<button type="button" data-theme-btn="light">Light</button><button type="button" data-theme-btn="dark">Dark</button>' +
           '</div>' +
-          '<a class="portal-panel-action" href="index.html#faq" target="_blank" rel="noopener">' + portalIcon("content") + 'Help and Support</a>' +
+          (customer ? '<a class="portal-panel-action" href="index.html#faq" target="_blank" rel="noopener">' + portalIcon("content") + 'Help and Support</a>' : '') +
           '<button type="button" class="portal-panel-action portal-logout" id="portal-logout">' + portalIcon("close") + 'Logout</button>' +
         '</section>' +
       '</div>' +
@@ -412,7 +412,6 @@ function initPortalHeader(header, placeholder) {
   const searchNote = searchPanel.querySelector("[role=status]");
   const account = header.querySelector("#portal-account-btn");
   const bell = header.querySelector("#notif-btn");
-  const name = header.querySelector("#top-user-name");
   let active = null;
   let results = [];
   let selected = -1;
@@ -554,7 +553,6 @@ function initPortalHeader(header, placeholder) {
   bindDisclosure(bell);
   bindDisclosure(account);
 
-  name.addEventListener("click", () => toggleProfileDrawer(name, "summary"));
   header.querySelectorAll("[data-open-profile]").forEach(button => {
     button.addEventListener("click", () => toggleProfileDrawer(account, button.dataset.openProfile));
   });

@@ -438,6 +438,7 @@ function renderRecoveryStep1() {
       '<label for="recovery-query-input">Account email address</label>' +
       '<input id="recovery-query-input" type="email" autocomplete="email">' +
       '<div id="secure-recovery-captcha" class="mt"></div>' +
+      (window.PIGEM_CONFIG.PHONE_AUTH_ENABLED ? '<p><button type="button" class="link-btn" onclick="openMobileRecovery()">Use a verified mobile number</button></p>' : '') +
       '<button type="button" id="btn-recovery-send" class="btn btn-red mt" onclick="startRecoveryVerification()">Send reset link</button>',
       {showCloseX: true, closeOnBackdrop: true}
     );

@@ -8,7 +8,7 @@
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
   <title>Customer Account Activation | Combined Facilities Support Services</title>
 
-  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="../css/main.css?v=communications-1">
 </head>
 <body class="gray-bg">
 
@@ -48,8 +48,8 @@
           <button type="button" class="btn btn-outline" id="send-activation-code">Send email code</button>
         </div>
         <div class="mt">
-          <label for="act-code">6-digit activation code</label>
-          <input id="act-code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Enter the code from your email">
+          <label for="act-code">8-digit activation code</label>
+          <input id="act-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="00000000">
         </div>
         <div class="mt">
           <label for="act-pass">Create Password <span class="req-mark">*</span></label>
@@ -71,9 +71,9 @@ window.SYSTEM = "customer";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js"></script>
-  <script src="../js/secure-access.js"></script>
-  <script src="../js/db.js"></script>
+  <script src="../js/config.js?v=screening-intake-1"></script>
+  <script src="../js/secure-access.js?v=communications-1"></script>
+  <script src="../js/db.js?v=communications-1"></script>
   <script src="../js/api.js"></script>
   <script>
     function showActivationStatus(title, message) {
@@ -101,6 +101,12 @@ window.SYSTEM = "customer";
       }
     });
 
+    const activationPassword = document.getElementById("act-pass");
+    const activationConfirmation = document.getElementById("act-pass2");
+    for (const field of [activationPassword, activationConfirmation]) {
+      field.addEventListener("input", () => validatePasswordConfirmation(activationPassword, activationConfirmation));
+    }
+
     async function submitActivation(event) {
       event.preventDefault();
       if (typeof clearAllFieldErrors === "function") clearAllFieldErrors();
@@ -119,8 +125,8 @@ window.SYSTEM = "customer";
         if (typeof setFieldError === "function") setFieldError("act-username", "Username must be 3 to 30 characters using letters, numbers, dots (.), or underscores (_).");
         hasError = true;
       }
-      if (!code || code.length < 6) {
-        if (typeof setFieldError === "function") setFieldError("act-code", "Please enter the 6-digit activation code from your email.");
+      if (!isValidEmailOtp(code)) {
+        if (typeof setFieldError === "function") setFieldError("act-code", "Please enter the 8-digit activation code from your email.");
         hasError = true;
       }
       if (typeof isStrongPassword === "function" && !isStrongPassword(pass)) {
@@ -137,7 +143,10 @@ window.SYSTEM = "customer";
       submit.disabled = true;
       try {
         const { data, error } = await supabaseClient.auth.verifyOtp({email, token: code, type: "email"});
-        if (error || !data.session) throw new Error("Enter a valid email code.");
+        if (error || !data?.session) {
+          setFieldError("act-code", emailOtpErrorMessage(error));
+          return;
+        }
         const updated = await supabaseClient.auth.updateUser({password: pass});
         if (updated.error) throw updated.error;
         const activatedUser = await secureAccountRequest("activate", {

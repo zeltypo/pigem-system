@@ -226,25 +226,6 @@ async function initApplyPage() {
     }
     var liveContent = (typeof getWebsiteContent === "function") ? getWebsiteContent() : null;
     window._latestWebsiteContent = liveContent;
-    var mInfo = (typeof getMaintenanceBlockInfo === "function")
-      ? getMaintenanceBlockInfo(liveContent)
-      : { blocked: typeof isMaintenanceOn === "function" && isMaintenanceOn() };
-    if (mInfo && mInfo.blocked && !(typeof isManagerOrAdminPreview === "function" && isManagerOrAdminPreview())) {
-      if (typeof renderMaintenanceScreenHtml === "function") {
-        renderMaintenanceScreenHtml(mInfo.title || "Website Under Maintenance", mInfo.message);
-      } else {
-        closePopup();
-        document.body.innerHTML =
-          '<main class="auth-page">' +
-            '<div class="card auth-card center" style="max-width:520px">' +
-              '<h2>' + escapeHtml(mInfo.title || "Website Under Maintenance") + '</h2>' +
-              '<p class="muted mt">' + escapeHtml(mInfo.message || "Online fiber applications are temporarily paused for scheduled maintenance.") + '</p>' +
-              '<div style="margin-top:18px"><a href="index.html" class="btn btn-red">Back to Home Page</a></div>' +
-            '</div>' +
-          '</main>';
-      }
-      return;
-    }
     renderPlanChoices();
   } catch (e) {}
   if (!desktopWatch) showApplyCaptcha();
@@ -704,9 +685,9 @@ function updateContactOtpButton(email) {
 
 function openContactOtpPopup(pending) {
   openPopup(
-    '<h2>Verify your email</h2><p class="muted mt">Enter the 6-digit code sent to ' + escapeHtml(pending.email) + '.</p>' +
+    '<h2>Verify your email</h2><p class="muted mt">Enter the 8-digit code sent to ' + escapeHtml(pending.email) + '.</p>' +
     '<div class="mt"><label for="contact-otp-code">Email verification code</label>' +
-    '<input id="contact-otp-code" class="apply-otp-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-describedby="contact-otp-timer"></div>' +
+    '<input id="contact-otp-code" class="apply-otp-input" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="00000000" aria-describedby="contact-otp-timer"></div>' +
     '<p id="contact-otp-timer" class="small muted mt" role="timer"></p>' +
     '<p id="contact-otp-status" class="small mt" role="status"></p>' +
     '<div class="row between mt"><button type="button" id="contact-otp-resend" class="btn btn-outline" onclick="sendContactOtp(true)">Resend code</button>' +
@@ -738,7 +719,7 @@ function openContactOtpPopup(pending) {
     clearInterval(interval);
   }
   input.addEventListener("input", function () {
-    input.value = input.value.replace(/[^0-9]/g, "").slice(0, 6);
+    input.value = input.value.replace(/[^0-9]/g, "").slice(0, 8);
     clearFieldError(input);
   });
   input.addEventListener("keydown", function (event) {
@@ -801,8 +782,8 @@ async function verifyContactOtp() {
     setFieldError(input, "This code expired. Request a new one.");
     return;
   }
-  if (!/^\d{6}$/.test(input.value)) {
-    setFieldError(input, "Enter all 6 digits.");
+  if (!isValidEmailOtp(input.value)) {
+    setFieldError(input, "Enter all 8 digits.");
     return;
   }
   input.disabled = true;
@@ -810,7 +791,7 @@ async function verifyContactOtp() {
     const { error } = await supabaseClient.auth.verifyOtp({ email, token: input.value, type: "email" });
     if (error) throw error;
   } catch (error) {
-    setFieldError(input, "This code is invalid or expired. Try again.");
+    setFieldError(input, emailOtpErrorMessage(error));
     return;
   } finally {
     input.disabled = false;
@@ -831,7 +812,7 @@ async function verifyContactOtp() {
   var st = document.getElementById("email-otp-inline-status");
   if (st) {
     st.style.display = "block";
-    st.innerHTML = '<span class="badge status-approved">Verified</span> <span style="color:var(--good);font-weight:600;">Email verified (Ref no: ' + escapeHtml(check.refTag || "VSCF") + ').</span>';
+    st.innerHTML = '<span class="badge status-approved">Verified</span> Email verified.';
   }
   if (typeof clearFieldError === "function") clearFieldError("email");
 }
@@ -952,14 +933,6 @@ async function validateSelectedIdQuality(submitting) {
 
 function showPanel(index) {
   if (sessionStorage.getItem(APPLICATION_HANDOFF_WATCH)) return;
-  if (typeof checkPublicMaintenance === "function") checkPublicMaintenance();
-  var mNow = (typeof getMaintenanceBlockInfo === "function") ? getMaintenanceBlockInfo() : null;
-  if (mNow && mNow.blocked && !(typeof isManagerOrAdminPreview === "function" && isManagerOrAdminPreview())) {
-    if (typeof renderMaintenanceScreenHtml === "function") {
-      renderMaintenanceScreenHtml(mNow.title || "Website Under Maintenance", mNow.message);
-    }
-    return;
-  }
   currentPanel = index;
   saveApplyDraftState();
   sendPhoneApplicationProgress(index);
@@ -1042,6 +1015,9 @@ function validateCurrentPanel() {
     if (!email || !isCustomerGmail(email)) markInvalid("email", "Gmail Address", "Enter a valid @gmail.com address.");
     else if (!isContactOtpVerified || verifiedEmailAddress !== email) {
       markInvalid("contact_otp", "Gmail verification", "Select Send code, then enter the code from your Gmail inbox.", document.getElementById("btn-send-otp"));
+    }
+    if (window.PIGEM_CONFIG.APPLICATION_PHONE_REQUIRED && !applicationPhoneProof()) {
+      markInvalid("phone", "Mobile verification", "Verify your mobile number before continuing.", document.getElementById("application-phone-send"));
     }
     if (!FORM_VALIDATOR.isValidMobile(phone)) markInvalid("phone", "Mobile Number", "Enter a valid 11-digit mobile number starting with 09.");
 
@@ -1246,8 +1222,8 @@ function refreshCoverageBanner() {
       "#f0fdf4",
       "#86efac",
       "#166534",
-      "Serviceable Area Confirmed",
-      "This address is within PIGEM primary coverage (Metro Manila / NCR, Bulacan, Cavite, Laguna, Rizal, Cebu)."
+      "Address in a listed service area",
+      "This address matches a listed PIGEM service area. The provider checks availability at the exact installation address."
     );
     return;
   }
@@ -1297,28 +1273,8 @@ function bindMapFieldListeners() {
   }
 }
 
-async function enforceLiveMaintenanceOnStep() {
-  try {
-    var liveContent = (typeof getWebsiteContent === "function") ? getWebsiteContent() : window._latestWebsiteContent;
-    if (liveContent) window._latestWebsiteContent = liveContent;
-    var mInfo = (typeof getMaintenanceBlockInfo === "function")
-      ? getMaintenanceBlockInfo(liveContent)
-      : { blocked: typeof isMaintenanceOn === "function" && isMaintenanceOn() };
-    if (mInfo && mInfo.blocked && !(typeof isManagerOrAdminPreview === "function" && isManagerOrAdminPreview())) {
-      if (typeof renderMaintenanceScreenHtml === "function") {
-        renderMaintenanceScreenHtml(mInfo.title || "Website Under Maintenance", mInfo.message);
-      } else if (typeof checkPublicMaintenance === "function") {
-        checkPublicMaintenance();
-      }
-      return true;
-    }
-  } catch (e) {}
-  return false;
-}
-
 async function nextPanel() {
   if (!requireApplyCaptcha()) return;
-  if (await enforceLiveMaintenanceOnStep()) return;
   if (currentPanel === 2) {
     if (!validateCurrentPanel()) return;
     var contactCheck = await checkContactDetailsAlreadyInSystem(false);
@@ -1340,7 +1296,6 @@ async function nextPanel() {
 }
 
 async function prevPanel() {
-  if (await enforceLiveMaintenanceOnStep()) return;
   if (currentPanel > 0) {
     showPanel(currentPanel - 1);
   }
@@ -1599,6 +1554,12 @@ function resetApplyWizardToStep1() {
   applyCaptchaVerified = false;
   applyResumePanel = 0;
   applicationScreeningTicket = "";
+  resetApplicationPhone();
+  document.getElementById("application-phone-send")?.removeAttribute("hidden");
+  document.getElementById("application-phone-status").textContent = window.PIGEM_CONFIG.APPLICATION_PHONE_AVAILABLE
+    ? "Verify your Gmail address first, then request a code for your mobile number."
+    : window.PIGEM_CONFIG.APPLICATION_PHONE_REQUIRED ? "Mobile verification is temporarily unavailable." : "Mobile verification is currently disabled.";
+  if (!window.PIGEM_CONFIG.APPLICATION_PHONE_AVAILABLE) document.getElementById("application-phone-send").hidden = true;
   applyCaptchaWidget = undefined;
   try {
     sessionStorage.removeItem(APPLY_DRAFT_KEY);
@@ -1664,7 +1625,6 @@ async function submitRegistration() {
 async function performApplicationSubmission() {
   if (!requireApplyCaptcha()) return;
   var savedApplication = null;
-  if (await enforceLiveMaintenanceOnStep()) return;
   if (!validateCurrentPanel()) return;
   if (currentPanel === 4 && !(await validateSelectedIdQuality())) return;
 
@@ -1830,11 +1790,17 @@ async function performApplicationSubmission() {
       verifiedEmailAddress = "";
       throw new Error("Verify this Gmail address again before submitting.");
     }
+    const phoneChallenge = applicationPhoneProof();
+    if (window.PIGEM_CONFIG.APPLICATION_PHONE_REQUIRED && !phoneChallenge) {
+      throw new Error("Return to Contact Information and verify your mobile number before submitting.");
+    }
+    await checkApplicationAvailability();
+    const extras = await applicationExtras();
     const front = await uploadPrivatePhoto("original", selectedFrontFile);
     const back = selectedBackFile ? await uploadPrivatePhoto("original", selectedBackFile) : null;
     const saved = await pigemRequest("applications", {
       method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
-      body: JSON.stringify({details: baseAppPayload, front, back})
+      body: JSON.stringify({details: baseAppPayload, front, back, ...extras, phone_challenge: phoneChallenge})
     });
     savedApplication = saved;
     completeApplicationHandoff(saved.ref_no || saved.reference_no);

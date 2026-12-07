@@ -6,6 +6,7 @@ function applicationListPage(box, records, render, settings = {}) {
     toolbar.innerHTML = (settings.search ? "" : '<label>Search<input type="search" placeholder="Reference or plan"></label>') +
       '<label>Status<select data-app-status><option value="">All statuses</option></select></label>' +
       '<label>Sort<select data-app-sort><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="reference">Reference</option></select></label>' +
+      (settings.dateFilter ? '<label>Submitted on<input type="date" data-app-date></label>' : '') +
       (settings.pageSizes ? '<label>Rows per page<select data-app-size><option>8</option><option>16</option><option>32</option></select></label>' : '');
     const pager = document.createElement("div");
     pager.className = "application-pager";
@@ -14,7 +15,7 @@ function applicationListPage(box, records, render, settings = {}) {
     box.after(pager);
     const input = settings.search || toolbar.querySelector("input");
     state = box.applicationList = {toolbar, pager, input, status: toolbar.querySelector("[data-app-status]"),
-      sort: toolbar.querySelector("[data-app-sort]"), page: 0, key: "", scope: null};
+      sort: toolbar.querySelector("[data-app-sort]"), date: toolbar.querySelector("[data-app-date]"), page: 0, key: "", scope: null};
     if (!settings.search) input.addEventListener("input", render);
     toolbar.addEventListener("change", render);
     pager.querySelector("[data-app-prev]").onclick = () => { state.page--; render(); };
@@ -31,13 +32,18 @@ function applicationListPage(box, records, render, settings = {}) {
     state.status.value = statusOptions.includes(selected) ? selected : "";
     state.options = options;
   }
-  if (state.scope !== settings.scope) { state.status.value = ""; state.scope = settings.scope; }
+  if (state.scope !== settings.scope) {
+    state.status.value = "";
+    if (state.date) state.date.value = "";
+    state.scope = settings.scope;
+  }
   const size = Number(state.toolbar.querySelector("[data-app-size]")?.value || 8);
-  const key = JSON.stringify([query, state.status.value, state.sort.value, state.scope, size]);
+  const key = JSON.stringify([query, state.status.value, state.sort.value, state.date?.value, state.scope, size]);
   if (state.key !== key) { state.page = 0; state.key = key; }
   const allowed = state.status.value;
   const fields = settings.fields || (app => [app.reference_no || app.ref_no, app.plan_name]);
   const matching = records.filter(app => (!allowed || statusOf(app) === allowed) &&
+    (!state.date?.value || overviewDateKey(app.created_at) === state.date.value) &&
     (!query || fields(app).join(" ").toLowerCase().includes(query)));
   const date = app => Date.parse(app.created_at) || 0;
   matching.sort((a, b) => state.sort.value === "reference" ?
@@ -62,6 +68,7 @@ function resetApplicationList(boxId) {
   if (!state) return;
   state.input.value = "";
   state.status.value = "";
+  if (state.date) state.date.value = "";
   state.page = 0;
 }
 

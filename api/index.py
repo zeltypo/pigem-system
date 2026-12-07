@@ -27,9 +27,15 @@ import screening_queue
 import phone_transfer
 import access
 import applications
+import communications
+import application_phone
+import site_content
 
 app = FastAPI(title="PIGEM Cloud IDP Screening & Notification API")
 app.include_router(phone_transfer.router)
+app.include_router(site_content.router)
+app.include_router(communications.router)
+app.include_router(application_phone.router)
 
 
 class StaffAccount(BaseModel):
@@ -99,12 +105,24 @@ class ApplicationSubmission(BaseModel):
     details: dict
     front: str = Field(max_length=150)
     back: Optional[str] = Field(default=None, max_length=150)
+    form_version: int | None = Field(default=None, gt=0)
+    custom_answers: dict = Field(default_factory=dict)
+    additional_documents: dict[str, str] = Field(default_factory=dict)
+    phone_challenge: Optional[str] = Field(default=None, max_length=36)
 
 
 @app.post("/api/applications")
 def submit_application(request: Request, data: ApplicationSubmission):
-    user = access.verified_auth_user(request.headers.get("authorization"))
-    return applications.submit(user, data.details, data.front, data.back)
+    if application_phone.required():
+        if not application_phone.available():
+            raise HTTPException(503, "Mobile verification is temporarily unavailable.")
+        user, session = application_phone.verified_intake(request)
+        proof = application_phone.submission_proof(user, session, data.phone_challenge, data.details.get("phone"))
+    else:
+        user = access.verified_auth_user(request.headers.get("authorization"))
+        proof = {}
+    return applications.submit(user, data.details, data.front, data.back,
+                               data.form_version, data.custom_answers, data.additional_documents, proof)
 
 
 class ActivationRequest(BaseModel):
@@ -229,7 +247,11 @@ def browser_config():
         "SUPABASE_URL", "SUPABASE_ANON_KEY", "RECAPTCHA_SITE_KEY", "LOCATIONIQ_API_KEY"
     )}
     values.update(DOCUMENT_LIMIT=access.DOCUMENT_LIMIT, IMAGE_MIME=access.IMAGE_MIME,
-                  PHONE_TRANSFER_LIMIT=phone_transfer.MAX_PHOTOS)
+                  PHONE_TRANSFER_LIMIT=phone_transfer.MAX_PHOTOS, PHONE_AUTH_ENABLED=communications.phone_enabled(),
+                  SMS_UPDATES_ENABLED=communications.sms_mode() in {"simulated", "twilio"},
+                  APPLICATION_PHONE_REQUIRED=application_phone.required(),
+                  APPLICATION_PHONE_AVAILABLE=application_phone.available(),
+                  APPLICATION_PHONE_CODE_LENGTH=application_phone.code_length())
     return Response("window.PIGEM_CONFIG = " + json.dumps(values) + ";",
                     media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
@@ -307,6 +329,10 @@ def run_screening_worker(request: Request):
     expected = "Bearer " + getenv("SCREENING_WORKER_SECRET", "")
     if not compare_digest(request.headers.get("authorization", "").encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Worker authorization required.")
+    try:
+        site_content.rpc("pigem_publish_due_announcements")
+    except HTTPException:
+        pass
     return {"processed": screening_queue.run_one()}
 
 
@@ -412,7 +438,11 @@ def send_notification(data: EmailRequest, request: Request):
     if data.html_content or data.template_type not in {"correction", "status_update"}:
         raise HTTPException(403, "Notification unavailable.")
     application = access.application_for(actor, reference, by_public_reference=app_id is None)
-    return access.send_application_notification(actor, application, data.template_type, mailer.send)
+    status = application["status"]
+    if ((data.template_type == "correction" and status != "Needs Correction")
+            or status not in {"Needs Correction", "Approved", "Rejected", "Encoding"}):
+        raise HTTPException(403, "Notification unavailable.")
+    return communications.deliver(application["id"], status)
 
 
 @app.post("/api/polite-remark")

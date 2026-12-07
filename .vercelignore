@@ -10,3 +10,5 @@ pigem-system/
 pigem-system-duplicate/
 *.sql
 *.md
+/duplicate/
+/migrations/

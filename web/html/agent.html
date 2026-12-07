@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css" />
+  <link rel="stylesheet" href="../css/main.css?v=communications-1" />
 </head>
 <body class="portal-page">
 
@@ -43,7 +43,7 @@
         </button>
         <button id="nav-correction" data-nav-label="Needs Correction" data-nav-target="correction" onclick="showTab('correction')">
           <span>Needs Correction</span>
-          <span id="cnt-correction" class="badge badge-yellow">0</span>
+          <span id="cnt-correction" class="badge workflow-badge workflow-red">0</span>
         </button>
         <div class="dash-side-label">Provider Review</div>
         <button id="nav-encoding" data-nav-label="Encoding Queue" data-nav-target="encoding" onclick="showTab('encoding')">
@@ -72,7 +72,7 @@
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
 
-      <div class="side-foot">© 2026 All Rights Reserved</div>
+      <div class="side-foot">&copy; 2026 PIGEM. All rights reserved.</div>
     </nav>
 
     <main id="main-content" class="dash-main" tabindex="-1">
@@ -129,7 +129,7 @@
             <div>
               <div class="row" style="align-items:center;gap:8px">
 <h2 id="apps-heading" style="font-size:20px">Application Queue</h2>
-<button type="button" class="btn btn-outline btn-sm" aria-label="Explain queue colors and statuses" onclick="showAlert('Queue guide', 'Green: ID details match. Yellow: findings need review. Red: correction needed or rejected. Gray: not checked. Encoding: forwarded to the provider. Approved or Rejected: recorded provider decision.')">?</button>
+<button type="button" class="btn btn-outline btn-sm" aria-haspopup="dialog" onclick="showQueueGuide()">Queue Guide</button>
 </div>
               <p id="apps-subtitle" class="muted" style="font-size:13px">Public applications are available to all agents. Your personal applications appear in My Queue.</p>
             </div>
@@ -290,20 +290,21 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js"></script>
+  <script src="../js/config.js?v=screening-intake-1"></script>
 
-  <script src="../js/secure-access.js"></script>
-  <script src="../js/db.js"></script>
+  <script src="../js/secure-access.js?v=communications-1"></script>
+  <script src="../js/db.js?v=communications-1"></script>
 
   <script src="../js/api.js"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js" integrity="sha256-5lUfzcMvCdaFOyxRJtGNAdlEfg2mGKQaEevu4PbCDVQ=" crossorigin="anonymous"></script>
   <script src="../js/pdf-export.js"></script>
-  <script src="../js/portal-shell.js"></script>
-  <script src="../js/dash-ui.js"></script>
-  <script src="../js/portal-overview.js"></script>
-  <script src="../js/application-workspace.js"></script>
+  <script src="../js/portal-shell.js?v=communications-1"></script>
+  <script src="../js/dash-ui.js?v=communications-1"></script>
+  <script src="../js/portal-overview.js?v=communications-1"></script>
+  <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/agent.js"></script>
+  <script src="../js/agent.js?v=screening-intake-1"></script>
+  <script src="../js/site-content.js?v=communications-1"></script>
 </body>
 </html>

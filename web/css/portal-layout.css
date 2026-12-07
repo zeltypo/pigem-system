@@ -203,7 +203,6 @@ html[data-theme="dark"] .portal-page {
   font-weight: 650;
   cursor: pointer;
 }
-.topbar-user-pill:hover { color: var(--accent); }
 .topbar-user-pill:empty { display: none; }
 .portal-control, .portal-header #notif-btn {
   position: relative;

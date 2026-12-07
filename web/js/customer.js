@@ -240,6 +240,7 @@ function showCustomerNotificationDetail(item, opener) {
   else stamp.removeAttribute("datetime");
   reference.textContent = ref ? "Application " + ref : "";
   reference.hidden = !ref;
+  dialog.querySelector("[data-notification-status]").innerHTML = applicationNotificationBadge(item);
   action.hidden = !application;
   action.textContent = canCorrect ? "View Correction Request" : "View Application";
   let navigating = false;
@@ -299,7 +300,7 @@ function showCustomerLoginUpdates() {
   var items = myApps.map(function (app) {
     return '<li><b>' + escapeHtml(app.reference_no || app.ref_no || "Application") + '</b> ' +
       (app.status === "Needs Correction" && !app.correction_declined
-        ? '<span class="badge badge-yellow">Needs Correction</span>'
+        ? '<span class="badge workflow-badge workflow-red">Needs Correction</span>'
         : customerStatusBadge(app.status === "Needs Correction" ? "Processing" : app.status)) + '</li>';
   }).join("");
   openPopup(
@@ -321,8 +322,8 @@ function customerNextStep(status) {
   return {
     "Needs Correction": "Update the requested information so we can continue reviewing your application.",
     Processing: "We are reviewing your application. Check here for updates.",
-    Approved: "Your application was approved. Open the details for the latest information.",
-    Rejected: "Open your application for details about the decision."
+    Approved: "The provider approved your application. Open its details for any instructions and keep your registered phone available.",
+    Rejected: "The provider did not approve your application. Open its details for any recorded reason or instructions."
   }[status];
 }
 
@@ -349,7 +350,7 @@ function renderCustomerProgress() {
   const html = '<div class="customer-monitor-grid"><div class="overview-primary"><section class="card overview-panel">' +
     selection + '<div class="overview-panel-head"><div><h2>' + ref(app) + '</h2><p class="muted">' +
     escapeHtml(app.plan_name || "Internet service application") + '</p></div>' +
-    (status === "Needs Correction" ? '<span class="badge badge-yellow">Action needed</span>' : customerStatusBadge(status)) +
+    (status === "Needs Correction" ? statusBadge(status, "Action needed") : statusBadge(app.status === "Needs Correction" ? status : app.status, status)) +
     '</div><h3>Application timeline</h3><ol class="customer-timeline"><li><strong>Application submitted</strong><small>' +
     escapeHtml(formatDate(app.created_at)) + '</small></li><li aria-current="step"><strong>' +
     escapeHtml(status) + '</strong><small>Last recorded update ' + stamp(app) + '</small></li></ol>' +
@@ -400,7 +401,7 @@ function renderAppList() {
     var id = escapeHtml(app.id);
     var status = customerApplicationStatus(app);
     var needsFix = status === "Needs Correction";
-    var badge = needsFix ? '<span class="badge badge-yellow">Needs Correction</span>' : customerStatusBadge(status);
+    var badge = statusBadge(app.status === "Needs Correction" ? status : app.status, status);
     return '<div class="q-card customer-application-row">' +
       '<div class="q-head"><div><div class="q-name">' + escapeHtml(app.plan_name || "Internet application") + '</div>' +
       '<div class="small muted">' + ref + ' · ' + formatDate(app.created_at) + '</div>' +

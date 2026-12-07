@@ -26,12 +26,17 @@ def service_settings():
     return base, {"apikey": key, "Authorization": "Bearer " + key}
 
 
-def service_json(method, route, **kwargs):
+def service_json(method, route, *, headers_extra=None, **kwargs):
     base, headers = service_settings()
+    headers.update(headers_extra or {})
     try:
         response = httpx.request(method, base + route, headers=headers, timeout=12, **kwargs)
+        if response.status_code in (409, 503):
+            error = response.json()
+            if error.get("code") in {"PT409", "PT503"}:
+                raise HTTPException(response.status_code, error["message"])
         response.raise_for_status()
-        return response.json()
+        return response.json() if response.content else None
     except (httpx.HTTPError, ValueError):
         raise HTTPException(503, "Secure data service unavailable.") from None
 
@@ -276,32 +281,6 @@ def sign_document(actor, value):
     if not relative or not relative.startswith("/object/sign/documents/"):
         raise HTTPException(503, "Document storage unavailable.")
     return base + "/storage/v1" + relative
-
-
-def send_application_notification(actor, app, template, send):
-    status = app.get("status")
-    valid_status = (status == "Needs Correction" if template == "correction"
-                    else status in {"Approved", "Rejected", "Encoding", "Needs Correction"})
-    if (actor.role not in {"agent", "manager"} or not application_access(actor, app)
-            or template not in {"correction", "status_update"}
-            or not valid_status or not app.get("email")):
-        raise HTTPException(403, "Notification unavailable.")
-    display = "Processing" if status == "Encoding" else status
-    instructions = {
-        "Needs Correction": "Open My Applications and update the requested details or photos.",
-        "Approved": "Open My Applications to check your installation instructions.",
-        "Rejected": "Open My Applications to read the reason and see the next steps.",
-        "Encoding": "Your application is with the provider. Check My Applications for updates.",
-    }
-    message = f"Application {app['ref_no']}: {display}. {instructions[status]}"
-    if app.get("customer_instruction"):
-        message += "\n" + app["customer_instruction"]
-    portal = getenv("APP_BASE_URL", "").rstrip("/")
-    return send(to=app["email"], subject="PIGEM application update",
-                message=message,
-                template_type="status_update",
-                payload={"ref_no": app["ref_no"], "status": display, "message": message,
-                         "portal_link": f"{portal}/login.html" if portal else ""})
 
 
 class SupabaseTokenVerifier:

@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css" />
+  <link rel="stylesheet" href="../css/main.css?v=communications-1" />
 </head>
 <body class="customer-portal portal-page">
 
@@ -27,6 +27,7 @@
       </button>
     </nav>
     <main id="main-content" class="dash-main" tabindex="-1">
+        <section id="site-announcements" class="site-announcements notice" aria-label="Announcements" hidden></section>
       <section id="customer-overview" class="customer-overview" aria-labelledby="customer-progress-title">
         <h2 id="customer-progress-title" class="portal-sr-only">Application progress</h2>
         <p class="overview-state" data-overview-state role="status">Loading your applications…</p>
@@ -41,6 +42,7 @@
           <button type="button" data-account-section="summary">My Profile</button>
           <button type="button" data-account-section="personal">Personal Information</button>
           <button type="button" data-account-section="password">Change Password</button>
+          <button type="button" data-account-section="communication">Phone and Notifications</button>
           <button type="button" data-account-section="settings">Appearance</button>
           <button type="button" data-account-section="notifications">Notification Center</button>
           <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
@@ -62,6 +64,7 @@
     <h2 id="customer-notification-title"></h2>
     <time class="muted small"></time>
     <p data-notification-reference class="small" hidden></p>
+    <div data-notification-status></div>
     <p data-notification-message></p>
     <button type="button" class="btn btn-primary" data-notification-action hidden></button>
   </dialog>
@@ -76,20 +79,22 @@ window.SYSTEM = "customer";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js"></script>
+  <script src="../js/config.js?v=screening-intake-1"></script>
 
-  <script src="../js/secure-access.js"></script>
-  <script src="../js/db.js"></script>
+  <script src="../js/secure-access.js?v=communications-1"></script>
+  <script src="../js/db.js?v=communications-1"></script>
 
   <script src="../js/api.js"></script>
 
-  <script src="../js/portal-shell.js"></script>
-  <script src="../js/dash-ui.js"></script>
-  <script src="../js/portal-overview.js"></script>
-  <script src="../js/application-workspace.js"></script>
+  <script src="../js/portal-shell.js?v=communications-1"></script>
+  <script src="../js/dash-ui.js?v=communications-1"></script>
+  <script src="../js/portal-overview.js?v=communications-1"></script>
+  <script src="../js/application-workspace.js?v=communications-1"></script>
 
   <script src="../js/phone-transfer.js"></script>
-  <script src="../js/customer.js"></script>
+  <script src="../js/customer.js?v=communications-1"></script>
   <script src="../js/back-to-top.js"></script>
+  <script src="../js/site-content.js?v=communications-1"></script>
+  <script src="../js/account-channels.js?v=communications-1"></script>
 </body>
 </html>

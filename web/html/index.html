@@ -8,7 +8,7 @@
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
   <title>Combined Facilities Support Services</title>
 
-  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="../css/main.css?v=communications-1">
 
 </head>
 <body class="public-page">
@@ -34,6 +34,7 @@
       </nav>
     </div>
   </header>
+  <section id="site-announcements" class="site-announcements notice" aria-label="Announcements" hidden></section>
 
   <div class="side-menu-back" onclick="toggleMenu()"></div>
 
@@ -98,6 +99,7 @@
       </div>
     </section>
 
+    <section id="published-promotions" class="container section published-promotions" hidden></section>
     <section id="faq" class="section" aria-labelledby="faq-title">
       <div class="container faq">
         <div>
@@ -110,6 +112,18 @@
             <p>Choose an <a href="#plans">internet plan</a>. In the application form, verify your Gmail address, pin your installation address, and upload a clear photo of your ID. Review the terms and submit the form.</p>
           </details>
           <div id="faq-list"></div>
+          <details class="faq-assistant">
+            <summary>Ask the PIGEM FAQ assistant</summary>
+            <p>Choose a topic for a quick answer.</p>
+            <div class="faq-topics" role="group" aria-label="FAQ topics">
+              <button type="button" class="btn btn-outline btn-sm" data-faq-topic="plans">Plans</button>
+              <button type="button" class="btn btn-outline btn-sm" data-faq-topic="apply">How to apply</button>
+              <button type="button" class="btn btn-outline btn-sm" data-faq-topic="track">Check status</button>
+              <button type="button" class="btn btn-outline btn-sm" data-faq-topic="decisions">Corrections and decisions</button>
+              <button type="button" class="btn btn-outline btn-sm" data-faq-topic="support">Contact support</button>
+            </div>
+            <div class="faq-answer" aria-live="polite" aria-atomic="true"></div>
+          </details>
           <details id="account-help">
             <summary>How do I get a customer account?</summary>
             <p>After you apply, open the activation email sent to your verified Gmail address and set your password. Check Spam if you don't see the email.</p>
@@ -144,7 +158,7 @@
         </div>
       </div>
       <div class="footer-bottom">
-        <span>All rights reserved 2026</span>
+        <span>&copy; 2026 PIGEM. All rights reserved.</span>
         <span><a href="privacy.html">Data Privacy Policy</a></span>
       </div>
     </div>
@@ -153,12 +167,13 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js"></script>
+  <script src="../js/config.js?v=screening-intake-1"></script>
 
-  <script src="../js/secure-access.js"></script>
-  <script src="../js/db.js"></script>
+  <script src="../js/secure-access.js?v=communications-1"></script>
+  <script src="../js/db.js?v=communications-1"></script>
 
-  <script src="../js/home.js"></script>
+  <script src="../js/home.js?v=communications-1"></script>
   <script src="../js/back-to-top.js" data-phone-only></script>
+  <script src="../js/site-content.js?v=communications-1"></script>
 </body>
 </html>

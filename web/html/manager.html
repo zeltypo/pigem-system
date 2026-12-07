@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css" />
+  <link rel="stylesheet" href="../css/main.css?v=communications-1" />
 </head>
 <body class="portal-page">
 
@@ -66,6 +66,7 @@
         <span class="chev" aria-hidden="true"></span>
       </button>
       <div id="nav-group-website-content" class="nav-sub hidden">
+        <button id="nav-cms-publishing" data-nav-target="cms-publishing" onclick="showTab('cms-publishing')"><span>Announcements, Forms and Promotions</span></button>
         <button id="nav-cms-banners" data-nav-label="Hero Banners (Home and About)" data-nav-target="cms-banners" onclick="showTab('cms-banners')">
           <span>Hero Banners</span>
         </button>
@@ -98,7 +99,7 @@
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
 
-      <div class="side-foot">© 2026 All Rights Reserved</div>
+      <div class="side-foot">&copy; 2026 PIGEM. All rights reserved.</div>
     </nav>
 
     <main id="main-content" class="dash-main" tabindex="-1">
@@ -185,6 +186,7 @@
             </div>
           </div>
           <div class="section-toolbar">
+            <label>Account status <select id="mgr-agent-state" onchange="renderAgentPerformance()"><option value="">All accounts</option><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
             <input id="mgr-agent-search" aria-label="Search verification agents by name or username" type="text" class="section-search-input" placeholder="Search verification agents by name or @username..." oninput="renderAgentPerformance()" />
           </div>
           <div class="table-wrap">
@@ -202,6 +204,10 @@
               </thead>
               <tbody id="mgr-agent-body"></tbody>
             </table>
+            <div class="application-pager"><p id="mgr-agent-page" role="status"></p><div class="row">
+              <button id="mgr-agent-prev" type="button" class="btn btn-outline btn-sm" onclick="changeManagerAgentPage(-1)">Previous</button>
+              <button id="mgr-agent-next" type="button" class="btn btn-outline btn-sm" onclick="changeManagerAgentPage(1)">Next</button>
+            </div></div>
           </div>
         </div>
       </section>
@@ -240,7 +246,7 @@
           <div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
               <b><img data-img="icons/content.png" src="/api/assets/icons/content.png" alt="CMS" class="icon-img" />Content Management System (CMS)</b>
-              <span id="cms-maint-badge" class="badge badge-green">Website Status: LIVE</span>
+              <span id="cms-maint-badge" hidden class="badge badge-green">Website Status: LIVE</span>
             </div>
             <p class="muted" style="font-size:12.5px; margin-top:4px">
               Your public website stays <b>Live</b> while browsing or making quick updates here. Only switch on Maintenance Mode if you want to temporarily pause customer access during major changes.
@@ -248,11 +254,12 @@
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap">
             <a href="index.html?preview_cms=1" target="_blank" class="btn btn-outline btn-sm"><img data-img="icons/preview.png" src="/api/assets/icons/preview.png" alt="Preview" class="icon-img" />Preview Live Website</a>
-            <button type="button" id="cms-maint-toggle-btn" class="btn btn-outline btn-sm" onclick="finishCmsAndDisableMaintenance()">Enable Maintenance Mode</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="showTab('cms-publishing')">Manage announcements</button>
           </div>
         </div>
       </div>
 
+      <section id="tab-cms-publishing" class="hidden"><div id="site-content-editor" class="card"></div></section>
       <section id="tab-cms-banners" class="hidden">
         <div class="card" style="margin-bottom:16px">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
@@ -599,20 +606,22 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js"></script>
+  <script src="../js/config.js?v=screening-intake-1"></script>
 
-  <script src="../js/secure-access.js"></script>
-  <script src="../js/db.js"></script>
+  <script src="../js/secure-access.js?v=communications-1"></script>
+  <script src="../js/db.js?v=communications-1"></script>
 
   <script src="../js/api.js"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js" integrity="sha256-5lUfzcMvCdaFOyxRJtGNAdlEfg2mGKQaEevu4PbCDVQ=" crossorigin="anonymous"></script>
   <script src="../js/pdf-export.js"></script>
-  <script src="../js/portal-shell.js"></script>
-  <script src="../js/dash-ui.js"></script>
-  <script src="../js/portal-overview.js"></script>
-  <script src="../js/application-workspace.js"></script>
+  <script src="../js/portal-shell.js?v=communications-1"></script>
+  <script src="../js/dash-ui.js?v=communications-1"></script>
+  <script src="../js/portal-overview.js?v=communications-1"></script>
+  <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/manager.js"></script>
+  <script src="../js/manager.js?v=screening-intake-1"></script>
+  <script src="../js/site-content.js?v=communications-1"></script>
+  <script src="../js/content-editor.js?v=communications-1"></script>
 </body>
 </html>

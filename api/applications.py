@@ -1,12 +1,12 @@
 """Public application intake for verified applicants."""
 
 import re
-from os import getenv
 
 from fastapi import HTTPException
 
 import access
-import mailer
+import communications
+import site_content
 
 
 TEXT_FIELDS = (
@@ -34,7 +34,7 @@ def request_code(email, captcha):
         raise HTTPException(422, "Could not send the verification code.")
 
 
-def submit(user, data, front, back):
+def submit(user, data, front, back, version=None, answers=None, additional=None, phone_proof=None):
     if not user.get("email_confirmed_at"):
         raise HTTPException(403, "Verify your Gmail address before submitting.")
     email = applicant_email(user.get("email"))
@@ -55,17 +55,21 @@ def submit(user, data, front, back):
     if any(not row.get(field) for field in required) or data.get("agree_tu") is not True:
         raise HTTPException(422, "Complete the required fields and agreement.")
 
+    if site_content.rpc("pigem_maintenance_active"):
+        raise HTTPException(503, "New submissions are paused for maintenance. Your draft remains on this page.")
+    row.update(phone_proof or {})
+    if phone_proof:
+        row["phone"] = "0" + phone_proof["phone_e164"][3:]
+    row["form_version_id"] = version
+    row["custom_answers"] = site_content.validate_answers(version, answers or {})
+    row["additional_documents"] = site_content.validate_extra_documents(version, additional or {}, user["id"])
+    if front in row["additional_documents"].values() or back in row["additional_documents"].values():
+        raise HTTPException(422, "Upload separate copies for the additional requirements.")
     access.validate_uploaded_document(user["id"], "original", front)
     if back:
         access.validate_uploaded_document(user["id"], "original", back)
     result = access.service_json("POST", "/rest/v1/rpc/pigem_submit_application", json={
         "auth_user": user["id"], "details": row, "front_key": front, "back_key": back,
     })
-    reference = result["ref_no"]
-    subject = f"PIGEM application {reference}"
-    message = f"Your application was received. Reference number: {reference}."
-    if not result["activated"]:
-        message += " Open the account setup page and request a code to choose your username and password."
-        message += " " + (getenv("APP_BASE_URL", "").rstrip("/") + "/activate.html")
-    result["mail_sent"] = mailer.send(to=email, subject=subject, message=message).get("sent", False)
+    result["mail_sent"] = communications.deliver(result["id"], "Pending Review", received=True)["sent"]
     return result

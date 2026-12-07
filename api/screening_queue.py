@@ -7,7 +7,7 @@ import time
 import traceback
 import httpx
 import screening
-import mailer
+import communications
 import access
 
 def enabled():
@@ -136,13 +136,8 @@ class ScreeningWorker:
         finished = bool(rpc("pigem_finish_screening", {
             "job_id": job["id"], "job_attempt": job["attempt"], "findings": result
         }))
-        if finished and result and result.get("autoNeedsCorrection") and job.get("customer_email") and mailer.is_configured():
-            try:
-                mailer.send(to=job["customer_email"], subject="PIGEM: Application update needed",
-                    message=f"Reference: {job.get('reference_no', '')}\n\n{result['suggestedPoliteRemark']}")
-            except Exception:
-                # In-app notification and correction status were saved atomically already.
-                print(f"screening job={job['id']} correction email unavailable", flush=True)
+        if finished and result and result.get("autoNeedsCorrection"):
+            communications.deliver(job["application_id"], "Needs Correction")
         return finished
 
 def run_one():

@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from comparison import FieldComparisonEngine, mask_id_number
+from comparison import FieldComparisonEngine
 import extraction
 import openai_client
 import enhancement
@@ -101,7 +101,13 @@ class OpenAIScreeningService:
             c.get("key") in ("document_type", "id_type") and c.get("status") == "mismatch"
             for c in comparisons
         ) or (ocr_payload.get("id_type_matches_declared") is False)
-        partials = [c for c in comparisons if c.get("status") in ("partial", "not_found", "unverified")]
+        partials = [c for c in comparisons if c.get("status") in ("partial", "not_found", "unverified", "unreadable", "unavailable")]
+        photo_type_review = any("different_visual_document_type" in (q.get(side) or {}).get("issues", [])
+                                for side in ("front", "back"))
+        if photo_type_review:
+            target_fields_hint = "The photo may show a different document type. Compare it with the selected ID type."
+        else:
+            target_fields_hint = ""
         is_expired = bool(nlp_rules.get("is_expired"))
         age_ok = bool(nlp_rules.get("age_eligible", True))
         format_ok = bool(nlp_rules.get("id_format_valid", True))
@@ -157,8 +163,12 @@ class OpenAIScreeningService:
                 "reasons": ["The photo assessment could not finish. Check the uploaded ID photos."],
             }
 
-        is_yellow = bool(not all_core_matched or not ocr_payload.get("front_readable") or not ocr_payload.get("back_readable") or q_verdict == "unfixable" or q_score < 20 or is_expired or doc_type_mismatch or core_mismatches or partials or not format_ok or not age_ok or not nlp_rules.get("mrz_valid", True) or not ocr_payload.get("is_valid_government_id") or ocr_payload.get("confidence") != "high" or ocr_payload.get("authenticity_flags"))
+        is_yellow = bool(photo_type_review or not all_core_matched or not ocr_payload.get("front_readable") or not ocr_payload.get("back_readable") or q_verdict == "unfixable" or q_score < 20 or is_expired or doc_type_mismatch or core_mismatches or partials or not format_ok or not age_ok or not nlp_rules.get("mrz_valid", True) or not ocr_payload.get("is_valid_government_id") or ocr_payload.get("confidence") != "high" or ocr_payload.get("authenticity_flags"))
         if is_yellow:
+            if target_fields_hint:
+                reasons.append(target_fields_hint)
+                if "id_photo" not in target_fields:
+                    target_fields.append("id_photo")
             for p in partials:
                 if p.get("note"):
                     reasons.append(p["note"])
@@ -346,18 +356,9 @@ class OpenAIScreeningService:
         if not self.is_available():
             raise RuntimeError("Recommendation model unavailable")
 
-        masked_comparisons = []
-        for c in comparisons:
-            key = c.get("key")
-            ent_val = c.get("entered") or ""
-            fnd_val = c.get("found_on_id") or ""
-            if key == "id_number":
-                ent_val = mask_id_number(ent_val)
-                fnd_val = mask_id_number(fnd_val)
-            masked_comparisons.append({
-                "field": c.get("field"),
-                "status": c.get("status"),
-            })
+        masked_comparisons = [
+            {"field": item.get("field"), "status": item.get("status")} for item in comparisons
+        ]
 
         q_summary = {}
         if quality_report:
@@ -366,6 +367,9 @@ class OpenAIScreeningService:
                 "quality_score": quality_report.get("quality_score"),
                 "duplicate_front_back": quality_report.get("duplicate_front_back"),
                 "confirmed_defects": quality_report.get("confirmed_defects", []),
+                "reading_copy": {side: {"status": ((quality_report.get("preparation") or {}).get(side) or {}).get("crop_status"),
+                                        "enhanced": bool(((quality_report.get("preparation") or {}).get(side) or {}).get("enhanced"))}
+                                 for side in ("front", "back")},
                 "side_issues": {side: (quality_report.get(side) or {}).get("issues", []) for side in ("front", "back")},
             }
 
@@ -378,7 +382,7 @@ class OpenAIScreeningService:
             "field_comparisons": masked_comparisons,
             "nlp_validation": {key: nlp_rules.get(key) for key in ("age_eligible", "is_expired", "id_format_valid", "mrz_valid")},
             "target_fields": base_guidance["target_fields"],
-            "review_reasons": base_guidance.get("review_reasons", []),
+            "review_reasons": [note for note in base_guidance.get("review_reasons", []) if note == "The photo assessment could not finish. Check the uploaded ID photos."],
             "required_recommendation": base_guidance["recommendation"],
         }
 
@@ -389,7 +393,7 @@ class OpenAIScreeningService:
             "<task>Produce a summary and an actionable recommendation for an Agent. A customer remark is optional: "
             "leave it empty when no concrete correction is established. For missing or uncertain evidence, say what must be checked manually.</task> "
             "ANTI-HALLUCINATION RULE: Base your output strictly and exclusively on the current JSON payload below. "
-            "If this is a resubmitted or re-uploaded ID, do NOT carry over or repeat stale errors from earlier uploads "
+            "If this is a resubmitted or re-uploaded ID, use current evidence only. Do NOT repeat stale errors from earlier uploads "
             "that are no longer present in `field_comparisons` or `image_quality_assessment`. "
             "Given the Stage 1 image quality assessment, Azure IDP extraction results, and deterministic NLP validation "
             "(with ID numbers masked), produce:\n"
@@ -413,7 +417,7 @@ class OpenAIScreeningService:
         meta = openai_client.complete_with_meta(
             parts=[{"text": json.dumps(masked_payload, ensure_ascii=False)}],
             expect_json=True,
-        max_tokens=6000,
+            max_tokens=6000,
             response_schema=self._REASONING_SCHEMA,
             system_instruction=system_prompt,
             effort_override="medium",
@@ -443,7 +447,7 @@ class OpenAIScreeningService:
                 "available": True,
                 "model": meta.get("model") or openai_client.configured_model(),
                 "response_id": meta.get("response_id") or "",
-                "queue_summary": q_sum or base_guidance["queue_summary"],
+                "queue_summary": q_sum[:180] or base_guidance["queue_summary"],
                 "final_recommendation": fin_rec or base_guidance["final_recommendation"],
                 "findings": base_guidance["findings"],
                 "suggested_polite_remark": (
@@ -750,7 +754,7 @@ def run_conditional_screening_pipeline(
         else:
             ai_reasoning = _ai_service.reason_over_validated_json(
                 entered, comparisons, nlp_rules, ocr_payload,
-                quality_report=quality_report, previous_response_id="")
+                quality_report={**quality_report, "preparation": preparation}, previous_response_id="")
     except RuntimeError:
         ai_reasoning = {
             "available": False, "triage": "yellow", "auto_needs_correction": False,

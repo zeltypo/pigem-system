@@ -6,11 +6,7 @@ function screeningTimeLabel(screening) {
   var seconds = Math.max(0, Math.floor((Date.now() - Date.parse(stamp)) / 1000));
   var label = Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
   if (screening.background_state !== "running") return "Waiting " + label;
-  var deadline = Date.parse(screening.deadline_at || "");
-  if (!Number.isFinite(deadline)) return "Elapsed " + label;
-  var remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-  if (remaining === 0) return "Elapsed " + label + " · waiting for worker update";
-  return "Elapsed " + label + " · retry window " + Math.floor(remaining / 60) + "m " + (remaining % 60) + "s";
+  return "Elapsed " + label;
 }
 
 function canChangeApplicationStatus(current, next) {
@@ -461,8 +457,8 @@ function getCoverageBadgeHtml(app, alwaysShow) {
 function getDefaultStatusInstruction(status, note) {
   if (status === "Needs Correction") return note || "Please update the information or ID requested below.";
   if (status === "Encoding") return note || "Your application passed initial verification and is now being encoded into the provider portal.";
-  if (status === "Approved") return note || "Approved. Please wait 3 to 5 business days for installation scheduling. Watch your email and phone for updates.";
-  if (status === "Rejected") return note || "Your application did not pass provider validation.";
+  if (status === "Approved") return note || "The provider approved your application. Check your email and keep your phone available for updates.";
+  if (status === "Rejected") return note || "The provider did not approve your application. Check for recorded instructions or contact support.";
   return "We are reviewing your application. Please check your email for updates.";
 }
 
@@ -506,6 +502,13 @@ function openPopup(htmlContent, isWideOrOpts) {
   };
   var xBtn = document.getElementById("popup-close-x-btn");
   if (xBtn) xBtn.addEventListener("click", handleClose);
+  if (opts.closeOnEscape) back.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      handleClose();
+    }
+  });
   if (typeof initPasswordEyeToggles === "function") initPasswordEyeToggles(back);
   if (typeof attachEnterKeyNavigation === "function") attachEnterKeyNavigation(back);
 }
@@ -793,7 +796,7 @@ function attachPasswordRegexChecklist(inputEl) {
 
 function validatePasswordConfirmation(newPassword, confirmation) {
   const mismatch = confirmation.value !== "" && confirmation.value !== newPassword.value;
-  if (mismatch) setFieldError(confirmation, "Passwords do not match");
+  if (mismatch) setFieldError(confirmation, "Passwords do not match.");
   else clearFieldError(confirmation);
   return !mismatch;
 }
@@ -950,87 +953,6 @@ async function setupPublicHeader() {
   });
 }
 
-function isManagerOrAdminPreview() {
-  if (window.location && window.location.search && window.location.search.indexOf("preview_cms=1") !== -1) {
-    return true;
-  }
-  return false;
-}
-
-function getMaintenanceBlockInfo(contentObj) {
-  var settings = getSystemSettings();
-  if (settings && settings.maintenance_mode === true) {
-    return {
-      blocked: true,
-      isFullMaintenance: true,
-      title: "Website Under Maintenance",
-      message: settings.maintenance_message || "The website, application form, and account activation are currently under scheduled maintenance while we update our content. Please come back shortly."
-    };
-  }
-  return { blocked: false, isFullMaintenance: false, title: "", message: "" };
-}
-
-function renderMaintenanceScreenHtml(titleText, msgText) {
-  closePopup();
-  var logoSrc = (typeof getImageUrl === "function" && typeof getActiveThemeLogoFilename === "function")
-    ? getImageUrl(getActiveThemeLogoFilename())
-    : "/api/assets/black-logo-white-mode.png";
-  document.body.innerHTML =
-    '<main class="auth-page">' +
-      '<div class="card auth-card center" style="max-width:520px">' +
-        '<a href="index.html" class="logo" aria-label="PIGEM home"><img src="' + logoSrc + '" alt="" style="height:64px; margin:0 auto 14px" /></a>' +
-        '<h2>' + escapeHtml(titleText || "Website Under Maintenance") + '</h2>' +
-        '<p class="muted mt">' +
-          escapeHtml(msgText || "The website, application form, and account activation are currently under scheduled maintenance while we update our content. Please come back shortly.") +
-        '</p>' +
-        '<div style="margin-top:18px"><a href="index.html" class="btn btn-primary">Back to Home Page</a></div>' +
-      '</div>' +
-    '</main>';
-}
-
-function checkPublicMaintenance() {
-  var path = window.location.pathname.toLowerCase();
-  var isCoveredPage =
-    document.body.classList.contains("public-page") ||
-    path.indexOf("index.html") !== -1 ||
-    path.indexOf("about.html") !== -1 ||
-    path.indexOf("apply.html") !== -1 ||
-    path.indexOf("activate.html") !== -1 ||
-    path.indexOf("privacy.html") !== -1 ||
-    path.indexOf("terms.html") !== -1 ||
-    path.endsWith("/");
-
-  if (!isCoveredPage) return false;
-
-  var settings = getSystemSettings();
-  var mInfo = getMaintenanceBlockInfo();
-  var isApplyOrActivate = (path.indexOf("apply.html") !== -1 || path.indexOf("activate.html") !== -1);
-  var shouldShowMaintenanceScreen = Boolean(settings.maintenance_mode || (isApplyOrActivate && mInfo.blocked));
-
-  if (!shouldShowMaintenanceScreen) {
-    var oldBar = document.getElementById("mgr-preview-bar");
-    if (oldBar) oldBar.remove();
-    return false;
-  }
-
-  if (isManagerOrAdminPreview()) {
-    if (!document.getElementById("mgr-preview-bar")) {
-      var bar = document.createElement("div");
-      bar.id = "mgr-preview-bar";
-      bar.className = "notice warn";
-      bar.style.borderRadius = "0";
-      bar.style.textAlign = "center";
-      bar.innerHTML =
-        "<b>Manager Preview Mode:</b> The Public Website, Application Form, and Account Activation are currently <b>Under Maintenance</b> for customers while you edit content.";
-      document.body.insertBefore(bar, document.body.firstChild);
-    }
-    return false;
-  }
-
-  renderMaintenanceScreenHtml(mInfo.title || "Website Under Maintenance", mInfo.message || settings.maintenance_message);
-  return true;
-}
-
 window.addEventListener("DOMContentLoaded", async function () {
   if (typeof initPasswordEyeToggles === "function") {
     initPasswordEyeToggles();
@@ -1054,7 +976,6 @@ window.addEventListener("DOMContentLoaded", async function () {
     });
   }
   loadPageImages();
-  checkPublicMaintenance();
   setupPublicHeader();
   if (document.querySelector(".account-btn")) {
     window.addEventListener("pageshow", setupPublicHeader);
@@ -1068,44 +989,11 @@ window.addEventListener("DOMContentLoaded", async function () {
   if (typeof dbSyncLiveSettingsAndContent === "function") {
     dbSyncLiveSettingsAndContent().then(function () {
       loadPageImages();
-      checkPublicMaintenance();
       setupPublicHeader();
     }).catch(function () {});
   }
 
-  var pathLower = (window.location && window.location.pathname ? window.location.pathname : "").toLowerCase();
-  var isCoveredPublic =
-    (document.body && document.body.classList.contains("public-page")) ||
-    pathLower.indexOf("index.html") !== -1 ||
-    pathLower.indexOf("about.html") !== -1 ||
-    pathLower.indexOf("apply.html") !== -1 ||
-    pathLower.indexOf("activate.html") !== -1 ||
-    pathLower.endsWith("/");
-  if (isCoveredPublic) {
-    var syncPublicMaintenance = async function () {
-      if (typeof supabaseClient !== "undefined" && supabaseClient && !IS_DEMO_MODE) {
-        try {
-          var setRes = await supabaseClient.from("system_settings").select("*").eq("id", "main").maybeSingle();
-          if (setRes && setRes.data) {
-            writeSaved("pigem_system_settings", {
-              ai_enabled: setRes.data.ai_enabled !== false,
-              maintenance_mode: Boolean(setRes.data.maintenance_mode),
-              maintenance_message: setRes.data.maintenance_message || ""
-            });
-          }
-        } catch (e) {}
-      }
-      checkPublicMaintenance();
-    };
-    window.addEventListener("storage", function (ev) {
-      if (!ev || !ev.key || ev.key === "pigem_system_settings" || ev.key === "pigem_website_content") {
-        checkPublicMaintenance();
-      }
-    });
-    setInterval(function () {
-      if (!document.hidden) syncPublicMaintenance();
-    }, 10000);
-  }
+
 });
 
 window.addEventListener("keydown", function (e) {

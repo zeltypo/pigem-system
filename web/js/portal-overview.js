@@ -56,6 +56,7 @@ function overviewList(id, items, empty) {
     const attrs = item.action ? ' type="button" data-overview-item' : "";
     return "<" + tag + attrs + ' class="overview-record"><span><strong>' + escapeHtml(item.title) +
       '</strong>' + (item.detail ? '<small>' + escapeHtml(item.detail) + '</small>' : '') +
+      (item.status ? statusBadge(item.status) : '') +
       (item.metadata || []).map(value => '<small>' + escapeHtml(value) + '</small>').join("") + "</span></" + tag + ">";
   }).join("") : '<p class="muted small">' + escapeHtml(empty) + "</p>";
   if (overviewListMarkup.get(box) !== html) {
@@ -202,20 +203,21 @@ function initOverviewCalendar() {
           const count = byDay.get(day)?.length || 0;
           return '<button type="button" data-calendar-day="' + day + '" aria-label="' +
             overviewDayFormat.format(overviewDate(day)) + ", " + count + (count === 1 ? " activity" : " activities") +
-            '" aria-pressed="' + (day === selected) + '"' + (day === current ? ' aria-current="date"' : "") +
+            '" aria-pressed="' + (day === key) + '"' + (day === current ? ' aria-current="date"' : "") +
             (!isWeek && day.slice(0, 7) !== first.slice(0, 7) ? ' class="calendar-outside"' : "") + ">" +
             Number(day.slice(-2)) + (count ? '<span class="calendar-dot" aria-hidden="true"></span>' : "") + "</button>";
         }).join("") + "</div>";
     }
 
-    function activities() {
-      const items = byDay.get(selected) || [];
+    function activities(day = selected, limit = Infinity) {
+      const items = byDay.get(day) || [];
       if (!items.length) {
         return '<p class="muted">' + (state === "loading" ? "Loading activities." :
           state === "error" ? "Activities could not be loaded. Refresh to retry." : "No activities for this date.") + "</p>";
       }
-      return items.map(record => {
-        const text = '<strong>' + escapeHtml(record.title) + '</strong><small>' + escapeHtml(record.detail) + '</small>';
+      return items.slice(0, limit).map(record => {
+        const text = '<strong>' + escapeHtml(record.title) + '</strong><small>' + escapeHtml(record.detail) + '</small>' +
+          (record.status ? statusBadge(record.status) : '');
         if (!record.action) return '<div class="overview-record"><span>' + text + '</span></div>';
         return '<button class="overview-record" type="button" data-calendar-record="' + records.indexOf(record) + '"><span>' + text + '</span></button>';
       }).join("");
@@ -223,6 +225,8 @@ function initOverviewCalendar() {
 
     const compactHtml = header(compactDate, true) + grid(compactDate, false) +
       (state === "loading" ? '<p class="muted small">Loading activities…</p>' : state === "error" ? '<p class="muted small">Activities unavailable.</p>' : "") +
+      (state === "ready" ? '<div class="compact-calendar-activities"><h3>' +
+        overviewDayFormat.format(overviewDate(compactDate)) + '</h3>' + activities(compactDate, 3) + '</div>' : "") +
       '<button type="button" class="btn btn-outline btn-sm calendar-open" data-calendar-open>Open full calendar</button>';
     const workspaceHtml = '<section class="card overview-panel"><div class="overview-panel-head"><div><h2 tabindex="-1">Calendar</h2>' +
       '<p class="muted small">Philippine time (Asia/Manila)</p></div><button type="button" class="btn btn-outline btn-sm" data-calendar-today>Today</button></div>' +
@@ -243,7 +247,12 @@ function initOverviewCalendar() {
     const data = button.dataset;
     const isCompact = event.currentTarget === compact;
     if ("calendarOpen" in data) return open(compactDate);
-    if (data.calendarDay && isCompact) return open(data.calendarDay);
+    if (data.calendarDay && isCompact) {
+      compactDate = data.calendarDay;
+      render();
+      compact.querySelector('[data-calendar-day="' + compactDate + '"]')?.focus({preventScroll:true});
+      return;
+    }
     if (data.calendarDay) selected = data.calendarDay;
     if ("calendarToday" in data) selected = today();
     if (data.calendarView) view = data.calendarView;
@@ -265,7 +274,7 @@ function initOverviewCalendar() {
     update(apps, selectApp, activity = []) {
       const entries = apps.map(app => ({
         timestamp: app.created_at, title: app.reference_no || app.ref_no || "Application",
-        detail: "Application submitted", action: app.id && selectApp ? () => selectApp(app.id) : null
+        detail: "Application submitted", status: app.status || "Pending Review", action: app.id && selectApp ? () => selectApp(app.id) : null
       })).concat(activity);
       records = entries.map(entry => {
         const day = overviewDateKey(entry.timestamp);

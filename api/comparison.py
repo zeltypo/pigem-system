@@ -1,7 +1,6 @@
 """Compare application details with ID extraction and apply fixed validation rules."""
 
 from datetime import date, datetime
-from difflib import SequenceMatcher
 import re
 from typing import Any, Dict, List, Optional, Tuple
 import unicodedata
@@ -147,17 +146,8 @@ class BaseTextMatcher:
 
 
 class FieldComparisonEngine(BaseTextMatcher):
-    def _token_matches_list(self, token: str, candidate_words: list, min_ratio: float = 0.86) -> bool:
-        if token in candidate_words:
-            return True
-        for word in candidate_words:
-            if len(word) >= 3 and len(token) >= 3:
-                if SequenceMatcher(None, token, word).ratio() >= min_ratio:
-                    return True
-        return False
-
     def _compare_name(
-        self, entered: dict, ext_name: str, ext_first: str, ext_middle: str, ext_last: str, all_ocr_words: list
+        self, entered: dict, ext_name: str, ext_first: str, ext_middle: str, ext_last: str
     ) -> dict:
         entered_full = (entered.get("full_name") or "").strip()
         first_raw = (entered.get("first_name") or "").strip()
@@ -166,7 +156,7 @@ class FieldComparisonEngine(BaseTextMatcher):
 
         id_name_chunk = " ".join(filter(None, [ext_name, ext_first, ext_middle, ext_last]))
         id_name_words = self._clean_words(id_name_chunk).split() if id_name_chunk else []
-        search_words = id_name_words if id_name_words else all_ocr_words
+        search_words = id_name_words
 
         if not search_words:
             return {
@@ -188,7 +178,7 @@ class FieldComparisonEngine(BaseTextMatcher):
             mid_tokens = [
                 t for t in mid_clean.split() if t not in ("NA", "N", "NONE") and t not in NAME_SUFFIXES
             ]
-            missing_core = [t for t in req_tokens if not self._token_matches_list(t, search_words, 0.86)]
+            missing_core = [t for t in req_tokens if t not in search_words]
             middle_conflict = False
             if mid_tokens and ext_middle:
                 ext_mid_tokens = [t for t in self._clean_words(ext_middle).split() if t not in NAME_SUFFIXES]
@@ -198,12 +188,12 @@ class FieldComparisonEngine(BaseTextMatcher):
                     if len(first_id_mid) == 1:
                         if first_id_mid != first_entered_mid[0]:
                             middle_conflict = True
-                    elif not self._token_matches_list(first_entered_mid, ext_mid_tokens, 0.84):
+                    elif first_entered_mid not in ext_mid_tokens:
                         middle_conflict = True
-            if not missing_core and not middle_conflict:
+            if req_tokens and not missing_core and not middle_conflict:
                 status = "match"
                 note = "Applicant first name, middle name/initial, and surname match the ID."
-            elif len(missing_core) == len(req_tokens):
+            elif req_tokens and len(missing_core) == len(req_tokens):
                 status = "mismatch"
                 note = "Entered name does not match the name printed on the ID."
             else:
@@ -226,7 +216,7 @@ class FieldComparisonEngine(BaseTextMatcher):
             for p in self._clean_words(entered_full).split()
             if len(p) > 1 and p != "NA" and p not in NAME_SUFFIXES
         ]
-        matched_parts = [p for p in name_parts if self._token_matches_list(p, search_words, 0.86)]
+        matched_parts = [p for p in name_parts if p in search_words]
         ratio = (len(matched_parts) / len(name_parts)) if name_parts else 0.0
         if ratio >= 0.99:
             status, note = "match", "All name parts match the uploaded ID."
@@ -242,7 +232,7 @@ class FieldComparisonEngine(BaseTextMatcher):
             "note": note,
         }
 
-    def _compare_birth_date(self, entered_dob: str, ext_dob: str, lines: list, *, skip_unlabeled: bool) -> dict:
+    def _compare_birth_date(self, entered_dob: str, ext_dob: str, lines: list) -> dict:
         clean_entered = (entered_dob or "").strip()
         ext_dob_dates = self._extract_dates(ext_dob) if ext_dob else set()
         if ext_dob and re.match(r"^\d{4}-\d{2}-\d{2}$", ext_dob):
@@ -276,20 +266,6 @@ class FieldComparisonEngine(BaseTextMatcher):
                     dob_context_lines.append(lines[idx + 1])
 
         candidate_dates = self._extract_dates(" ".join(dob_context_lines))
-        if not candidate_dates and not skip_unlabeled:
-            non_issue_lines = [
-                ln
-                for ln in lines
-                if not any(
-                    k in ln.upper()
-                    for k in (
-                        "ISSUED", "ISSUE", "EXPIR", "VALID UNTIL", "VALIDITY",
-                        "FOUNDED", "ESTABLISHED", "SY ", "A.Y", "SEMESTER", "ENROLL", "SCHOOL YEAR",
-                    )
-                )
-            ]
-            candidate_dates = self._extract_dates(" ".join(non_issue_lines))
-
         if clean_entered in candidate_dates:
             return {
                 "field": "Birth Date",
@@ -344,7 +320,7 @@ class FieldComparisonEngine(BaseTextMatcher):
                     return True, "lookalike"
         return False, ""
 
-    def _compare_id_number(self, entered_id: str, ext_id: str, alt_ids: list, compact_ocr: str) -> dict:
+    def _compare_id_number(self, entered_id: str, ext_id: str, alt_ids: list) -> dict:
         clean_entered_raw = (entered_id or "").strip()
         compact_entered = self._normalize_id_code(clean_entered_raw)
         candidates_raw = []
@@ -365,15 +341,6 @@ class FieldComparisonEngine(BaseTextMatcher):
                     "status": "match",
                     "note": "ID number matches the number printed on the uploaded ID.",
                 }
-        if len(compact_entered) >= 6 and compact_entered in compact_ocr:
-            return {
-                "field": "ID Number",
-                "key": "id_number",
-                "entered": clean_entered_raw,
-                "found_on_id": ext_id or clean_entered_raw,
-                "status": "match",
-                "note": "ID number matches the uploaded document.",
-            }
         if candidates_raw:
             primary_found = candidates_raw[0]
             return {
@@ -568,11 +535,6 @@ class FieldComparisonEngine(BaseTextMatcher):
         ext_id = str(ocr_payload.get("extracted_id_number") or "").strip()
         alt_ids = list(ocr_payload.get("alternate_id_numbers") or [])
 
-        combined_chunks = list(lines) + [ext_name, ext_dob, ext_id] + [str(x) for x in alt_ids]
-        raw_joined = " ".join(x for x in combined_chunks if x)
-        all_ocr_words = self._clean_words(raw_joined).split()
-        compact_ocr = self._normalize_id_code(raw_joined)
-
         results = []
         entered_doc = str(entered.get("id_type") or "").strip()
         detected_doc = str(ocr_payload.get("detected_document_type") or ocr_payload.get("detected_id_type") or "").strip()
@@ -612,18 +574,17 @@ class FieldComparisonEngine(BaseTextMatcher):
             })
 
         if (entered.get("full_name") or "").strip():
-            results.append(self._compare_name(entered, ext_name, ext_first, ext_middle, ext_last, all_ocr_words))
+            results.append(self._compare_name(entered, ext_name, ext_first, ext_middle, ext_last))
 
         if (entered.get("birth_date") or "").strip():
-            id_type_lower = str(entered.get("id_type") or "").lower()
-            skip_unlabeled = any(
-                kw in id_type_lower for kw in ("student", "company", "credit card", "barangay")
-            )
-            results.append(self._compare_birth_date(
-                entered["birth_date"], ext_dob, lines, skip_unlabeled=skip_unlabeled
-            ))
+            results.append(self._compare_birth_date(entered["birth_date"], ext_dob, lines))
 
         if (entered.get("id_number") or "").strip():
-            results.append(self._compare_id_number(entered.get("id_number") or "", ext_id, alt_ids, compact_ocr))
+            results.append(self._compare_id_number(entered.get("id_number") or "", ext_id, alt_ids))
 
+        unreadable = set(ocr_payload.get("unreadable_or_occluded_fields") or [])
+        for result in results:
+            if result["key"] in unreadable and result["status"] in {"match", "mismatch"}:
+                result["status"] = "unreadable"
+                result["note"] = "The extracted value is uncertain. Compare the original photo before deciding."
         return results

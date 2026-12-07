@@ -41,16 +41,6 @@ function isMgrScreeningActive(app) {
   return scr.state === "queued" || scr.state === "layer1_running" || scr.state === "layer2_running";
 }
 
-function formatMgrEta(seconds) {
-  var sec = Number(seconds || 0);
-  if (!sec || sec <= 0) return "";
-  if (sec >= 60) {
-    var mins = Math.ceil(sec / 60);
-    return "~" + mins + (mins === 1 ? " min" : " mins") + " left";
-  }
-  return "~" + sec + "s left";
-}
-
 function getMgrScreeningBadge(app) {
   var scr = app.screening || {};
   var state = scr.state || "";
@@ -60,36 +50,36 @@ function getMgrScreeningBadge(app) {
     if (scr.auto_correction_sent) return '<span class="badge badge-red">Update Requested</span>';
     if (fnd.manualFallback) return '<span class="badge badge-gray">Manual Review Needed</span>';
     if (fnd.aiRecommendation === "approve" && fnd.triage === "green") {
-      return '<span class="badge badge-green">Screening Passed</span>';
+      return '<span class="badge badge-green">No detected issues</span>';
     }
     return '<span class="badge badge-yellow">Review Recommended</span>';
   }
   if (!isAiEnabled() || !isMgrScreeningOnline || documentCheckUnavailable(app.id) || state === "unavailable" || state === "paused" || scr.fallback_original_only) {
     return '<span class="badge badge-gray">Original ID Copy (Manual Review)</span>';
   }
-  if (["pending_agent", "queued", "checking"].includes(state)) return '<span class="badge badge-blue">Checking Documents</span>';
+  if (["pending_agent", "queued", "checking"].includes(state)) return '<span class="badge workflow-badge workflow-gray">Checking Documents</span>';
   var eta = screeningTimeLabel(scr);
 
   if (state === "queued" || state === "layer1_running") {
-    return '<span class="badge badge-blue">Screening in Progress' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
+    return '<span class="badge workflow-badge workflow-gray">Screening in Progress' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
   }
   if (state === "layer2_running") {
     if (scr.severity === "warning") {
       return '<span class="badge badge-yellow">Enhancing Document' + (eta ? " (" + escapeHtml(eta) + ")" : "") + ' - Hold Recommended</span>';
     }
-    return '<span class="badge badge-blue">Cropping and Verifying' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
+    return '<span class="badge workflow-badge workflow-gray">Cropping and Verifying' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
   }
   if (scr.review_recommended && app.status !== "Approved" && app.status !== "Rejected") {
     return '<span class="badge badge-yellow">Preliminary Finding - Review Needed</span>';
   }
   if (scr.auto_correction_sent) {
-    return '<span class="badge badge-yellow">Update Requested</span>';
+    return '<span class="badge workflow-badge workflow-red">Update Requested</span>';
   }
 
   var res = app.ai_result || {};
   var st = res.overall_status || "Checked";
   if (st === "Verified") {
-    return '<span class="badge badge-green">Screening Passed</span>';
+    return '<span class="badge badge-green">No detected issues</span>';
   }
   if (st.indexOf("Needs") !== -1) {
     return '<span class="badge badge-yellow">Review Recommended</span>';
@@ -163,10 +153,11 @@ async function refreshManagerData() {
   document.getElementById("st-approved").textContent = approved;
   overviewChart("chart-mgr-bars", [
     { label: "Other statuses", value: mgrApps.length - encoding - fix - approved - rejected, color: "#64748b" },
-    { label: "Encoding", value: encoding, color: "#2563eb" },
-    { label: "Needs correction", value: fix, color: "#b45309" },
-    { label: "Approved / submitted", value: approved, color: "#15803d" },
-    { label: "Rejected", value: rejected, color: "#b91c1c" }
+    { label: "Encoding", value: encoding, color: "var(--status-blue)" },
+    { label: "Needs correction", value: fix, color: "var(--status-red)" },
+    { label: "Approved", value: mgrApps.filter(app => app.status === "Approved").length, color: "var(--status-green)" },
+    { label: "Submitted to provider", value: mgrApps.filter(app => app.status === "Submitted to Provider").length, color: "var(--status-blue)" },
+    { label: "Rejected", value: rejected, color: "var(--status-red)" }
   ], "No applications to summarize.");
   overviewTrend("chart-mgr-intake", mgrApps, "No submissions in the past 7 days.");
   overviewCalendar.update(mgrApps, openMgrAppModal, mgrLogs.map(log => ({
@@ -198,7 +189,7 @@ function showTab(tab) {
     "overview", "calendar",
     "app-all", "app-encoding", "app-override", "app-approved", "app-rejected",
     "agent-perf", "agent-links",
-    "cms-banners", "cms-assets", "cms-about", "cms-plans", "cms-faqs",
+    "cms-publishing", "cms-banners", "cms-assets", "cms-about", "cms-plans", "cms-faqs",
     "promo-broadcast", "reports"
   ];
   for (var i = 0; i < allNavs.length; i++) {
@@ -220,6 +211,8 @@ function showTab(tab) {
   document.getElementById("tab-apps").classList.toggle("hidden", !isAppView);
   document.getElementById("tab-agent-perf").classList.toggle("hidden", tab !== "agent-perf");
   document.getElementById("tab-agent-links").classList.toggle("hidden", tab !== "agent-links");
+  document.getElementById("tab-cms-publishing").classList.toggle("hidden", tab !== "cms-publishing");
+  if (tab === "cms-publishing") loadContentEditor();
   document.getElementById("tab-cms-banners").classList.toggle("hidden", tab !== "cms-banners");
   var tabAssets = document.getElementById("tab-cms-assets");
   if (tabAssets) tabAssets.classList.toggle("hidden", tab !== "cms-assets");
@@ -236,7 +229,6 @@ function showTab(tab) {
   if (maintBar) {
     maintBar.classList.toggle("hidden", !isCmsView);
     if (isCmsView) {
-      updateCmsMaintenanceBarUI();
       refreshCmsWebsiteAssetsFromBucket();
     }
   }
@@ -259,54 +251,6 @@ function showTab(tab) {
   }
   if (typeof updateOverviewOnlyVisibility === "function") {
     updateOverviewOnlyVisibility(tab === "overview");
-  }
-}
-
-function updateCmsMaintenanceBarUI() {
-  var badge = document.getElementById("cms-maint-badge");
-  var btn = document.getElementById("cms-maint-toggle-btn");
-  if (!badge || !btn) return;
-  if (isMaintenanceOn()) {
-    badge.className = "badge badge-yellow";
-    badge.textContent = "Maintenance Mode: ON (Customers Paused)";
-    btn.className = "btn btn-green btn-sm";
-    btn.textContent = "Return Website to Live";
-  } else {
-    badge.className = "badge badge-green";
-    badge.textContent = "Website Status: LIVE";
-    btn.className = "btn btn-outline btn-sm";
-    btn.textContent = "Enable Maintenance Mode";
-  }
-}
-
-function finishCmsAndDisableMaintenance() {
-  if (isMaintenanceOn()) {
-    openConfirmPopup(
-      "Return Public Website to Live?",
-      "Customers will immediately regain access to the public website, application form, and account activation.",
-      "Yes, Make Website Live",
-      async function () {
-        await setMaintenanceOn(false);
-        if (currentManager) await dbAddLog(getStaffIdentifier(currentManager), "Disabled Maintenance Mode from Website Content (CMS)");
-        await dbAddNotification(null, "agent", "Website Restored to Live", "Public Maintenance Mode has been disabled. Customer website and application form are live.");
-        updateCmsMaintenanceBarUI();
-        showAlert("Website is Live", "Maintenance Mode is now OFF. Customers can browse plans and submit applications.");
-      },
-      false
-    );
-  } else {
-    openConfirmPopup(
-      "Enable Public Website Maintenance Mode?",
-      "Turning ON Maintenance Mode will temporarily pause customer access to the public website and application form until you turn it back off.",
-      "Yes, Enable Maintenance Mode",
-      async function () {
-        await setMaintenanceOn(true);
-        if (currentManager) await dbAddLog(getStaffIdentifier(currentManager), "Enabled Maintenance Mode from Website Content (CMS)");
-        await dbAddNotification(null, "agent", "Website Maintenance Mode Enabled", "Public Maintenance Mode is active while website content is being updated.");
-        updateCmsMaintenanceBarUI();
-      },
-      true
-    );
   }
 }
 
@@ -421,7 +365,7 @@ function openMgrAppModal(appId) {
         '<div><span>Email and Mobile</span><b>' + escapeHtml(app.email + " / " + app.phone) + '</b></div>' +
         '<div><span>Primary ID</span><b>' + escapeHtml(app.id_type + " - " + app.id_number) + '</b></div>' +
         '<div><span>Address</span><b>' + escapeHtml((app.street || "") + ", " + (app.barangay || "") + ", " + (app.city || "")) + '</b></div>' +
-      '</div>' + applicationLocation(app) + '</section><section class="application-detail-section"><h4>Submitted documents</h4>' +
+      '</div>' + applicationLocation(app) + applicationFormSummary(app) + '</section><section class="application-detail-section"><h4>Submitted documents</h4>' +
         (docLinksHtml || '<p class="muted small">No document preview is available.</p>') +
       '</section><section class="application-detail-section"><h4>Application history</h4>' + applicationRecordHistory(app) + '</section></div>' +
       '<section class="application-detail-section"><h4>Assignment and provider review</h4>' +
@@ -503,19 +447,10 @@ async function saveMgrOverride() {
     });
   }
 
-  var shouldNotifyCust = (newStatus === "Needs Correction") || (newStatus !== app.status && (newStatus === "Approved" || newStatus === "Rejected"));
+  var shouldNotifyCust = newStatus !== app.status && ["Encoding", "Approved", "Rejected", "Needs Correction"].includes(newStatus);
   var mailResult;
   if (shouldNotifyCust) {
-    var custLabel = (newStatus === "Needs Correction") ? "Update Needed" : newStatus;
     var custEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
-    await dbAddNotification({
-      email: custEmail,
-      role: "customer",
-      title: "Application " + custLabel + " (" + app.reference_no + ")",
-      message: effectiveRemarks || ("Your application status has been updated to " + custLabel + "."),
-      target_tab: "tab-apps",
-      target_id: app.id
-    });
     if (newStatus === "Needs Correction") {
       mailResult = await apiSendCorrectionEmail(
         custEmail,
@@ -532,7 +467,7 @@ async function saveMgrOverride() {
   closeMgrModal();
   await refreshManagerData();
   var mailNote = shouldNotifyCust
-    ? (mailResult && mailResult.sent ? " The customer was emailed." : " The update is in the customer portal. The email could not be sent.")
+    ? (mailResult && mailResult.sent ? " The customer was emailed." : " The update is in the customer portal. No new email was sent.")
     : "";
   showAlert("Saved", "Application " + app.reference_no + " has been updated." + mailNote);
 }
@@ -554,18 +489,36 @@ function openManagerAgentWorkload(user) {
   input.focus();
 }
 
+let managerAgentPage = 0;
+let managerAgentFilter = "";
+
+function changeManagerAgentPage(step) {
+  managerAgentPage += step;
+  renderAgentPerformance();
+}
+
 function renderAgentPerformance() {
   var body = document.getElementById("mgr-agent-body");
   if (!body) return;
   var q = (document.getElementById("mgr-agent-search") ? document.getElementById("mgr-agent-search").value : "").trim().toLowerCase();
+  const selected = document.getElementById("mgr-agent-state").value;
+  const filter = JSON.stringify([q, selected]);
+  if (filter !== managerAgentFilter) {
+    managerAgentPage = 0;
+    managerAgentFilter = filter;
+  }
+  const agents = mgrUsers.filter(user => user.role === "agent" &&
+    (!selected || (user.active === false ? "disabled" : "active") === selected) &&
+    [user.full_name, user.username, user.email].join(" ").toLowerCase().includes(q.replace(/^@/, "")));
+  agents.sort((a, b) => String(a.full_name || a.username).localeCompare(String(b.full_name || b.username)));
+  const size = 10;
+  const pages = Math.max(1, Math.ceil(agents.length / size));
+  managerAgentPage = Math.min(pages - 1, Math.max(0, managerAgentPage));
+  document.getElementById("mgr-agent-page").textContent = agents.length + " matching Agents · Page " + (managerAgentPage + 1) + " of " + pages;
+  document.getElementById("mgr-agent-prev").disabled = managerAgentPage === 0;
+  document.getElementById("mgr-agent-next").disabled = managerAgentPage === pages - 1;
   var html = "";
-  for (var i = 0; i < mgrUsers.length; i++) {
-    var u = mgrUsers[i];
-    if (u.role !== "agent") continue;
-    if (q) {
-      var hay = [u.full_name, u.username, u.email].join(" ").toLowerCase();
-      if (hay.indexOf(q) === -1) continue;
-    }
+  for (const u of agents.slice(managerAgentPage * size, (managerAgentPage + 1) * size)) {
     var active = 0, fix = 0, done = 0, total = 0;
     for (var j = 0; j < mgrApps.length; j++) {
       var a = mgrApps[j];
@@ -587,7 +540,7 @@ function renderAgentPerformance() {
           escapeHtml(u.full_name || u.username) + '</strong><small>' + statusBadgeHtml + '</small></span></span></td>' +
         '<td><code>' + escapeHtml(unameLabel) + '</code></td>' +
         '<td><span class="badge badge-blue">' + active + '</span></td>' +
-        '<td><span class="badge badge-yellow">' + fix + '</span></td>' +
+        '<td><span class="badge workflow-badge workflow-red">' + fix + '</span></td>' +
         '<td><span class="badge badge-green">' + done + '</span></td>' +
         '<td><b>' + total + '</b></td>' +
         '<td>' +
@@ -978,8 +931,8 @@ function renderSlideEditorList(boxId, prefix, slides, savedBanners, activeCount)
       '<select id="' + fieldId + '" data-published-image="' + escapeHtml(currentImg) +
         '" data-published-count="' + activeCount + '">' + optionsHtml + '</select>' +
       '<p class="small muted" data-banner-empty>No image selected.</p>' +
-      '<div class="cms-banner-previews"><figure><figcaption>Desktop</figcaption><img alt="Desktop banner preview"></figure>' +
-      '<figure><figcaption>Mobile</figcaption><img alt="Mobile banner preview"></figure></div></article>';
+      '<details class="cms-banner-preview"><summary>Preview banner</summary><div class="cms-banner-previews"><figure><figcaption>Desktop</figcaption><img alt="Desktop banner preview"></figure>' +
+      '<figure><figcaption>Mobile</figcaption><img alt="Mobile banner preview"></figure></div></details></article>';
   }
   box.innerHTML = html;
   box.onchange = refreshBannerPreviews;
@@ -1003,6 +956,7 @@ function refreshBannerPreviews() {
       else image.removeAttribute("src");
     });
     card.querySelector("[data-banner-empty]").hidden = Boolean(path);
+    card.querySelector(".cms-banner-preview").hidden = !path;
   });
 }
 

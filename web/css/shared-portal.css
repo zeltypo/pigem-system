@@ -242,6 +242,33 @@
 .badge-green { background: var(--good-soft); color: var(--good); }
 .badge-gray { background: var(--bg-soft); color: var(--muted); }
 
+:root {
+  --status-gray: var(--muted);
+  --status-green: var(--good);
+  --status-amber: var(--warn);
+  --status-red: var(--bad);
+  --status-blue: var(--accent);
+}
+.workflow-gray { --workflow-color: var(--status-gray); --workflow-bg: var(--bg-soft); }
+.workflow-green { --workflow-color: var(--status-green); --workflow-bg: var(--good-soft); }
+.workflow-amber { --workflow-color: var(--status-amber); --workflow-bg: var(--warn-soft); }
+.workflow-red { --workflow-color: var(--status-red); --workflow-bg: var(--bad-soft); }
+.workflow-blue { --workflow-color: var(--status-blue); --workflow-bg: var(--accent-soft); }
+.workflow-badge {
+  background: var(--workflow-bg);
+  color: var(--workflow-color);
+}
+.workflow-badge::before {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-inline-end: 0.42em;
+  vertical-align: 0.12em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .msg {
   display: none;
   padding: 10px 14px;

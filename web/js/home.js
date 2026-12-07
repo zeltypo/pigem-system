@@ -5,22 +5,6 @@ function openApplyFromHome(planId) {
   try {
     sessionStorage.setItem("pigem_selected_plan", pendingApplyPlanId);
   } catch (e) {}
-  var liveContent = (typeof getWebsiteContent === "function") ? getWebsiteContent() : window._latestWebsiteContent;
-  var mInfo = (typeof getMaintenanceBlockInfo === "function")
-    ? getMaintenanceBlockInfo(liveContent)
-    : { blocked: typeof isMaintenanceOn === "function" && isMaintenanceOn() };
-  if (mInfo && mInfo.blocked) {
-    if (typeof renderMaintenanceScreenHtml === "function" && !(typeof isManagerOrAdminPreview === "function" && isManagerOrAdminPreview())) {
-      renderMaintenanceScreenHtml(mInfo.title || "Website Under Maintenance", mInfo.message);
-      return;
-    }
-    showAlert(
-      mInfo.title || "Website Under Maintenance",
-      mInfo.message || "Online fiber applications are temporarily paused while the system is under maintenance. Please try again later.",
-      "warn"
-    );
-    return;
-  }
   window.location.href = "apply.html?plan=" + encodeURIComponent(pendingApplyPlanId);
 }
 
@@ -113,6 +97,25 @@ function initHomePage() {
     }).join("");
   }
 }
+
+const faqTopics = {
+  plans: ["See the plans section for current speeds and prices.", "#plans", "Compare plans"],
+  apply: ["Choose a plan and prepare clear photos of both sides of a valid ID, your contact details, and your installation address.", "#plans", "Choose a plan"],
+  track: ["Sign in to your Customer account to see the status and instructions for your own application.", "login.html", "Open Customer sign-in"],
+  decisions: ["If corrections are requested, open your application and update the requested items. For an approval or rejection, open the application to see the recorded instructions or reason.", "login.html", "Open Customer sign-in"],
+  support: ["Use the official phone numbers or support links listed on this page.", "#customer-contact", "View contact details"]
+};
+document.querySelector(".faq-topics")?.addEventListener("click", event => {
+  const topic = event.target.closest("[data-faq-topic]");
+  if (!topic) return;
+  const [answer, href, label] = faqTopics[topic.dataset.faqTopic];
+  const message = document.createElement("p");
+  const link = document.createElement("a");
+  message.textContent = answer;
+  link.href = href;
+  link.textContent = label;
+  document.querySelector(".faq-answer").replaceChildren(message, link);
+});
 
 window.onLiveContentSynced = initHomePage;
 initHomePage();

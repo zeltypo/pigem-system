@@ -6,7 +6,7 @@ from os import getenv
 from threading import Lock
 from time import monotonic
 
-from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageStat
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps, ImageStat
 
 from photos import PHOTO_ERRORS, decode_photo, jpeg_bytes
 
@@ -311,7 +311,19 @@ def prepare_photo(data: bytes, rotation: int = 0, *, side: str = "front"):
             ops.insert(0, f"rotate_{rotation}")
             encoded = encoded or jpeg_bytes(photo, 92)
         if not encoded:
-            return data, {**metadata, "crop_status": "edges_uncertain"}
+            brightness, contrast = _reading_adjustments(photo, None)
+            if brightness >= 8:
+                photo = ImageEnhance.Brightness(photo).enhance(1 + min(brightness, 16) / 100)
+                ops.append("brightness")
+            if contrast >= 8:
+                adjusted = ImageEnhance.Contrast(photo).enhance(1 + min(contrast, 12) / 100)
+                lo, hi = adjusted.convert("L").getextrema()
+                if lo > 0 and hi < 255:
+                    photo = adjusted
+                    ops.append("contrast")
+            if not ops:
+                return data, {**metadata, "crop_status": "no_useful_copy"}
+            encoded = jpeg_bytes(photo, 92)
         preview = decode_photo(encoded)
         preview.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
         url = "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes(preview, 90)).decode("ascii")
@@ -319,7 +331,7 @@ def prepare_photo(data: bytes, rotation: int = 0, *, side: str = "front"):
             "bypassed": False, "enhanced": True, "cropped": cropped, "crop_verified": cropped and not suggested,
             "crop_revision": 2,
             "suggested_preview_crop": suggested,
-            "crop_status": "suggested_crop" if suggested else "cropped" if cropped else "edges_uncertain",
+            "crop_status": "suggested_crop" if suggested else "cropped" if cropped else "reading_adjusted",
             "applied_ops": ops,
             "engine": "dynamsoft", "preview_data_url": url,
         }

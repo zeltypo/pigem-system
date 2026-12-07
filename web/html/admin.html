@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css" />
+  <link rel="stylesheet" href="../css/main.css?v=communications-1" />
 </head>
 <body class="portal-page">
 
@@ -29,7 +29,7 @@
         <span class="portal-nav-label" data-icon="tools">System Operations</span><span class="chev" aria-hidden="true"></span>
       </button>
       <div id="nav-group-operations" class="nav-sub hidden">
-        <button id="nav-maintenance" data-nav-label="Maintenance" data-nav-target="maintenance" onclick="showTab('maintenance')">
+        <button id="nav-maintenance" data-nav-label="Website Publishing and Maintenance" data-nav-target="maintenance" onclick="showTab('maintenance')">
           <span class="portal-nav-label" data-icon="tools">Maintenance</span>
         </button>
         <button id="nav-ai" data-nav-label="AI Screening Control" data-nav-target="ai" onclick="showTab('ai')">
@@ -63,7 +63,7 @@
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
 
-      <div class="side-foot">© 2026 All Rights Reserved</div>
+      <div class="side-foot">&copy; 2026 PIGEM. All rights reserved.</div>
     </nav>
 
     <main id="main-content" class="dash-main" tabindex="-1">
@@ -119,6 +119,7 @@
         <form method="dialog"><button type="submit" class="btn btn-outline btn-sm" autofocus>Close</button></form>
         <h2 id="admin-application-detail-title"></h2>
         <dl class="admin-application-summary"></dl>
+        <div data-form-detail></div>
         <button type="button" class="btn btn-primary" data-open-application-report>Open matching report record</button>
       </dialog>
       <section id="tab-calendar" class="hidden" aria-label="Calendar">
@@ -126,18 +127,7 @@
       </section>
 
       <section id="tab-maintenance" class="hidden">
-        <div class="card" style="margin-bottom:18px">
-          <h2 style="font-size:20px; margin-bottom:6px">Website and Form Maintenance Mode</h2>
-          <p class="muted" style="font-size:13px; margin-bottom:16px">When Maintenance Mode is enabled (with explicit confirmation), public visitors attempting to access the website or submit new applications see a maintenance notice while internal staff continue working.</p>
-          <div id="maint-msg" class="msg"></div>
-          <div style="display:flex; align-items:center; justify-content:space-between; padding:16px; border:1px solid var(--line); border-radius:10px; background:var(--soft); margin-bottom:14px; flex-wrap:wrap; gap:10px">
-            <div>
-              <b>Public Application Maintenance Mode (<code>public.system_settings</code>)</b>
-              <div id="maint-status-label" class="muted" style="font-size:13px">Currently OFF (Public website is accepting applications)</div>
-            </div>
-            <button id="btn-toggle-maint" type="button" class="btn btn-red" onclick="toggleMaintMode()">Enable Maintenance Mode</button>
-          </div>
-        </div>
+        <div id="site-content-editor" class="card"></div>
       </section>
 
       <section id="tab-ai" class="hidden">
@@ -279,6 +269,7 @@
           </div>
 
           <div class="section-toolbar">
+            <label>Log date <input type="date" id="logs-date" onchange="renderAdminLogPage()"></label>
             <input id="logs-search-input" aria-label="Filter activity logs by actor, username, action, or detail" type="text" class="section-search-input" placeholder="Filter logs by actor, @username, action, or detail..." />
             <select id="logs-role-filter" aria-label="Filter activity by event category" style="width:auto; min-width:160px">
               <option value="all">All Categories</option>
@@ -435,20 +426,22 @@ window.SYSTEM = "admin";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js"></script>
+  <script src="../js/config.js?v=screening-intake-1"></script>
 
-  <script src="../js/secure-access.js"></script>
-  <script src="../js/db.js"></script>
+  <script src="../js/secure-access.js?v=communications-1"></script>
+  <script src="../js/db.js?v=communications-1"></script>
 
   <script src="../js/api.js"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js" integrity="sha256-5lUfzcMvCdaFOyxRJtGNAdlEfg2mGKQaEevu4PbCDVQ=" crossorigin="anonymous"></script>
   <script src="../js/pdf-export.js"></script>
-  <script src="../js/portal-shell.js"></script>
-  <script src="../js/dash-ui.js"></script>
-  <script src="../js/portal-overview.js"></script>
-  <script src="../js/application-workspace.js"></script>
+  <script src="../js/portal-shell.js?v=communications-1"></script>
+  <script src="../js/dash-ui.js?v=communications-1"></script>
+  <script src="../js/portal-overview.js?v=communications-1"></script>
+  <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/admin.js"></script>
+  <script src="../js/admin.js?v=communications-1"></script>
+  <script src="../js/site-content.js?v=communications-1"></script>
+  <script src="../js/content-editor.js?v=communications-1"></script>
 </body>
 </html>

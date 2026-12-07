@@ -1201,15 +1201,23 @@ function hideMsg(id) {
   el.textContent = "";
 }
 
-function statusBadge(status) {
-  var st = status || "Pending Review";
-  var cls = "badge-gray";
-  if (st === "Approved" || st === "Submitted to Provider") cls = "badge-green";
-  else if (st === "Encoding") cls = "badge-blue";
-  else if (st === "Needs Correction") cls = "badge-yellow";
-  else if (st === "Rejected") cls = "badge-red";
-  else if (st === "Under Agent Review" || st === "Pending Review" || st === "Processing") cls = "badge-blue";
-  return '<span class="badge ' + cls + '">' + escapeHtml(st) + '</span>';
+const applicationStatusTones = new Map([
+  ["Pending Review", "gray"], ["Processing", "gray"], ["Under Agent Review", "amber"],
+  ["Encoding", "blue"], ["Submitted to Provider", "blue"], ["Needs Correction", "red"],
+  ["Approved", "green"], ["Rejected", "red"]
+]);
+
+function applicationStatusTone(status) {
+  return applicationStatusTones.get(status) || "gray";
+}
+
+function workflowBadge(label, tone) {
+  return '<span class="badge workflow-badge workflow-' + tone + '">' + escapeHtml(label) + '</span>';
+}
+
+function statusBadge(status, label) {
+  const value = status || "Pending Review";
+  return workflowBadge(label || value, applicationStatusTone(value));
 }
 
 function getCustomerStatus(rawStatus) {
@@ -1219,13 +1227,8 @@ function getCustomerStatus(rawStatus) {
 }
 
 function customerStatusBadge(rawStatus) {
-  var vis = getCustomerStatus(rawStatus);
-  var cls = vis === "Approved" ? "badge-green" : (vis === "Rejected" ? "badge-red" : "badge-blue");
-  var html = '<span class="badge ' + cls + '">' + escapeHtml(vis) + '</span>';
-  if (rawStatus === "Needs Correction") {
-    html += ' <span class="badge badge-yellow">Needs Correction</span>';
-  }
-  return html;
+  const label = rawStatus === "Needs Correction" ? rawStatus : getCustomerStatus(rawStatus);
+  return statusBadge(rawStatus, label);
 }
 
 function isAiEnabled() {
@@ -2075,13 +2078,11 @@ async function dbSaveLivePlans(plans) {
 async function dbSaveLiveSystemSettings(settings) {
   if (IS_DEMO_MODE || !supabaseClient) return;
   try {
-    await supabaseClient.from("system_settings").upsert({
-      id: "main",
+    await supabaseClient.from("system_settings").update({
       ai_enabled: Boolean(settings.ai_enabled),
-      maintenance_mode: Boolean(settings.maintenance_mode),
       maintenance_message: settings.maintenance_message || "",
       updated_at: new Date().toISOString()
-    });
+    }).eq("id", "main");
   } catch (e) {}
 }
 
@@ -2216,7 +2217,6 @@ async function dbSyncLiveSettingsAndContent(includeBucketScan) {
       writeSaved("pigem_plans", plansRes.data);
     }
 
-    if (typeof checkPublicMaintenance === "function") checkPublicMaintenance();
 
     var pathLower = (window.location && window.location.pathname ? window.location.pathname : "").toLowerCase();
     var shouldScanBucket = includeBucketScan === true || (includeBucketScan !== false && (pathLower.indexOf("manager.html") !== -1 || (!wcData.hero_slides || wcData.hero_slides.length === 0)));
