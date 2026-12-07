@@ -179,7 +179,7 @@ def public_content():
     now = datetime.now(timezone.utc).isoformat()
     announcements = table("site_announcements", select="id,content,starts_at,ends_at",
                           state="in.(published,scheduled)", ends_at="gt." + now,
-                          or_="(state.eq.published,starts_at.lte." + now + ")",
+                          **{"or": "(state.eq.published,starts_at.lte." + now + ")"},
                           order="starts_at.asc,id.desc", limit=20)
     promotions = table("site_promotions", select="id,content,plan_id",
                        state="eq.published", starts_at="lte." + now, ends_at="gt." + now,
