@@ -2,12 +2,14 @@
 import re
 from os import getenv
 from hmac import compare_digest
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import access
+import iprog
 import mailer
 from site_content import rpc, table
 
@@ -17,6 +19,7 @@ MESSAGES = {
     "Needs Correction": ("Application Needs Correction", "Some information or documents need correction. Sign in to review and update the requested requirements."),
     "Approved": ("Application Approved", "The provider approved your application. Sign in for the next instructions and keep your contact number available."),
     "Rejected": ("Application Status Update", "The provider did not approve your application. Sign in for any available reason or instructions."),
+    "Resubmitted": ("Application Update Received", "We received your corrections. Sign in to check the progress of your application."),
     "Encoding": ("Application Status Update", "Your application is with the provider. Sign in to check for updates."),
 }
 
@@ -36,23 +39,34 @@ def sms_mode():
     return getenv("PIGEM_SMS_MODE", "off").strip().lower()
 
 
-def send_sms(number, body):
-    mode = sms_mode()
-    if mode == "simulated":
-        return "simulated"
-    if mode != "twilio":
-        return "failed"
-    account, token, sender = (getenv(key, "").strip() for key in
-        ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_MESSAGING_SERVICE_SID"))
-    if not re.fullmatch(r"AC[0-9a-fA-F]{32}", account) or not token or not sender:
-        return "failed"
-    try:
-        response = httpx.post(f"https://api.twilio.com/2010-04-01/Accounts/{account}/Messages.json",
-                              auth=(account, token), timeout=8,
-                              data={"To": phone_number(number), "MessagingServiceSid": sender, "Body": body})
-        return "accepted" if response.is_success else "failed"
-    except (httpx.HTTPError, HTTPException):
-        return "failed"
+SMS_MESSAGES = {
+    "Pending Review": "We received your application.",
+    "Activation Required": "Set up your Customer account using the activation email.",
+    "Needs Correction": "Sign in to see what needs correction.",
+    "Resubmitted": "We received your updated application.",
+    "Encoding": "Your application is with the provider.",
+    "Approved": "Your application was approved. Sign in for next steps.",
+    "Rejected": "A decision is available. Sign in for instructions.",
+}
+
+
+def sms_body(status, reference):
+    return "PIGEM " + reference + ": " + SMS_MESSAGES[status]
+
+
+def application_otp_available():
+    from application_phone import available
+    return available()
+
+
+def portal_url(page):
+    base = (getenv("APP_BASE_URL", "").strip() or mailer._get_app_base_url()).rstrip("/")
+    parsed = urlsplit(base)
+    if parsed.scheme == "https" and parsed.hostname and not any(
+        (parsed.username, parsed.password, parsed.query, parsed.fragment, parsed.path)
+    ):
+        return base + "/" + page
+    return ""
 
 
 def deliver(app_id, status, *, received=False):
@@ -70,33 +84,67 @@ def deliver(app_id, status, *, received=False):
         note = notes[0]["id"]
         channels = rpc("pigem_customer_channels", auth_user=recipient["auth_user"]) or {}
         title, message = MESSAGES[status]
-        reference = recipient.get("reference")
+        reference = recipient.get("reference") or ""
+        needs_activation = received and not recipient["activated"]
+        if needs_activation:
+            title = "Activate Your Customer Account"
+            message = "Your application was received. Use the account setup page to activate your Customer account."
         if reference:
             message += " Reference: " + reference + "."
-        base = getenv("APP_BASE_URL", "").rstrip("/")
-        needs_activation = received and not recipient["activated"]
-        body = message + (("\n" + base + "/login.html") if base else "")
-        if needs_activation:
-            body = ("Your application was received. Open your Customer account setup page to activate your account."
-                    + (("\n" + base + "/activate.html") if base else ""))
+        link = portal_url("activate.html" if needs_activation else "login.html")
+        body = message + (("\n" + link) if link else "")
         if recipient["email"] and (channels.get("email", True) or needs_activation):
             if rpc("pigem_delivery_record", note_id=note, medium="email", outcome="processing"):
-                sent = mailer.send(to=recipient["email"], subject="PIGEM – " + title, message=body).get("sent", False)
-                result["sent"] = bool(sent)
-                rpc("pigem_delivery_record", note_id=note, medium="email", outcome="accepted" if sent else "failed")
-        if channels.get("sms") and channels.get("phone") and sms_mode() in {"simulated", "twilio"}:
+                try:
+                    result["sent"] = mailer.send(
+                        to=recipient["email"], subject="PIGEM - " + title, message=body,
+                        payload={"portal_url": link, "cta_label": "Activate your account" if needs_activation else "Open Customer Portal"}
+                    ).get("sent") is True
+                except Exception:
+                    result["sent"] = False
+                finally:
+                    rpc("pigem_delivery_record", note_id=note, medium="email",
+                        outcome="accepted" if result["sent"] else "failed")
+        mode = sms_mode()
+        if channels.get("sms") and channels.get("phone") and mode in {"iprog", "simulated"}:
             if rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="processing"):
-                include_link = getenv("PIGEM_SMS_INCLUDE_LINK", "") == "1"
-                outcome = send_sms(channels["phone"], "PIGEM: " + (body if include_link else message))
+                if mode == "simulated":
+                    rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="simulated")
+                    result["sms"] = "simulated"
+                    return result
+                category = "Activation Required" if needs_activation else status
+                text = sms_body(category, reference)
+                if link and getenv("PIGEM_SMS_INCLUDE_LINK", "") == "1":
+                    text += " " + link
+                outcome, identifier = "failed", None
+                masked = None
+                try:
+                    number = phone_number(channels["phone"])
+                    masked = "••••" + number[-4:]
+                    identifier = iprog.send(number, text)
+                    outcome = "accepted"
+                except (HTTPException, iprog.ProviderError):
+                    pass
                 result["sms"] = outcome
-                rpc("pigem_delivery_record", note_id=note, medium="sms", outcome=outcome)
+                rpc("pigem_record_sms_provider", note_id=note, outcome=outcome, message_key=identifier,
+                    notice_type=category, masked=masked)
     except Exception:
         return result
     return result
 
 
+@router.post("/resubmitted/{app_id}")
+def notify_resubmission(app_id: str, request: Request):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role != "customer" or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", app_id):
+        raise HTTPException(403, "Customer sign-in required.")
+    application = access.application_for(actor, app_id)
+    return deliver(application["id"], "Resubmitted")
+
+
 def phone_enabled():
-    return getenv("PIGEM_PHONE_AUTH_ENABLED", "") == "1"
+    return (getenv("PIGEM_PHONE_AUTH_ENABLED", "").strip() == "1" and sms_mode() == "iprog"
+            and iprog.configured() and bool(getenv("SUPABASE_SEND_SMS_HOOK_SECRET", "").strip()))
 
 
 def require_phone_enabled():

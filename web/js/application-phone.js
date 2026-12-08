@@ -7,6 +7,9 @@ function applicationPhoneProof() {
 }
 
 function resetApplicationPhone() {
+  if (intakePhone.challenge) {
+    void securedContent("applications/phone/cancel", {challenge: intakePhone.challenge}).catch(() => {});
+  }
   Object.assign(intakePhone, {challenge: null, number: "", verified: false, revision: intakePhone.revision + 1});
   const phone = document.getElementById("phone");
   if (phone) phone.readOnly = false;
@@ -68,7 +71,10 @@ document.addEventListener("DOMContentLoaded", () => {
       intakePhone.resendAt = Date.now() + data.resend_seconds * 1000;
       clearInterval(intakePhone.timer);
       intakePhone.timer = setInterval(update, 1000);
-      if (revision !== intakePhone.revision) return;
+      if (revision !== intakePhone.revision) {
+        await securedContent("applications/phone/cancel", {challenge: data.challenge});
+        return;
+      }
       Object.assign(intakePhone, {challenge:data.challenge, number, verified:false});
       entry.hidden = false;
       status.textContent = "Enter the code sent to your mobile number.";

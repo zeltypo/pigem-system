@@ -9,8 +9,10 @@ from typing import Any, Dict, Optional
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, RedirectResponse
+from fastapi.responses import Response, RedirectResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -30,12 +32,23 @@ import applications
 import communications
 import application_phone
 import site_content
+import sms_admin
 
 app = FastAPI(title="PIGEM Cloud IDP Screening & Notification API")
 app.include_router(phone_transfer.router)
 app.include_router(site_content.router)
 app.include_router(communications.router)
 app.include_router(application_phone.router)
+app.include_router(sms_admin.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    path = request.url.path
+    if (path.startswith(("/api/communication/phone/", "/api/applications/phone/"))
+            or path == "/api/admin/sms"):
+        return JSONResponse(status_code=422, content={"detail": "Check the information and try again."})
+    return await request_validation_exception_handler(request, error)
 
 
 class StaffAccount(BaseModel):
@@ -248,7 +261,7 @@ def browser_config():
     )}
     values.update(DOCUMENT_LIMIT=access.DOCUMENT_LIMIT, IMAGE_MIME=access.IMAGE_MIME,
                   PHONE_TRANSFER_LIMIT=phone_transfer.MAX_PHOTOS, PHONE_AUTH_ENABLED=communications.phone_enabled(),
-                  SMS_UPDATES_ENABLED=communications.sms_mode() in {"simulated", "twilio"},
+                  SMS_UPDATES_ENABLED=communications.sms_mode() == "iprog" and communications.iprog.configured(),
                   APPLICATION_PHONE_REQUIRED=application_phone.required(),
                   APPLICATION_PHONE_AVAILABLE=application_phone.available(),
                   APPLICATION_PHONE_CODE_LENGTH=application_phone.code_length())

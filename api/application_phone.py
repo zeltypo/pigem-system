@@ -6,12 +6,13 @@ import re
 from os import getenv
 from uuid import UUID
 
-import httpx
+import hmac
+import iprog
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import access
-from communications import phone_number
+from communications import phone_number, sms_mode
 from site_content import rpc
 
 router = APIRouter(prefix="/api/applications/phone")
@@ -21,21 +22,29 @@ def required():
     return getenv("PIGEM_APPLICATION_PHONE_VERIFY", "0").strip() == "1"
 
 
-def credentials():
-    account, token, service = (getenv(key, "").strip() for key in
-        ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_APPLICATION_VERIFY_SERVICE_SID"))
-    if not re.fullmatch(r"AC[0-9A-Fa-f]{32}", account) or not token or not re.fullmatch(r"VA[0-9A-Fa-f]{32}", service):
-        return None
-    return account, token, service
-
-
 def code_length():
-    value = getenv("TWILIO_APPLICATION_VERIFY_CODE_LENGTH", "6").strip()
-    return int(value) if re.fullmatch(r"[4-9]|10", value) else None
+    return 6
 
 
 def available():
-    return bool(required() and credentials() and code_length())
+    return (required() and sms_mode() == "iprog" and iprog.configured()
+            and getenv("IPROG_OTP_EXPIRY_MINUTES", "5").strip() == "5"
+            and bool(getenv("SCREENING_WORKER_SECRET", "").strip()))
+
+
+def code_digest(challenge, number, code):
+    key = getenv("SCREENING_WORKER_SECRET").encode()
+    return hmac.digest(key, f"iprog-intake:{challenge}:{number}:{code}".encode(), "sha256").hex()
+
+
+def provider_error(error):
+    messages = {
+        "unsupported_network": (422, "This SMS route does not support Smart/TNT. Email verification and recovery remain available."),
+        "unknown_network": (422, "We could not confirm that this network supports SMS. Use email recovery where available."),
+        "invalid_code": (422, "The mobile code is invalid, expired, or already used."),
+        "rate_limited": (429, "Wait before requesting another code."),
+    }
+    return HTTPException(*messages.get(error.reason, (503, "Mobile verification is temporarily unavailable.")))
 
 
 def verified_intake(request):
@@ -66,24 +75,6 @@ def submission_proof(user, session, challenge, phone):
             "phone_challenge": check_id, "phone_e164": phone_number(phone if isinstance(phone, str) else "")}
 
 
-def verify_request(resource, data):
-    config = credentials()
-    if not available() or not config:
-        raise HTTPException(503, "Mobile verification is temporarily unavailable.")
-    account, token, service = config
-    try:
-        response = httpx.post(f"https://verify.twilio.com/v2/Services/{service}/{resource}",
-                              auth=(account, token), data=data, timeout=8)
-        if response.status_code == 429:
-            raise HTTPException(429, "Wait before requesting another code.")
-        if resource == "VerificationCheck" and response.status_code in (400, 404):
-            raise HTTPException(422, "The mobile code is invalid, expired, or already used.")
-        response.raise_for_status()
-        return response.json()
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(503, "Mobile verification is temporarily unavailable.") from None
-
-
 class StartCheck(BaseModel):
     phone: str = Field(max_length=40)
     ticket: str = Field(max_length=200)
@@ -92,7 +83,17 @@ class StartCheck(BaseModel):
 class ConfirmCheck(BaseModel):
     phone: str = Field(max_length=40)
     challenge: UUID
-    code: str = Field(pattern=r"^[0-9]{4,10}$")
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class CancelCheck(BaseModel):
+    challenge: UUID
+
+
+@router.post("/cancel", status_code=204)
+def cancel_code(data: CancelCheck, request: Request):
+    user, session = verified_intake(request)
+    rpc("pigem_cancel_application_phone", account_id=user["id"], session_key=session, check_id=str(data.challenge))
 
 
 @router.post("/send")
@@ -107,11 +108,12 @@ def send_code(data: StartCheck, request: Request):
     challenge = rpc("pigem_begin_application_phone", account_id=user["id"], session_key=session, number=number)
     if not challenge:
         raise HTTPException(429, "Wait before requesting another mobile code.")
-    result = verify_request("Verifications", {"To": number, "Channel": "sms"})
-    sid = result.get("sid") or ""
-    if result.get("status") != "pending" or not re.fullmatch(r"VE[0-9A-Fa-f]{32}", sid):
-        raise HTTPException(503, "The mobile code could not be sent.")
-    rpc("pigem_set_application_phone_provider", check_id=challenge, provider_key=sid)
+    try:
+        code = iprog.send_otp(number)
+    except iprog.ProviderError as error:
+        raise provider_error(error) from None
+    rpc("pigem_set_application_phone_provider", check_id=challenge,
+        provider_key=code_digest(challenge, number, code))
     return {"challenge": challenge, "resend_seconds": 45}
 
 
@@ -124,12 +126,13 @@ def confirm_code(data: ConfirmCheck, request: Request):
     user, session = verified_intake(request)
     keys = {"account_id": user["id"], "session_key": session, "check_id": str(data.challenge),
             "number": phone_number(data.phone)}
-    sid = rpc("pigem_check_application_phone", **keys)
-    if not sid:
-        raise HTTPException(422, "Request a fresh mobile code.")
-    result = verify_request("VerificationCheck", {"VerificationSid": sid, "Code": data.code})
-    if result.get("status") != "approved" or result.get("to") != keys["number"]:
-        raise HTTPException(422, "The mobile code could not be verified.")
+    digest = rpc("pigem_check_application_phone", **keys)
+    if not digest or not hmac.compare_digest(digest, code_digest(data.challenge, keys["number"], data.code)):
+        raise HTTPException(422, "The mobile code is invalid, expired, or already used.")
+    try:
+        iprog.verify_otp(keys["number"], data.code)
+    except iprog.ProviderError as error:
+        raise provider_error(error) from None
     if not rpc("pigem_confirm_application_phone", **keys):
         raise HTTPException(409, "Request a fresh mobile code.")
     return {"verified": True}

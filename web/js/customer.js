@@ -967,11 +967,7 @@ async function submitCustomerCorrection(appId) {
     void Promise.allSettled([
       dbAddAiLog(app.id, app.reference_no, "Customer (" + fullName + ")",
         "Submitted requested update. Returned to Processing."),
-      dbAddNotification({
-        user_id: app.assigned_agent || null, role: app.assigned_agent ? null : "agent",
-        title: "Customer Update Submitted: " + app.reference_no,
-        message: "Corrections are ready for review.", target_tab: "tab-queue", target_id: app.id
-      }),
+      securedContent("communication/resubmitted/" + encodeURIComponent(app.id), {}),
       dbAddLog(currentCustomer.email, "Customer submitted update for " + app.reference_no)
     ]);
     stopCustomerPhoneQrPolling();

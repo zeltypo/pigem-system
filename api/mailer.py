@@ -445,9 +445,9 @@ class CustomerEmailRenderer(BaseEmailTemplateRenderer):
 
             body_html=body,
 
-            cta_label="Open Customer Portal",
+            cta_label=str(data.get("cta_label") or "Open Customer Portal"),
 
-            cta_url=f"{app_base}/login.html",
+            cta_url=str(data.get("portal_url") if "portal_url" in data else f"{app_base}/login.html"),
 
             ref_tag=ref_tag,
 
