@@ -80,7 +80,7 @@ def deliver_auth_code(event, account, number, code):
             return {}
         if claim != "claimed":
             return hook_error(409, "Mobile authentication request could not be used.")
-        iprog.send(number, "PIGEM verification code: " + code + ". Do not share this code.")
+        iprog.send(number, "PIGEM verification code: " + code + ". Do not share this code.", timeout=iprog.HOOK_TIMEOUT)
         rpc("pigem_finish_sms_hook", event_key=key)
     except (iprog.ProviderError, HTTPException):
         return hook_error(503, "Mobile authentication is unavailable. Use email recovery where available.")
@@ -122,16 +122,21 @@ def diagnostics(data: Diagnostics, request: Request):
         if config["configured"] and rpc("pigem_claim_sms_diagnostic", action_key="refresh", cooldown_seconds=60):
             try:
                 balance = iprog.credits()
-                rpc("pigem_save_sms_credits", balance=balance)
-                tracked = {row["message_id"] for row in last.get("activity", []) if row.get("message_id")}
-                for row in iprog.recent_sms():
-                    if row["message_id"] in tracked:
-                        credits = row.get("credits_used")
-                        rpc("pigem_save_sms_status", message_key=row["message_id"],
-                            current_status=row["status"], credits=credits)
-                rpc("pigem_save_sms_warning", reason=None)
             except iprog.ProviderError as error:
                 rpc("pigem_save_sms_warning", reason=error.reason)
+            else:
+                rpc("pigem_save_sms_credits", balance=balance)
+                rpc("pigem_save_sms_warning", reason=None)
+                tracked = {row["message_id"] for row in last.get("activity", []) if row.get("message_id")}
+                try:
+                    activity = iprog.recent_sms()
+                except iprog.ProviderError as error:
+                    rpc("pigem_save_sms_warning", reason="activity_" + error.reason)
+                else:
+                    for row in activity:
+                        if row["message_id"] in tracked:
+                            rpc("pigem_save_sms_status", message_key=row["message_id"],
+                                current_status=row["status"], credits=row.get("credits_used"))
             last = rpc("pigem_sms_overview") or {}
         return {**last, "configuration": config}
     if data.action == "status" and not rpc("pigem_is_tracked_sms", message_key=data.value):
