@@ -307,6 +307,7 @@ function initPortalShell(shell) {
     if (!control || control.matches(".dash-settings")) return;
     closeAccountWorkspace();
     if (customer && control.dataset.navTarget === "applications") {
+      calendar?.classList.add("hidden");
       document.getElementById("customer-overview").classList.add("hidden");
       document.getElementById("my-applications").classList.remove("hidden");
       destinations.forEach(function (item) { item.classList.toggle("active", item === control); });
@@ -332,6 +333,7 @@ function initPortalShell(shell) {
   function overview() {
     closeAccountWorkspace();
     if (customer) {
+      calendar?.classList.add("hidden");
       document.getElementById("my-applications").classList.add("hidden");
       document.getElementById("customer-overview").classList.remove("hidden");
       destinations.forEach(function (item) { item.classList.toggle("active", item.dataset.navTarget === "overview"); });
@@ -343,6 +345,17 @@ function initPortalShell(shell) {
     closeFlyout();
     focusWorkspace();
     return false;
+  }
+
+  function openCustomerCalendar() {
+    closeAccountWorkspace();
+    closePhone(false);
+    closeFlyout();
+    document.getElementById("customer-overview").classList.add("hidden");
+    document.getElementById("my-applications").classList.add("hidden");
+    calendar.classList.remove("hidden");
+    destinations.forEach(item => item.classList.toggle("active", item.dataset.navTarget === "calendar"));
+    sync();
   }
 
   if (calendar) header.querySelector('a[href="#' + calendar.id + '"]').addEventListener("click", function (event) {
@@ -395,7 +408,7 @@ function initPortalShell(shell) {
 
   sync();
   return {
-    sync, overview, closePhone, closeFlyout, headerMenus,
+    sync, overview, openCustomerCalendar, closePhone, closeFlyout, headerMenus,
     revealTourTarget: function (target) {
       if (!rail.contains(target)) return;
       if (phone.matches && !phoneOpen) setPhoneOpen(true, false, false);

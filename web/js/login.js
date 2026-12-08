@@ -368,6 +368,21 @@ async function handleLogin(event) {
     writeSaved(loginAttemptKey(login.value), { attempts: 0, until: 0 });
     var bannerEl = document.getElementById("login-attempt-banner");
     if (bannerEl) bannerEl.hidden = true;
+    if (user.role === "customer" && new URLSearchParams(location.search).get("claim") === "1") {
+      try {
+        await pigemRequest("guest/claim", {method: "POST", headers: {Authorization: "Bearer " + await dbGetToken()}});
+        location.replace("customer.html#application-linked");
+        return;
+      } catch (error) {
+        var alert = document.getElementById("login-attempt-banner");
+        alert.hidden = false;
+        alert.textContent = "You are signed in. " + error.message;
+        btn.textContent = "Open My Account";
+        btn.disabled = false;
+        btn.onclick = event => { event.preventDefault(); location.assign("customer.html"); };
+        return;
+      }
+    }
     window.location.replace(getHomeForRole(user.role));
   } catch (err) {
     resetLoginFieldsAndCaptcha();
@@ -434,7 +449,7 @@ function renderRecoveryStep1() {
   if (secureAccountSessions) {
     secureRecoveryCaptchaToken = "";
     openPopup(
-      '<h3>Reset your password</h3><p>Enter the email address for your account. If eligible, it will receive a reset link.</p>' +
+      '<h3>Reset your password</h3><p>Use a verified recovery email. If you have no verified recovery contact, contact PIGEM support for identity review.</p>' +
       '<label for="recovery-query-input">Account email address</label>' +
       '<input id="recovery-query-input" type="email" autocomplete="email">' +
       '<div id="secure-recovery-captcha" class="mt"></div>' +
@@ -547,17 +562,18 @@ async function startRecoveryVerification() {
 
 function openSecureRecoveryCallback() {
   if (window.SYSTEM !== "customer" || !supabaseClient) return;
+  const independent = new URLSearchParams(location.hash.slice(1)).get("pigem_email_reset");
   const link = passwordRecoveryLink();
-  if (!link) {
+  if (!link && independent === null) {
     if (new URLSearchParams(location.search).get("reset") === "1") renderRecoveryStep1();
     return;
   }
   history.replaceState(null, "", window.location.pathname);
-  if (!link.hash || !/^[A-Za-z0-9_-]+$/.test(link.hash)) {
+  const token = independent ?? link?.hash;
+  if (!token || !(independent === null ? /^[A-Za-z0-9_-]+$/ : /^[A-Za-z0-9_-]{43}$/).test(token)) {
     showAlert("Password reset link unavailable", "Request a new password reset email and open the latest link.", "bad");
     return;
   }
-  const token = link.hash;
   let verified = false;
   openPopup(
     '<h3>Create New Password</h3><form id="secure-recovery-form">' +
@@ -585,6 +601,18 @@ function openSecureRecoveryCallback() {
     button.disabled = true;
     const status = document.getElementById("secure-recovery-status");
     try {
+      if (independent !== null) {
+        const result = await pigemRequest("communication/email/reset", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({key: token, password: newPassword})
+        });
+        if (result.signed_out === false) {
+          showAlert("Password Updated", "Use your new password to sign in. The final session sign-out could not be confirmed.", "bad");
+        } else {
+          showAlert("Password Updated", "Use your new password to sign in.", "good");
+        }
+        return;
+      }
       if (!verified) {
         const recovery = await supabaseClient.auth.verifyOtp({token_hash: token, type: "recovery"});
         if (recovery.error || !recovery.data.session) {
@@ -600,10 +628,16 @@ function openSecureRecoveryCallback() {
           : "Could not save the password. Try again or request a new reset link.";
         return;
       }
-      await supabaseClient.auth.signOut({scope: "local"}).catch(() => {});
+      const logout = await supabaseClient.auth.signOut({scope: "global"});
+      if (logout.error) {
+        await supabaseClient.auth.signOut({scope: "local"}).catch(() => {});
+        showAlert("Password Updated", "Your password changed. Other sessions could not be signed out. Contact PIGEM support if needed.", "bad");
+        return;
+      }
       showAlert("Password Updated", 'Use your new password to sign in. Setting up the first Admin? <a href="admin-login.html">Open Admin Login</a>.', "good");
-    } catch {
-      status.textContent = "Could not complete password reset. Try again or request a new link.";
+    } catch (error) {
+      status.textContent = independent !== null && error.message
+        ? error.message : "Could not complete password reset. Try again or request a new link.";
     } finally {
       button.disabled = false;
     }

@@ -159,29 +159,22 @@
             <span class="badge badge-blue">Live Status Monitor</span>
           </div>
           <div id="api-health-list" class="grid-2"></div>
+          <section class="card">
+            <h3>Background workers</h3>
+            <button id="worker-refresh" type="button" class="btn btn-outline">Refresh worker diagnostics</button>
+            <ul id="worker-status" role="status" aria-live="polite"></ul>
+          </section>
           <section id="sms-monitor" class="card">
             <h3>SMS Service</h3>
-            <p>Provider status describes processing. Queued and completed statuses do not confirm handset delivery.</p>
+            <p>Textbee sends from the registered Android SIM. Dispatched and sent describe separate stages of delivery.</p>
             <button data-sms-refresh type="button" class="btn btn-outline">Refresh SMS service</button>
             <div data-sms-summary class="grid-2"></div>
             <p data-sms-result role="status" aria-live="polite"></p>
             <h4>Recent transactional SMS</h4>
             <div class="table-wrap" style="overflow-x:auto">
-              <table><thead><tr><th>Notification</th><th>Recipient</th><th>Time</th><th>Status</th><th>Credits used</th><th>Tracking</th></tr></thead><tbody></tbody></table>
+              <table><thead><tr><th>Notification</th><th>Recipient</th><th>Time</th><th>Status</th><th>Provider warning</th><th>Tracking</th></tr></thead><tbody></tbody></table>
             </div>
-            <form data-action="content">
-              <label>Approved SMS template
-                <select name="value">
-                  <option>Pending Review</option><option>Activation Required</option><option>Needs Correction</option>
-                  <option>Resubmitted</option><option>Encoding</option><option>Approved</option><option>Rejected</option>
-                </select>
-              </label>
-              <button class="btn btn-outline" type="submit">Validate template</button>
-            </form>
-            <form data-action="network" autocomplete="off">
-              <label>Philippine mobile number <input name="value" type="tel" maxlength="40" placeholder="09XXXXXXXXX" required></label>
-              <button class="btn btn-outline" type="submit">Check network</button>
-            </form>
+            <div data-sms-history></div>
           </section>
         </div>
 
@@ -464,9 +457,9 @@ window.SYSTEM = "admin";
   <script src="../js/portal-overview.js?v=communications-1"></script>
   <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/admin.js?v=communications-1"></script>
+  <script src="../js/admin.js?v=worker-diagnostics-1"></script>
   <script src="../js/site-content.js?v=communications-1"></script>
-  <script src="../js/admin-sms.js?v=iprog-1"></script>
+  <script src="../js/admin-sms.js?v=textbee-2"></script>
   <script src="../js/content-editor.js?v=communications-1"></script>
 </body>
 </html>

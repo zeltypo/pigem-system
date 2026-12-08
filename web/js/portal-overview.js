@@ -112,7 +112,7 @@ function initOverviewCalendar() {
   let preferenceKey = "";
   const widgets = Array.from(document.querySelectorAll("[data-overview-widget]"));
   const customize = document.querySelector("[data-customize-overview]");
-  const options = customize.querySelector("[data-widget-options]");
+  const options = customize?.querySelector("[data-widget-options]");
   let hidden = [];
   widgets.forEach(widget => {
     const label = document.createElement("label");
@@ -136,13 +136,15 @@ function initOverviewCalendar() {
     renderPreferences();
   }
 
-  options.addEventListener("change", () => save(Array.from(options.querySelectorAll("input:not(:checked)"), input => input.value)));
-  customize.querySelector("[data-widget-reset]").onclick = () => save([]);
-  customize.querySelector("[data-widget-done]").onclick = () => {
-    customize.open = false;
-    customize.querySelector("summary").focus();
-  };
-  customize.addEventListener("keydown", event => {
+  options?.addEventListener("change", () => save(Array.from(options.querySelectorAll("input:not(:checked)"), input => input.value)));
+  if (customize) {
+    customize.querySelector("[data-widget-reset]").onclick = () => save([]);
+    customize.querySelector("[data-widget-done]").onclick = () => {
+      customize.open = false;
+      customize.querySelector("summary").focus();
+    };
+  }
+  customize?.addEventListener("keydown", event => {
     if (event.key === "Escape" && customize.open) {
       customize.open = false;
       customize.querySelector("summary").focus();
@@ -151,7 +153,7 @@ function initOverviewCalendar() {
   });
 
   function identify(user) {
-    if (!user) return;
+    if (!user || !options) return;
     const key = "pigem_s1b_widgets:" + user.role + ":" + (user.id || user.username || user.email || "role");
     if (key === preferenceKey) return;
     preferenceKey = key;
@@ -167,7 +169,8 @@ function initOverviewCalendar() {
     selected = date;
     compactDate = date;
     view = "Month";
-    window.showTab("calendar");
+    if (window.SYSTEM === "customer") portalShell.openCustomerCalendar();
+    else window.showTab("calendar");
     render();
     workspace.querySelector("h2").focus();
   }
@@ -248,6 +251,7 @@ function initOverviewCalendar() {
     const isCompact = event.currentTarget === compact;
     if ("calendarOpen" in data) return open(compactDate);
     if (data.calendarDay && isCompact) {
+      if (window.SYSTEM === "customer") return open(data.calendarDay);
       compactDate = data.calendarDay;
       render();
       compact.querySelector('[data-calendar-day="' + compactDate + '"]')?.focus({preventScroll:true});

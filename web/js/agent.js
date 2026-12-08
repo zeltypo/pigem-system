@@ -594,10 +594,10 @@ function openTriageQuestionPopup(appId) {
 }
 
 const queueScreeningLabels = new Map([
-  ["neutral", ["Not checked", "gray", "Screening has not produced a result yet."]],
-  ["green", ["No detected issues", "green", "The preliminary check found no issues."]],
-  ["yellow", ["Findings need review", "amber", "Review the flagged details and documents."]],
-  ["red", ["Correction required", "red", "A problem must be corrected before the application can move forward."]]
+  ["neutral", ["Not Yet Screened", "gray", "Screening has not produced a result yet."]],
+  ["green", ["No Issues Found", "green", "The preliminary check found no issues. The provider still decides."]],
+  ["yellow", ["Needs Review", "amber", "Review the flagged details and documents."]],
+  ["red", ["Needs Correction", "red", "A confirmed issue requires a correction before review continues."]]
 ]);
 
 function showQueueGuide() {
@@ -611,7 +611,7 @@ function showQueueGuide() {
     rows(Array.from(queueScreeningLabels.values())) + '</section>' +
     '<section aria-labelledby="queue-guide-provider"><h3 id="queue-guide-provider">Provider Review</h3>' +
     rows([
-      ["ISP Encoding", "blue", "The application is being encoded or has been forwarded for provider review."],
+      ["For Encoding", "blue", "The application is authorized for encoding or has been forwarded for provider review."],
       ["Needs Correction", "red", "The customer must update the requested information or documents."],
       ["Approved", "green", "The provider approved the application."],
       ["Rejected", "red", "The provider rejected the application."]
@@ -1644,14 +1644,16 @@ async function renderDetailModalContent(updateResultsOnly) {
         '<div class="section-head-title"><span class="step-badge">3</span>Applicant Details</div>' +
         renderAgentSubmissionPicker(app, "personal") +
       '</div>' +
+      '<h4>Customer Account</h4><p data-agent-customer-association>' +
+        (app.customer_id ? 'Account associated' : 'Awaiting Account Setup') + '</p>' +
       '<div class="grid-2" style="align-items:start">' +
         '<div>' +
           '<div class="tiny muted" style="font-weight:700; text-transform:uppercase; margin-bottom:6px">Personal and ID Details</div>' +
           '<div class="kv">' +
             '<div><span>Full Name</span><b>' + escapeHtml(personalData.full_name || app.full_name) + '</b></div>' +
             '<div><span>Birth Date</span><b>' + escapeHtml(personalData.birth_date || app.birth_date || "-") + '</b></div>' +
-            '<div><span>Email Address</span><b>' + emailContact + '</b></div>' +
-            '<div><span>Mobile Number</span><b>' + phoneContact + '</b></div>' +
+            '<div><span>Application Email</span><b>' + emailContact + '</b></div>' +
+            '<div><span>Application Mobile</span><b>' + phoneContact + '</b></div>' +
             '<div><span>Plan</span><b>' + escapeHtml(app.plan_name || '-') + '</b></div>' +
             '<div><span>Status</span><b>' + statusBadge(app.status) + '</b></div>' +
             '<div><span>Valid ID Type</span><b>' + escapeHtml(personalData.id_type || app.id_type || "-") + '</b></div>' +
@@ -1836,6 +1838,16 @@ async function renderDetailModalContent(updateResultsOnly) {
     if (currentResults && nextResults) currentResults.replaceWith(nextResults);
   } else {
     document.getElementById("det-body").innerHTML = detailHtml + applicationFormSummary(app);
+    const association = document.querySelector("[data-agent-customer-association]");
+    if (association && app.customer_id && typeof securedContent === "function") {
+      void securedContent("applications/" + encodeURIComponent(app.id) + "/customer-association")
+        .then(account => {
+          if (association.isConnected) {
+            association.textContent = [account.status, account.username && "Username: " + account.username,
+              account.id && "Customer ID: " + account.id, account.verification].filter(Boolean).join(" · ");
+          }
+        }).catch(() => {});
+    }
   }
   var findings = document.querySelector && document.querySelector("#det-body [data-id-text-result]");
   if (findings) showAgentIdFindings(findings, activeCopyMode === "latest" ? app : null, viewData);

@@ -14,6 +14,35 @@ function previousCustomerSubmissions(latest, currentScreening) {
 }
 
 var currentCustomer = null;
+
+async function loadContactReminder() {
+  const panel = document.getElementById("contact-reminder");
+  if (!panel) return;
+  try {
+    const state = await securedContent("communication/contact-status");
+    panel.hidden = state.reminder !== "show" || state.overall === "Fully Verified";
+    if (panel.hidden) return;
+    const message = panel.querySelector("[data-contact-status]");
+    message.textContent = "Account email: " + state.email + ". Recovery mobile: " + state.phone + ". " +
+      (state.phone_available ? "Mobile verification is configured." : "Mobile verification is currently unavailable.");
+    panel.hidden = false;
+    for (const button of panel.querySelectorAll("[data-contact-choice]")) {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await securedContent("communication/contact-reminder", {choice: button.dataset.contactChoice});
+          panel.hidden = true;
+        } catch {
+          message.textContent = "Could not save your preference. Please try again.";
+        } finally {
+          button.disabled = false;
+        }
+      };
+    }
+  } catch {
+    // Account recovery settings remain available independently of the reminder.
+  }
+}
 var myApps = [];
 var selectedAppId = null;
 
@@ -276,6 +305,19 @@ window.addEventListener("DOMContentLoaded", async function () {
   window.addEventListener("resize", updateCustomerQrButtonVisibility);
 
   await loadMyApplications();
+  const linkButton = document.getElementById("link-application");
+  if (linkButton && window.PIGEM_CONFIG.GUEST_APPLICATION_ENABLED) {
+    linkButton.hidden = false;
+    linkButton.onclick = showApplicationLink;
+  }
+  const confirmation = {"#application-linked": "Application Successfully Linked",
+                        "#account-created": "Account Successfully Registered"}[location.hash];
+  if (confirmation) {
+    document.querySelector('[data-nav-target="applications"]').click();
+    history.replaceState(null, "", location.pathname + location.search + "#my-applications");
+    openPopup("<h2>" + confirmation + "</h2><p>Your application is available in My Applications.</p>");
+  }
+  if (currentCustomer) void loadContactReminder();
 
   setInterval(async function () {
     if (document.hidden || navigator.onLine === false || document.getElementById("popup-modal")) return;
@@ -292,6 +334,45 @@ window.addEventListener("DOMContentLoaded", async function () {
     if (typeof refreshNotifBell === "function") refreshNotifBell(currentCustomer);
   }, 8000);
 });
+
+function showApplicationLink() {
+  openPopup('<h2>Link an Application</h2><p>Use the reference and private code saved when you submitted. ' +
+    'If this is the same browser you used to apply, you can also link a pending application directly.</p>' +
+    '<form id="application-link-form"><label for="link-reference">Application reference</label>' +
+    '<input id="link-reference" name="reference" maxlength="64" required>' +
+    '<label for="link-code">Private recovery code</label><input id="link-code" name="code" type="password" maxlength="64" autocomplete="off">' +
+    '<p><button type="submit" class="btn btn-primary">Link with recovery code</button> ' +
+    '<button type="button" class="btn btn-outline" data-link-browser>Link from this browser</button></p>' +
+    '<p role="status" data-link-status></p></form>');
+  const form = document.getElementById("application-link-form");
+  const status = form.querySelector("[data-link-status]");
+  async function submit(browser) {
+    const buttons = form.querySelectorAll("button");
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      const headers = {Authorization: "Bearer " + await dbGetToken(), "Content-Type": "application/json"};
+      const result = await pigemRequest(browser ? "guest/claim" : "guest/recover-claim", {
+        method: "POST", headers, ...(browser ? {} : {body: JSON.stringify(Object.fromEntries(new FormData(form)))})
+      });
+      await loadMyApplications();
+      status.textContent = result.status === "already_owned" ? "This application is already in your account." : "Application Successfully Linked";
+      form.elements.code.value = "";
+      if (result.id) {
+        const view = document.createElement("button");
+        view.type = "button";
+        view.textContent = "View Application";
+        view.onclick = () => selectMyApp(result.id, true);
+        status.append(" ", view);
+      }
+    } catch {
+      status.textContent = "Unable to link this application. Check your details or contact support.";
+    } finally {
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+  form.onsubmit = event => { event.preventDefault(); void submit(false); };
+  form.querySelector("[data-link-browser]").onclick = () => submit(true);
+}
 
 function showCustomerLoginUpdates() {
   if (!myApps.length || sessionStorage.getItem("pigem_show_application_updates") !== String(currentCustomer.id)) return;
@@ -399,14 +480,13 @@ function renderAppList() {
   }
 
   var html = visibleApps.map(function (app) {
-    var ref = escapeHtml(app.reference_no || app.ref_no);
     var id = escapeHtml(app.id);
     var status = customerApplicationStatus(app);
     var needsFix = status === "Needs Correction";
     var badge = statusBadge(app.status === "Needs Correction" ? status : app.status, status);
     return '<div class="q-card customer-application-row">' +
       '<div class="q-head"><div><div class="q-name">' + escapeHtml(app.plan_name || "Internet application") + '</div>' +
-      '<div class="small muted">' + ref + ' · ' + formatDate(app.created_at) + '</div>' +
+      '<div class="small muted"><span data-customer-reference="' + id + '"></span> ' + formatDate(app.created_at) + '</div>' +
       '<div class="q-sub mt">' + badge + '</div><p class="muted small">' + escapeHtml(customerNextStep(status)) + '</p></div>' +
       '<div class="row customer-application-actions">' +
       '<button type="button" class="btn btn-outline" data-view="' + id + '">View details</button>' +
@@ -414,6 +494,10 @@ function renderAppList() {
       '</div></div></div>';
   }).join("");
   listEl.innerHTML = html;
+  listEl.querySelectorAll("[data-customer-reference]").forEach(slot => {
+    const application = findMyApp(slot.dataset.customerReference);
+    if (application) slot.replaceWith(referenceControls(application.reference_no || application.ref_no));
+  });
   listEl.querySelectorAll("[data-view]").forEach(function (button) {
     button.onclick = function () { selectMyApp(button.dataset.view, true); };
   });
@@ -436,7 +520,11 @@ async function loadMyApplications() {
 
   renderAppList();
   if (failed) showOverviewLoadError();
-  else { overviewStatus(); showApplicationListError(false); }
+  else {
+    overviewStatus();
+    showApplicationListError(false);
+    overviewCalendar?.update(myApps, id => selectMyApp(id, true));
+  }
   showCustomerLoginUpdates();
 }
 

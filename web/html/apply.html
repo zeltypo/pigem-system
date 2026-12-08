@@ -90,7 +90,7 @@
 
     <section id="panel-2" class="card panel" hidden>
       <h3>Contact Information</h3>
-      <p class="small muted">Use a Gmail account you can open now. Select Send code and check your inbox for the verification code.</p>
+      <p id="apply-contact-instruction" class="small muted">Use a Gmail account you can open now. Select Send code and check your inbox for the verification code.</p>
 
       <div class="form-grid mt">
         <div class="full">
@@ -107,16 +107,6 @@
           <input id="phone" type="tel" inputmode="numeric" maxlength="11" aria-required="true" placeholder="11 digits starting with 09">
         </div>
         <div>
-          <div id="application-phone-check" class="field" hidden>
-            <p id="application-phone-status" role="status"></p>
-            <button type="button" id="application-phone-send" class="btn btn-outline btn-sm">Send mobile code</button>
-            <button type="button" id="application-phone-edit" class="btn btn-outline btn-sm" hidden>Edit number</button>
-            <div id="application-phone-entry" class="mt" hidden>
-              <label for="application-phone-code">Mobile verification code</label>
-              <input id="application-phone-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
-              <button type="button" id="application-phone-confirm" class="btn btn-primary btn-sm">Verify mobile number</button>
-            </div>
-          </div>
           <label for="phone_alt">Secondary Mobile Number</label>
           <input id="phone_alt" type="tel" inputmode="numeric" maxlength="11" placeholder="Optional 11-digit number (09...)">
         </div>
@@ -478,13 +468,14 @@
 
   <script src="../js/secure-access.js?v=communications-1"></script>
   <script src="../js/db.js?v=communications-1"></script>
+  <script src="../js/public-customer.js?v=1"></script>
 
   <script src="../js/api.js"></script>
 
   <script src="../js/phone-transfer.js"></script>
-  <script src="../js/apply.js?v=stability-1"></script>
+  <script src="../js/guest-application.js?v=2"></script>
+  <script src="../js/apply.js?v=guest-phone-1"></script>
   <script src="../js/back-to-top.js" data-phone-only></script>
-  <script src="../js/site-content.js?v=communications-1"></script>
-  <script src="../js/application-phone.js?v=iprog-1"></script>
+  <script src="../js/site-content.js?v=guest-1"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 import access
 import communications
-import iprog
+import textbee
 from site_content import rpc
 
 router = APIRouter()
@@ -80,9 +80,10 @@ def deliver_auth_code(event, account, number, code):
             return {}
         if claim != "claimed":
             return hook_error(409, "Mobile authentication request could not be used.")
-        iprog.send(number, "PIGEM verification code: " + code + ". Do not share this code.", timeout=iprog.HOOK_TIMEOUT)
+        communications.send_textbee("otp-" + key, "otp", number,
+            "PIGEM: Your verification code is " + code + ". Valid for 5 minutes. Do not share it.", hook=True)
         rpc("pigem_finish_sms_hook", event_key=key)
-    except (iprog.ProviderError, HTTPException):
+    except (textbee.GatewayError, HTTPException):
         return hook_error(503, "Mobile authentication is unavailable. Use email recovery where available.")
     return {}
 
@@ -94,67 +95,53 @@ def admin_actor(request):
 
 
 class Diagnostics(BaseModel):
-    action: str = Field(pattern=r"^(refresh|status|content|network)$")
-    value: str = Field(default="", max_length=100)
+    action: str = Field(pattern=r"^(refresh|status)$")
+    value: str = Field(default="", max_length=128)
+
+
+def configuration():
+    return {"provider": "Textbee", "plan": "Free", "configured": textbee.configured(),
+            "mode": communications.sms_mode(), "recovery_enabled": communications.phone_enabled(),
+            "daily_limit": int(getenv("TEXTBEE_DAILY_LIMIT", "50")) if textbee.configured() else 50,
+            "monthly_limit": int(getenv("TEXTBEE_MONTHLY_LIMIT", "300")) if textbee.configured() else 300}
 
 
 @router.get("/api/admin/sms")
 def overview(request: Request):
     admin_actor(request)
-    return {**(rpc("pigem_sms_overview") or {}), "configuration": configuration()}
+    return monitor_overview()
 
 
-def configuration():
-    return {"configured": iprog.configured(), "mode": communications.sms_mode(),
-              "recovery_enabled": getenv("PIGEM_PHONE_AUTH_ENABLED", "").strip() == "1",
-              "application_otp_enabled": getenv("PIGEM_APPLICATION_PHONE_VERIFY", "").strip() == "1",
-              "hook_secret_configured": bool(getenv("SUPABASE_SEND_SMS_HOOK_SECRET", "").strip()),
-              "application_otp_configured": communications.application_otp_available(),
-              "notifications_paused": getenv("PIGEM_PAUSE_NOTIFICATION_API", "").strip() == "1"}
+def monitor_overview():
+    config = configuration()
+    cache = {}
+    if config["configured"]:
+        cache = rpc("pigem_textbee_monitor_cache", cache_key=textbee.settings()[1]) or {}
+    return {**(rpc("pigem_textbee_overview") or {}), **cache, "configuration": config}
 
 
 @router.post("/api/admin/sms")
 def diagnostics(data: Diagnostics, request: Request):
     admin_actor(request)
-    config = configuration()
-    if data.action == "refresh":
-        last = rpc("pigem_sms_overview") or {}
-        if config["configured"] and rpc("pigem_claim_sms_diagnostic", action_key="refresh", cooldown_seconds=60):
-            try:
-                balance = iprog.credits()
-            except iprog.ProviderError as error:
-                rpc("pigem_save_sms_warning", reason=error.reason)
-            else:
-                rpc("pigem_save_sms_credits", balance=balance)
-                rpc("pigem_save_sms_warning", reason=None)
-                tracked = {row["message_id"] for row in last.get("activity", []) if row.get("message_id")}
-                try:
-                    activity = iprog.recent_sms()
-                except iprog.ProviderError as error:
-                    rpc("pigem_save_sms_warning", reason="activity_" + error.reason)
-                else:
-                    for row in activity:
-                        if row["message_id"] in tracked:
-                            rpc("pigem_save_sms_status", message_key=row["message_id"],
-                                current_status=row["status"], credits=row.get("credits_used"))
-            last = rpc("pigem_sms_overview") or {}
-        return {**last, "configuration": config}
-    if data.action == "status" and not rpc("pigem_is_tracked_sms", message_key=data.value):
+    if data.action == "status" and not rpc("pigem_textbee_has_batch", batch_key=data.value):
         raise HTTPException(404, "Message unavailable.")
-    if data.action == "content" and data.value not in communications.SMS_MESSAGES:
-        raise HTTPException(422, "Choose an approved notification template.")
-    if not rpc("pigem_claim_sms_diagnostic", action_key=data.action, cooldown_seconds=5):
+    if not rpc("pigem_claim_sms_diagnostic", action_key="textbee-" + data.action,
+               cooldown_seconds=60 if data.action == "refresh" else 5):
         raise HTTPException(429, "Wait before trying again.")
     try:
-        if data.action == "status":
-            status = iprog.status(data.value)
-            rpc("pigem_save_sms_status", message_key=data.value, current_status=status, credits=None)
-            return {"status": status}
-        if data.action == "network":
-            unsupported = iprog.network(communications.phone_number(data.value))
-            return {"unsupported": unsupported}
-        sample = communications.sms_body(data.value, "PIGEM-DEMO-001")
-        return {"passed": iprog.validate_message(sample)}
-    except iprog.ProviderError as error:
-        raise HTTPException(422 if error.reason == "content_rejected" else 503,
-                            "Provider check: " + error.reason.replace("_", " ") + ".") from None
+        if data.action == "refresh":
+            key = textbee.settings()[1]
+            snapshot = {"device": textbee.device()}
+            try:
+                snapshot["provider_history"] = textbee.outbound_history()
+            except textbee.GatewayError as error:
+                snapshot["history_warning"] = error.reason
+            rpc("pigem_textbee_monitor_cache", cache_key=key, sanitized=snapshot)
+            return monitor_overview()
+        delivery = textbee.track(data.value)
+        rpc("pigem_textbee_track", batch_key=data.value, outcome=delivery["status"],
+            provider_id=delivery.get("message_id"), sent_time=delivery.get("sent_at"),
+            delivered_time=delivery.get("delivered_at"))
+        return delivery
+    except textbee.GatewayError as error:
+        raise HTTPException(503, "Textbee check: " + error.reason.replace("_", " ") + ".") from None

@@ -9,13 +9,15 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import access
-import iprog
+import textbee
 import mailer
 from site_content import rpc, table
 
 router = APIRouter(prefix="/api/communication")
 MESSAGES = {
-    "Pending Review": ("Application Received", "Your internet service application has been received. Sign in to check its status."),
+    "Pending Review": ("New Application Received", "Your internet service application has been received. Sign in to check its status."),
+    "Application Linked": ("Application Successfully Linked", "Your submitted application is now in My Applications."),
+    "Account Created": ("Customer Account Created", "Your PIGEM Customer account is ready. Verify your contacts before using them for recovery."),
     "Needs Correction": ("Application Needs Correction", "Some information or documents need correction. Sign in to review and update the requested requirements."),
     "Approved": ("Application Approved", "The provider approved your application. Sign in for the next instructions and keep your contact number available."),
     "Rejected": ("Application Status Update", "The provider did not approve your application. Sign in for any available reason or instructions."),
@@ -36,11 +38,16 @@ def phone_number(value):
 
 
 def sms_mode():
-    return getenv("PIGEM_SMS_MODE", "off").strip().lower()
+    value = getenv("PIGEM_SMS_MODE", "off").strip().lower()
+    if value == "simulated" and getenv("VERCEL_ENV") != "production":
+        return value
+    return "textbee" if value == "textbee" else "off"
 
 
 SMS_MESSAGES = {
     "Pending Review": "We received your application.",
+    "Application Linked": "Your application is now in My Applications.",
+    "Account Created": "Your Customer account is ready.",
     "Activation Required": "Set up your Customer account using the activation email.",
     "Needs Correction": "Sign in to see what needs correction.",
     "Resubmitted": "We received your updated application.",
@@ -51,12 +58,22 @@ SMS_MESSAGES = {
 
 
 def sms_body(status, reference):
-    return "PIGEM " + reference + ": " + SMS_MESSAGES[status]
+    return ("PIGEM " + reference if reference else "PIGEM") + ": " + SMS_MESSAGES[status]
 
 
-def application_otp_available():
-    from application_phone import available
-    return available()
+def send_textbee(key, purpose, number, message, *, hook=False):
+    _, _, _, daily, monthly = textbee.settings()
+    if not rpc("pigem_textbee_reserve", attempt_key=key, purpose=purpose,
+               masked="****" + number[-4:], daily_limit=daily, monthly_limit=monthly):
+        raise textbee.GatewayError("local_limit_or_duplicate")
+    try:
+        response = textbee.send(number, message, send_key=key, hook=hook)
+    except textbee.GatewayError as error:
+        rpc("pigem_textbee_result", attempt_key=key, batch_key=None,
+            outcome="unknown" if error.reason == "acceptance_unknown" else "failed", reason=error.reason)
+        raise
+    rpc("pigem_textbee_result", attempt_key=key, batch_key=response["batch"],
+        outcome="accepted", reason=response["warning"])
 
 
 def portal_url(page):
@@ -69,68 +86,65 @@ def portal_url(page):
     return ""
 
 
-def deliver(app_id, status, *, received=False):
+def deliver_queued(app_id, status, note):
     result = {"sent": False, "sms": "skipped"}
-    try:
-        if getenv("PIGEM_PAUSE_NOTIFICATION_API", "") == "1":
-            return result
-        recipient = rpc("pigem_notification_recipient", app_id=app_id)
-        if not recipient or status not in MESSAGES:
-            return result
-        notes = table("notifications", select="id", target_id="eq." + app_id,
-                      event_key="like.application:" + app_id + ":" + status + ":*", order="id.desc", limit=1)
-        if not notes:
-            return result
-        note = notes[0]["id"]
-        channels = rpc("pigem_customer_channels", auth_user=recipient["auth_user"]) or {}
-        title, message = MESSAGES[status]
-        reference = recipient.get("reference") or ""
-        needs_activation = received and not recipient["activated"]
-        if needs_activation:
-            title = "Activate Your Customer Account"
-            message = "Your application was received. Use the account setup page to activate your Customer account."
-        if reference:
-            message += " Reference: " + reference + "."
-        link = portal_url("activate.html" if needs_activation else "login.html")
-        body = message + (("\n" + link) if link else "")
-        if recipient["email"] and (channels.get("email", True) or needs_activation):
-            if rpc("pigem_delivery_record", note_id=note, medium="email", outcome="processing"):
-                try:
-                    result["sent"] = mailer.send(
-                        to=recipient["email"], subject="PIGEM - " + title, message=body,
-                        payload={"portal_url": link, "cta_label": "Activate your account" if needs_activation else "Open Customer Portal"}
-                    ).get("sent") is True
-                except Exception:
-                    result["sent"] = False
-                finally:
-                    rpc("pigem_delivery_record", note_id=note, medium="email",
-                        outcome="accepted" if result["sent"] else "failed")
-        mode = sms_mode()
-        if channels.get("sms") and channels.get("phone") and mode in {"iprog", "simulated"}:
-            if rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="processing"):
-                if mode == "simulated":
-                    rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="simulated")
-                    result["sms"] = "simulated"
-                    return result
-                category = "Activation Required" if needs_activation else status
-                text = sms_body(category, reference)
-                if link and getenv("PIGEM_SMS_INCLUDE_LINK", "") == "1":
-                    text += " " + link
-                outcome, identifier = "failed", None
-                masked = None
-                try:
-                    number = phone_number(channels["phone"])
-                    masked = "••••" + number[-4:]
-                    identifier = iprog.send(number, text)
-                    outcome = "accepted"
-                except (HTTPException, iprog.ProviderError):
-                    pass
-                result["sms"] = outcome
-                rpc("pigem_record_sms_provider", note_id=note, outcome=outcome, message_key=identifier,
-                    notice_type=category, masked=masked)
-    except Exception:
+    recipient = rpc("pigem_notification_recipient", app_id=app_id)
+    if not recipient or status not in MESSAGES:
         return result
+    channels = rpc("pigem_customer_channels", auth_user=recipient["auth_user"]) or {}
+    title, message = MESSAGES[status]
+    reference = recipient.get("reference") or ""
+    needs_activation = status == "Pending Review" and not recipient["activated"]
+    if needs_activation:
+        title = "Activate Your Customer Account"
+        message = "Your application was received. Use the account setup page to activate your Customer account."
+    if reference:
+        message += " Reference: " + ("PIGEM-••••-" + reference[-4:] if len(reference) > 10 else "••••") + "."
+    link = portal_url("activate.html" if needs_activation else "login.html")
+    body = message + (("\n" + link) if link else "")
+    if recipient["email"] and (channels.get("email", True) or needs_activation):
+        if rpc("pigem_delivery_record", note_id=note, medium="email", outcome="processing"):
+            delivery_unknown = True
+            try:
+                email = mailer.send(
+                    to=recipient["email"], subject="PIGEM - " + title, message=body,
+                    payload={"portal_url": link, "cta_label": "Activate your account" if needs_activation else "Open Customer Portal"}
+                )
+                result["sent"] = email.get("sent") is True
+                delivery_unknown = email.get("delivery_unknown") is True
+            except Exception:
+                result["sent"] = False
+            if not delivery_unknown:
+                rpc("pigem_delivery_record", note_id=note, medium="email",
+                    outcome="accepted" if result["sent"] else "failed")
+    mode = sms_mode()
+    if status in ("Needs Correction", "Approved", "Rejected") and channels.get("sms") and channels.get("phone") and mode == "textbee":
+        if rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="processing"):
+            outcome = "failed"
+            try:
+                number = phone_number(channels["phone"])
+                message = sms_body(status, "")
+                send_textbee("notice-" + str(note), "notification", number, message)
+                outcome = "accepted"
+            except textbee.GatewayError as error:
+                if error.reason == "acceptance_unknown":
+                    result["sms"] = "unknown"
+                    return result
+            except HTTPException:
+                pass
+            rpc("pigem_delivery_record", note_id=note, medium="sms", outcome=outcome)
+            result["sms"] = outcome
     return result
+
+
+def process_next_notification():
+    if getenv("PIGEM_PAUSE_NOTIFICATION_API", "") == "1":
+        return False
+    work = rpc("pigem_claim_notification_outbox")
+    if not work:
+        return False
+    deliver_queued(work["app_id"], work["status"], work["note_id"])
+    return bool(rpc("pigem_finish_notification_outbox", note_id=work["note_id"], attempt=work["attempt"]))
 
 
 @router.post("/resubmitted/{app_id}")
@@ -138,13 +152,13 @@ def notify_resubmission(app_id: str, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
     if actor.role != "customer" or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", app_id):
         raise HTTPException(403, "Customer sign-in required.")
-    application = access.application_for(actor, app_id)
-    return deliver(application["id"], "Resubmitted")
+    access.application_for(actor, app_id)
+    return {"queued": True}
 
 
 def phone_enabled():
-    return (getenv("PIGEM_PHONE_AUTH_ENABLED", "").strip() == "1" and sms_mode() == "iprog"
-            and iprog.configured() and bool(getenv("SUPABASE_SEND_SMS_HOOK_SECRET", "").strip()))
+    return (getenv("PIGEM_PHONE_AUTH_ENABLED", "").strip() == "1" and sms_mode() == "textbee"
+            and textbee.configured() and bool(getenv("SUPABASE_SEND_SMS_HOOK_SECRET", "").strip()))
 
 
 def require_phone_enabled():
@@ -162,6 +176,36 @@ def current_customer(request):
 class Preferences(BaseModel):
     email: bool
     sms: bool
+
+
+class Reminder(BaseModel):
+    choice: str = Field(pattern=r"^(later|dismissed|never)$")
+
+
+@router.get("/contact-status")
+def contact_status(request: Request):
+    user = current_customer(request)
+    guest_contact = rpc("pigem_independent_email", target=user["id"])
+    email = user.get("email") or ""
+    verified_email = bool(guest_contact.get("verified")) if guest_contact else bool(
+        email and not email.endswith("@customer.pigem.invalid") and user.get("email_confirmed_at"))
+    verified_phone = bool((rpc("pigem_customer_channels", auth_user=user["id"]) or {}).get("phone"))
+    return {"reminder": rpc("pigem_contact_reminder", account_id=user["id"]),
+            "email": "verified" if verified_email else "verification pending" if
+                     (guest_contact or {}).get("pending") or user.get("new_email") else
+                     "unverified" if guest_contact or email else "not added",
+            "phone": "verified" if verified_phone else "verification pending" if user.get("new_phone") else
+                     "unverified" if user.get("phone") or guest_contact else "not added",
+            "overall": ("Fully Verified" if verified_email and verified_phone else
+                        "Partially Verified" if verified_email or verified_phone else "Unverified"),
+            "phone_available": phone_enabled(),
+            "independent_email": guest_contact is not None}
+
+
+@router.post("/contact-reminder")
+def contact_reminder(data: Reminder, request: Request):
+    user = current_customer(request)
+    return {"reminder": rpc("pigem_contact_reminder", account_id=user["id"], choice=data.choice)}
 
 
 @router.get("/preferences")
@@ -226,7 +270,9 @@ def phone_recovery(data: PhoneRecovery):
             except HTTPException:
                 pass
         return {"message": "If eligible, this number will receive a code."}
-    if not data.password or not re.fullmatch(r"(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9\s]).{8,250}", data.password):
+    if not data.password or len(data.password.encode()) > 72 or not re.fullmatch(
+        r"(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9\s]).{8,72}", data.password
+    ):
         raise HTTPException(422, "Check your verification code and password requirements.")
     if not owner:
         raise HTTPException(422, "The verification code could not be used.")
@@ -239,19 +285,15 @@ def phone_recovery(data: PhoneRecovery):
             or not current.get("phone_confirmed_at") or rpc("pigem_phone_account", number=phone) != owner
             or not verified.get("access_token")):
         raise HTTPException(422, "The verification code could not be used.")
-    base, _ = access.service_settings()
-    headers = {"apikey": getenv("SUPABASE_ANON_KEY", ""), "Authorization": "Bearer " + verified["access_token"]}
+    token = verified["access_token"]
     try:
-        changed = httpx.put(base + "/auth/v1/user", json={"password": data.password}, headers=headers, timeout=10)
-        if changed.is_success:
-            try:
-                httpx.post(base + "/auth/v1/logout", params={"scope": "global"}, headers=headers, timeout=8)
-            except httpx.HTTPError:
-                pass
-    except httpx.HTTPError:
-        raise HTTPException(503, "Password update is unavailable.") from None
-    if not changed.is_success:
-        raise HTTPException(422, "The password could not be updated. Use a new code and a different password.")
+        if not access.end_auth_sessions(token, "others"):
+            raise HTTPException(503, "Could not end existing sessions. Request a new code.")
+        if rpc("pigem_phone_account", number=phone) != owner:
+            raise HTTPException(422, "The verification code could not be used.")
+        access.change_auth_password(token, data.password)
+    finally:
+        access.end_auth_sessions(token, "global")
     try:
         rpc("pigem_account_security_notice", auth_user=owner, reason="phone_recovery")
     except HTTPException:

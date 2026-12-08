@@ -110,6 +110,29 @@ def auth_request(route, payload, params=None):
     return response
 
 
+def end_auth_sessions(token, scope):
+    base, _ = service_settings()
+    try:
+        response = httpx.post(base + "/auth/v1/logout", params={"scope": scope}, headers={
+            "apikey": getenv("SUPABASE_ANON_KEY", ""), "Authorization": "Bearer " + token,
+        }, timeout=8)
+        return response.is_success
+    except httpx.HTTPError:
+        return False
+
+
+def change_auth_password(token, password):
+    base, _ = service_settings()
+    try:
+        response = httpx.put(base + "/auth/v1/user", json={"password": password}, headers={
+            "apikey": getenv("SUPABASE_ANON_KEY", ""), "Authorization": "Bearer " + token,
+        }, timeout=10)
+    except httpx.HTTPError:
+        raise HTTPException(503, "Password update is unavailable.") from None
+    if not response.is_success:
+        raise HTTPException(422, "The password could not be changed. Request a new code and use a different password.")
+
+
 def sign_in(identifier, portal, password, captcha):
     if verify_recaptcha(captcha).get("verified") is not True:
         raise HTTPException(403, "Complete the security check before signing in.")
@@ -132,8 +155,8 @@ def sign_in(identifier, portal, password, captcha):
     return {key: data[key] for key in ("access_token", "refresh_token")}
 
 
-def request_recovery(identifier, captcha):
-    if verify_recaptcha(captcha).get("verified") is not True:
+def request_recovery(identifier, captcha, *, verified_captcha=False):
+    if not verified_captcha and verify_recaptcha(captcha).get("verified") is not True:
         raise HTTPException(403, "Complete the security check before continuing.")
     callback = getenv("PIGEM_RECOVERY_CALLBACK", "").strip()
     location = urlsplit(callback)
@@ -144,6 +167,8 @@ def request_recovery(identifier, captcha):
     email = identifier.strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(422, "Enter a valid email address.")
+    if email.endswith("@customer.pigem.invalid"):
+        return
     try:
         auth_request("recover", {"email": email}, {"redirect_to": callback})
     except HTTPException:

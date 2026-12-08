@@ -66,7 +66,7 @@ function renderPublishedForm(form) {
   extras.innerHTML = definition.fields.length ? '<h3>Additional requirements</h3>' + definition.fields.map(renderExtraField).join("") : "";
 }
 
-async function applicationExtras() {
+async function applicationExtras(upload = file => uploadPrivatePhoto("original", file)) {
   const answers = {};
   const files = {};
   for (const field of publishedApplicationForm.definition.fields) {
@@ -88,7 +88,7 @@ async function applicationExtras() {
     }
   }
   const documents = {};
-  for (const [key, file] of Object.entries(files)) documents[key] = await uploadPrivatePhoto("original", file);
+  for (const [key, file] of Object.entries(files)) documents[key] = await upload(file);
   return {form_version: publishedApplicationForm.id, custom_answers: answers, additional_documents: documents};
 }
 

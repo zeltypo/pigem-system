@@ -550,11 +550,13 @@ def send(
 
     ports_to_try = [port, 587 if port == 465 else 465]
     last_exc = None
+    attempted_delivery = False
     for try_port in ports_to_try:
         try:
             if try_port == 465:
                 with smtplib.SMTP_SSL(host, 465, timeout=15) as server:
                     server.login(smtp_user, smtp_password)
+                    attempted_delivery = True
                     server.send_message(msg, from_addr=smtp_user, to_addrs=[recipient])
             else:
                 with smtplib.SMTP(host, try_port, timeout=15) as server:
@@ -562,6 +564,7 @@ def send(
                     server.starttls()
                     server.ehlo()
                     server.login(smtp_user, smtp_password)
+                    attempted_delivery = True
                     server.send_message(msg, from_addr=smtp_user, to_addrs=[recipient])
             return {
                 "sent": True,
@@ -570,6 +573,8 @@ def send(
             }
         except Exception as exc:
             last_exc = exc
+            if attempted_delivery:
+                return {"sent": False, "provider": "gmail_smtp", "delivery_unknown": True}
 
     return {
         "sent": False,

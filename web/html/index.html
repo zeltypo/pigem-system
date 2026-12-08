@@ -25,7 +25,7 @@
         <a href="index.html" class="active hide-phone" aria-current="page">Home</a>
         <a href="about.html" class="hide-phone">About Us</a>
         <a href="customer.html" class="hide-phone customer-only" hidden>My Account</a>
-        <a href="login.html" class="account-btn hide-phone">Customer Login</a>
+        <a data-public-customer href="login.html" class="account-btn hide-phone">Customer Login</a>
         <button class="menu-toggle" type="button" onclick="toggleMenu()" aria-label="Menu" aria-expanded="false" aria-controls="public-mobile-menu">
           <span class="bar"></span>
           <span class="bar"></span>
@@ -48,7 +48,7 @@
     <a href="index.html" aria-current="page">Home</a>
     <a href="about.html">About Us</a>
     <a href="customer.html" class="customer-only" hidden>My Account</a>
-    <a href="login.html" class="account-btn">Customer Login</a>
+    <a data-public-customer href="login.html" class="account-btn">Customer Login</a>
   </aside>
 
   <main id="main-content">
@@ -171,6 +171,7 @@
 
   <script src="../js/secure-access.js?v=communications-1"></script>
   <script src="../js/db.js?v=communications-1"></script>
+  <script src="../js/public-customer.js?v=1"></script>
 
   <script src="../js/home.js?v=communications-1"></script>
   <script src="../js/back-to-top.js" data-phone-only></script>

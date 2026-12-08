@@ -2,6 +2,7 @@ from hmac import compare_digest
 from uuid import UUID, uuid4
 from os import getenv
 import json
+import re
 from urllib.parse import quote, unquote
 from pathlib import Path
 import sys
@@ -28,17 +29,19 @@ import screening_queue
 import phone_transfer
 import access
 import applications
+import guest_intake
 import communications
-import application_phone
 import site_content
 import sms_admin
+import verified_contacts
 
 app = FastAPI(title="PIGEM Cloud IDP Screening & Notification API")
 app.include_router(phone_transfer.router)
 app.include_router(site_content.router)
 app.include_router(communications.router)
-app.include_router(application_phone.router)
 app.include_router(sms_admin.router)
+app.include_router(guest_intake.router)
+app.include_router(verified_contacts.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -116,23 +119,23 @@ class ApplicationSubmission(BaseModel):
     form_version: int | None = Field(default=None, gt=0)
     custom_answers: dict = Field(default_factory=dict)
     additional_documents: dict[str, str] = Field(default_factory=dict)
-    phone_challenge: Optional[str] = Field(default=None, max_length=36)
     submission_key: UUID | None = None
 
 
 @app.post("/api/applications")
 def submit_application(request: Request, data: ApplicationSubmission):
-    if application_phone.required():
-        if not application_phone.available():
-            raise HTTPException(503, "Mobile verification is temporarily unavailable.")
-        user, session = application_phone.verified_intake(request)
-        proof = application_phone.submission_proof(user, session, data.phone_challenge, data.details.get("phone"))
-    else:
-        user = access.verified_auth_user(request.headers.get("authorization"))
-        proof = {}
-    return applications.submit(user, data.details, data.front, data.back,
-                               data.form_version, data.custom_answers, data.additional_documents, proof,
-                               str(data.submission_key) if data.submission_key else None)
+    authorization = request.headers.get("authorization")
+    guest = None if authorization else guest_intake.session(request)
+    if guest and guest["submitted"]:
+        return {"ref_no": guest["reference"], "guest": True}
+    user = access.verified_auth_user(authorization) if authorization else None
+    saved = applications.submit(user, data.details, data.front, data.back,
+                                data.form_version, data.custom_answers, data.additional_documents,
+                                submission_key=str(data.submission_key) if data.submission_key else None,
+                                guest=guest)
+    if guest:
+        return {"ref_no": saved["ref_no"], "guest": True}
+    return saved
 
 
 class ActivationRequest(BaseModel):
@@ -162,6 +165,22 @@ def activate_customer(data: ActivationRequest, request: Request):
     }):
         raise HTTPException(409, "An inactive Customer application account is required.")
     return {"activated": True}
+
+
+@app.get("/api/applications/{application_id}/customer-association")
+def customer_association(application_id: str, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"agent", "manager"}:
+        raise HTTPException(403, "Application access is unavailable.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+    response.headers["Cache-Control"] = "no-store"
+    if not application["customer_id"]:
+        return {"status": "Awaiting Account Setup"}
+    return site_content.rpc("pigem_staff_customer_association", app_key=application_id) or {
+        "status": "Account association unavailable",
+    }
 
 app.add_middleware(
     CORSMiddleware,
@@ -219,7 +238,7 @@ def secure_sign_in(data: SecureSignInRequest, response: Response):
 
 @app.post("/api/account/recover", status_code=204)
 def secure_recovery(data: SecureRecoveryRequest):
-    access.request_recovery(data.identifier, data.captcha)
+    verified_contacts.request_recovery_for_verified_contact(data.identifier, data.captcha)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
@@ -258,10 +277,8 @@ def browser_config():
     )}
     values.update(DOCUMENT_LIMIT=access.DOCUMENT_LIMIT, IMAGE_MIME=access.IMAGE_MIME,
                   PHONE_TRANSFER_LIMIT=phone_transfer.MAX_PHOTOS, PHONE_AUTH_ENABLED=communications.phone_enabled(),
-                  SMS_UPDATES_ENABLED=communications.sms_mode() == "iprog" and communications.iprog.configured(),
-                  APPLICATION_PHONE_REQUIRED=application_phone.required(),
-                  APPLICATION_PHONE_AVAILABLE=application_phone.available(),
-                  APPLICATION_PHONE_CODE_LENGTH=application_phone.code_length())
+                  SMS_UPDATES_ENABLED=communications.sms_mode() == "textbee" and communications.textbee.configured(),
+                  GUEST_APPLICATION_ENABLED=guest_intake.enabled())
     return Response("window.PIGEM_CONFIG = " + json.dumps(values) + ";",
                     media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
@@ -343,7 +360,46 @@ def run_screening_worker(request: Request):
         site_content.rpc("pigem_publish_due_announcements")
     except HTTPException:
         pass
-    return {"processed": screening_queue.run_one()}
+    return {"processed": record_worker_run("screening", screening_queue.run_one)}
+
+
+def record_worker_run(name, run):
+    outcome = "failed"
+    try:
+        processed = run()
+        outcome = "processed" if processed else "idle"
+        return processed
+    finally:
+        try:
+            site_content.rpc("pigem_record_worker_activity", worker_name=name, result=outcome)
+        except HTTPException:
+            pass
+
+
+@app.post("/api/notifications/worker")
+def run_notification_worker(request: Request):
+    secret = getenv("SCREENING_WORKER_SECRET", "")
+    if not secret or not compare_digest(request.headers.get("authorization", "").encode(),
+                                         ("Bearer " + secret).encode()):
+        raise HTTPException(status_code=401, detail="Worker authorization required.")
+    return {"processed": record_worker_run("notifications", run_notification_cycle)}
+
+
+def run_notification_cycle():
+    processed = communications.process_next_notification()
+    if guest_intake.enabled():
+        guest_intake.cleanup_expired_uploads()
+        guest_intake.cleanup_abandoned_registrations()
+        phone_transfer.cleanup_expired_files()
+    return processed
+
+
+@app.get("/api/admin/workers")
+def worker_diagnostics(request: Request, response: Response):
+    if access.verified_actor(request.headers.get("authorization")).role != "admin":
+        raise HTTPException(403, "Admin sign-in required.")
+    response.headers["Cache-Control"] = "no-store"
+    return site_content.rpc("pigem_worker_diagnostics")
 
 
 @app.get("/api/screen/session")
@@ -455,7 +511,7 @@ def send_notification(data: EmailRequest, request: Request):
     if ((data.template_type == "correction" and status != "Needs Correction")
             or status not in {"Needs Correction", "Approved", "Rejected", "Encoding"}):
         raise HTTPException(403, "Notification unavailable.")
-    return communications.deliver(application["id"], status)
+    return {"queued": True}
 
 
 @app.post("/api/polite-remark")

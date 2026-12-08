@@ -1243,3 +1243,32 @@ async function adminSendTestEmail() {
     btn.textContent = "Send Live Email";
   }
 }
+document.addEventListener("DOMContentLoaded", () => {
+  const button = document.getElementById("worker-refresh");
+  if (!button) return;
+  const list = document.getElementById("worker-status");
+  const formatTime = value => value ? contentTime(value) : "No event recorded";
+  button.onclick = async () => {
+    button.disabled = true;
+    list.textContent = "Loading worker records.";
+    try {
+      const {screening, notifications, delivery, runs} = await securedContent("admin/workers");
+      const lastRun = worker => worker
+        ? `Last run: ${formatTime(worker.last_run)} (${worker.outcome}). Last error: ${formatTime(worker.last_error)}.`
+        : "No worker run recorded.";
+      list.replaceChildren(...[
+        `Screening — ${screening.pending} queued, ${screening.active} active, ${screening.stale} stale, ${screening.failed} failed. Last completed: ${formatTime(screening.last_success)}. ${lastRun(runs.screening)}`,
+        `Notifications — ${notifications.pending} waiting, ${notifications.active} active, ${notifications.stale} stale, ${notifications.unknown} unknown outcomes. Last finished: ${formatTime(notifications.last_finished)}. ${lastRun(runs.notifications)}`,
+        `External delivery — ${delivery.failed} failed. Last accepted by a provider: ${formatTime(delivery.last_accepted)}.`
+      ].map(message => {
+        const item = document.createElement("li");
+        item.textContent = message;
+        return item;
+      }));
+    } catch {
+      list.textContent = "Worker records are unavailable.";
+    } finally {
+      button.disabled = false;
+    }
+  };
+});

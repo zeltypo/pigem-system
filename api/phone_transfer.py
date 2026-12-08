@@ -17,6 +17,8 @@ from qrcode.image.svg import SvgPathFillImage
 
 import screening_queue
 import access
+import guest_intake
+from photos import PHOTO_ERRORS, decode_photo
 
 router = APIRouter(prefix="/api/phone-transfer")
 BUCKET = "pigem-phone-transfers"
@@ -84,7 +86,7 @@ def _delete(key):
         pass
 
 
-def _remove_expired_files():
+def cleanup_expired_files():
     try:
         response = _storage("POST", f"object/list/{BUCKET}", json={
             "prefix": "", "limit": 25, "sortBy": {"column": "created_at", "order": "asc"},
@@ -162,14 +164,26 @@ class PhonePhotos(PhoneToken):
     back: str = ""
 
 
+
+def _validate_transfer_photos(front, back):
+    if len(front) + len(back) > MAX_PHOTOS:
+        raise HTTPException(413, "Phone transfer allows up to 3.5 MB total after conversion. Upload the original files directly if they are too large.")
+    for photo in (front, back):
+        if not photo:
+            continue
+        if not re.fullmatch(r"data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+", photo):
+            raise HTTPException(400, "Choose a valid JPG photo.")
+        try:
+            image = decode_photo(base64.b64decode(photo.split(",", 1)[1], validate=True))
+            image.close()
+        except PHOTO_ERRORS:
+            raise HTTPException(400, "Choose a valid JPG photo.") from None
+
+
 def _application_snapshot(data):
     if not data.draft or len(json.dumps(data.draft).encode()) > 16000:
         raise HTTPException(400, "The application draft could not be transferred.")
-    if len(data.front) + len(data.back) > MAX_PHOTOS:
-        raise HTTPException(413, "Phone transfer allows up to 3.5 MB total after conversion. Upload the original files directly if they are too large.")
-    for photo in (data.front, data.back):
-        if photo and not re.fullmatch(r"data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+", photo):
-            raise HTTPException(400, "Choose a JPG photo for this transfer.")
+    _validate_transfer_photos(data.front, data.back)
     return {"draft": data.draft, "front": data.front, "back": data.back}
 
 
@@ -193,27 +207,40 @@ def create_link(data: PhoneLink, request: Request):
     elif data.mode == "correction":
         _verify_customer(data.customer_id, data.credential)
         draft = b"{}"
+    elif data.mode == "guestphotos":
+        guest = guest_intake.session(request)
+        if guest["submitted"]:
+            raise HTTPException(409, "This application was already submitted.")
+        if not guest_intake.rpc("pigem_reserve_guest_qr", digest_key=guest["digest"]):
+            raise HTTPException(429, "The phone transfer limit was reached. You can still upload photos here.")
+        draft = b"{}"
     else:
         raise HTTPException(400, "Invalid phone transfer.")
     _ensure_bucket()
     if secrets.randbelow(10) == 0:
-        _remove_expired_files()
+        cleanup_expired_files()
     stamp = int(time.time())
     key = secrets.token_hex(16)
+    if data.mode == "guestphotos":
+        _write(key + "-guest", json.dumps({"digest": guest["digest"]}).encode(), "Please create another link.")
     _write(key + "-pending", draft, "Please create another link.")
     path = data.path if data.path in ("/html/apply.html", "/web/html/apply.html") else "/apply.html"
-    url = str(request.base_url).rstrip("/") + path + "#phone=" + _token(stamp, key, data.mode)
+    origin = os.environ["APP_BASE_URL"].rstrip("/") if data.mode == "guestphotos" else str(request.base_url).rstrip("/")
+    url = origin + path + "#phone=" + _token(stamp, key, data.mode)
     qr = qrcode.make(url, image_factory=SvgPathFillImage).to_string()
     return _result({
         "url": url, "qr": "data:image/svg+xml;base64," + base64.b64encode(qr).decode(),
-        "receiver": _token(stamp, key, "receive") if data.mode == "correction" else "",
+        "receiver": (_token(stamp, key, "guestreceive") if data.mode == "guestphotos" else
+                     _token(stamp, key, "receive") if data.mode == "correction" else ""),
         "watch": _token(stamp, key, "watch") if data.mode == "application" else "",
     })
 
 
 @router.post("/open")
 def open_link(data: PhoneToken):
-    stamp, key, mode = _require_token(data.token, ("application", "correction"))
+    stamp, key, mode = _require_token(data.token, ("application", "correction", "guestphotos"))
+    if mode == "guestphotos" and not guest_intake.enabled():
+        raise HTTPException(403, "Phone transfer is unavailable.")
     stored = _read(key + "-pending")
     _write(key + "-opened", b"{}", "This link has already been opened.")
     _delete(key + "-pending")
@@ -223,7 +250,7 @@ def open_link(data: PhoneToken):
             snapshot = {"draft": snapshot}
         return _result({**snapshot, "mode": mode, "edit": _token(stamp, key, "edit"),
                         "screening_ticket": screening_queue.intake_ticket()})
-    return _result({"mode": mode, "upload": _token(stamp, key, "upload")})
+    return _result({"mode": mode, "upload": _token(stamp, key, "guestupload" if mode == "guestphotos" else "upload")})
 
 
 @router.post("/application/state")
@@ -292,22 +319,30 @@ def acknowledge_application(data: PhoneToken):
 
 @router.post("/photos")
 def send_photos(data: PhonePhotos):
-    _, key, _ = _require_token(data.token, ("upload",))
+    _, key, mode = _require_token(data.token, ("upload", "guestupload"))
+    if mode == "guestupload" and not guest_intake.enabled():
+        raise HTTPException(403, "Phone transfer is unavailable.")
     if not (data.front or data.back):
         raise HTTPException(400, "Choose at least one photo.")
-    if len(data.front) + len(data.back) > MAX_PHOTOS:
-        raise HTTPException(413, "Phone transfer allows up to 3.5 MB total after conversion. Upload the original files directly if they are too large.")
-    for photo in (data.front, data.back):
-        if photo and not re.fullmatch(r"data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+", photo):
-            raise HTTPException(400, "Choose a valid JPG photo.")
+    _validate_transfer_photos(data.front, data.back)
     payload = json.dumps({"front": data.front, "back": data.back}).encode()
     _write(key + "-photos", payload, "Photos were already sent from this link.")
     return _result({"sent": True})
 
 
+def _receiver_key(data, request):
+    _, key, mode = _require_token(data.token, ("receive", "guestreceive"))
+    if mode == "guestreceive":
+        guest = guest_intake.session(request)
+        owner = _read(key + "-guest").json()
+        if guest["submitted"] or not hmac.compare_digest(guest["digest"], owner["digest"]):
+            raise HTTPException(403, "This transfer belongs to a different application session.")
+    return key
+
+
 @router.post("/receive")
-def receive_photos(data: PhoneToken):
-    _, key, _ = _require_token(data.token, ("receive",))
+def receive_photos(data: PhoneToken, request: Request):
+    key = _receiver_key(data, request)
     try:
         response = _read(key + "-photos")
     except HTTPException as error:
@@ -318,8 +353,8 @@ def receive_photos(data: PhoneToken):
 
 
 @router.post("/finish")
-def finish_photos(data: PhoneToken):
-    _, key, _ = _require_token(data.token, ("receive",))
+def finish_photos(data: PhoneToken, request: Request):
+    key = _receiver_key(data, request)
     result = _storage("PUT", _object(key + "-photos"), content=b"{}")
     if not result.is_success:
         raise HTTPException(503, "Could not clear the transferred photos.")

@@ -13,7 +13,7 @@
 <body class="customer-portal portal-page">
 
   <a class="skip-link no-print" href="#main-content">Skip to content</a>
-  <div class="portal-shell" data-workspace="Customer">
+  <div class="portal-shell" data-workspace="Customer" data-calendar="tab-calendar">
     <header class="portal-header no-print"></header>
     <nav id="dash-navigation" class="dash-side" aria-label="Customer navigation">
       <a href="#main-content" id="nav-overview" data-nav-target="overview" class="active" aria-current="page" onclick="return goToPortalOverview()">
@@ -22,6 +22,18 @@
       <a href="#my-applications" data-nav-target="applications">
         <span class="portal-nav-label" data-icon="applications">My Applications</span>
       </a>
+      <a href="apply.html?customer=1" data-nav-target="new-application">
+        <span class="portal-nav-label" data-icon="applications">New Application</span>
+      </a>
+      <button type="button" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this, 'notifications')">
+        <span class="portal-nav-label" data-icon="bell">Notifications</span>
+      </button>
+      <button type="button" data-nav-target="calendar" aria-controls="tab-calendar" onclick="overviewCalendar.open()">
+        <span class="portal-nav-label" data-icon="calendar">Calendar</span>
+      </button>
+      <button type="button" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this, 'summary')">
+        <span class="portal-nav-label" data-icon="users">My Account</span>
+      </button>
       <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this)">
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
@@ -30,11 +42,21 @@
         <section id="site-announcements" class="site-announcements notice" aria-label="Announcements" hidden></section>
       <section id="customer-overview" class="customer-overview" aria-labelledby="customer-progress-title">
         <h2 id="customer-progress-title" class="portal-sr-only">Application progress</h2>
+        <section id="contact-reminder" class="notice" aria-label="Recovery contacts" hidden>
+          <p>Review your account recovery contacts in Settings.</p>
+          <p data-contact-status role="status"></p>
+          <button type="button" data-contact-choice="later">Verify Later</button>
+          <button type="button" data-contact-choice="dismissed">Dismiss Reminder</button>
+          <button type="button" data-contact-choice="never">Don't Show This Reminder Again</button>
+        </section>
         <p class="overview-state" data-overview-state role="status">Loading your applications…</p>
         <div id="customer-progress-summary"></div>
+        <section class="card overview-panel" aria-label="Application calendar"><div data-calendar-compact></div></section>
       </section>
+      <section id="tab-calendar" class="hidden" aria-label="Calendar"><div data-calendar-workspace></div></section>
       <section id="my-applications" class="card hidden" aria-labelledby="customer-applications-title">
         <h2 id="customer-applications-title">My Applications</h2>
+        <button type="button" class="btn btn-outline" id="link-application" hidden>Link an Application</button>
         <div id="cust-app-list" class="application-record-list"><p class="muted" role="status">Loading applications...</p></div>
       </section>
       <section id="profile-drawer" class="account-workspace hidden" aria-label="Account workspace">
@@ -42,7 +64,7 @@
           <button type="button" data-account-section="summary">My Profile</button>
           <button type="button" data-account-section="personal">Personal Information</button>
           <button type="button" data-account-section="password">Change Password</button>
-          <button type="button" data-account-section="communication">Phone and Notifications</button>
+          <button type="button" data-account-section="communication">Contact Verification and Notifications</button>
           <button type="button" data-account-section="settings">Appearance</button>
           <button type="button" data-account-section="notifications">Notification Center</button>
           <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
@@ -86,15 +108,16 @@ window.SYSTEM = "customer";
 
   <script src="../js/api.js"></script>
 
-  <script src="../js/portal-shell.js?v=communications-1"></script>
+  <script src="../js/portal-shell.js?v=customer-calendar-1"></script>
   <script src="../js/dash-ui.js?v=communications-1"></script>
-  <script src="../js/portal-overview.js?v=communications-1"></script>
+  <script src="../js/portal-overview.js?v=customer-calendar-1"></script>
   <script src="../js/application-workspace.js?v=communications-1"></script>
 
   <script src="../js/phone-transfer.js"></script>
-  <script src="../js/customer.js?v=stability-1"></script>
+  <script src="../js/guest-application.js?v=2"></script>
+  <script src="../js/customer.js?v=customer-calendar-1"></script>
   <script src="../js/back-to-top.js"></script>
   <script src="../js/site-content.js?v=communications-1"></script>
-  <script src="../js/account-channels.js?v=communications-1"></script>
+  <script src="../js/account-channels.js?v=verified-contacts-1"></script>
 </body>
 </html>

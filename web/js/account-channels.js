@@ -1,5 +1,14 @@
 function customerChannelSettings() {
-  return '<section class="card account-panel" data-account-panel="communication"><h3 tabindex="-1">Phone and notification preferences</h3>' +
+  return '<section class="card account-panel" data-account-panel="communication"><h3 tabindex="-1">Account Security and Notifications</h3>' +
+    '<p id="customer-account-contact-status" role="status"></p>' +
+    '<form id="customer-email-verification" hidden><label for="customer-verify-email">Account Gmail address</label>' +
+    '<input id="customer-verify-email" type="email" autocomplete="email" required>' +
+    '<label for="customer-email-password">Current password</label><input id="customer-email-password" type="password" autocomplete="current-password" required>' +
+    '<button class="btn btn-outline mt" type="submit">Send email verification code</button></form>' +
+    '<form id="customer-email-confirm" hidden><label for="customer-email-code">Eight-digit email code</label>' +
+    '<input id="customer-email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" required>' +
+    '<button class="btn btn-outline mt" type="submit">Verify Email</button></form>' +
+    '<p id="customer-email-feedback" role="status"></p>' +
     '<p>Recovery phone verification is separate from the contact number on an application.</p><p id="customer-phone-state" role="status"></p>' +
     '<div id="customer-phone-controls" hidden><label for="customer-recovery-phone">Recovery phone</label><input id="customer-recovery-phone" type="tel" autocomplete="tel">' +
     '<label for="customer-phone-password">Current password</label><input id="customer-phone-password" type="password" autocomplete="current-password">' +
@@ -37,6 +46,64 @@ async function loadCustomerChannels() {
   } catch (error) {
     state.textContent = error.message;
   }
+  const contact = document.getElementById("customer-account-contact-status");
+  try {
+    const account = await securedContent("communication/contact-status");
+    contact.textContent = account.overall + ". Account email: " + account.email + ". Recovery mobile: " + account.phone + ".";
+    setupCustomerEmailVerification(account.independent_email);
+  } catch {
+    contact.textContent = "Account contact status is currently unavailable.";
+  }
+}
+
+function setupCustomerEmailVerification(available) {
+  const start = document.getElementById("customer-email-verification");
+  const confirm = document.getElementById("customer-email-confirm");
+  const feedback = document.getElementById("customer-email-feedback");
+  const email = document.getElementById("customer-verify-email");
+  const password = document.getElementById("customer-email-password");
+  const code = document.getElementById("customer-email-code");
+  start.hidden = !available;
+  if (!available) return;
+  email.oninput = () => { confirm.hidden = true; code.value = ""; };
+  start.onsubmit = async event => {
+    event.preventDefault();
+    const button = start.querySelector("button");
+    const address = email.value;
+    button.disabled = true;
+    confirm.hidden = true;
+    code.value = "";
+    try {
+      await securedContent("communication/email/start", {email: address, password: password.value});
+      if (email.value === address) {
+        confirm.hidden = false;
+        code.focus();
+      }
+      await loadCustomerChannels();
+      feedback.textContent = "If this address is eligible, check your inbox for a verification code.";
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      password.value = "";
+      button.disabled = false;
+    }
+  };
+  confirm.onsubmit = async event => {
+    event.preventDefault();
+    const button = confirm.querySelector("button");
+    button.disabled = true;
+    try {
+      await securedContent("communication/email/confirm", {email: email.value, code: code.value});
+      code.value = "";
+      confirm.hidden = true;
+      await loadCustomerChannels();
+      feedback.textContent = "Email verified. You can now use it for password recovery.";
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 
 let pendingCustomerPhone = "";

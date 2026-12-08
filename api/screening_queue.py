@@ -7,7 +7,6 @@ import time
 import traceback
 import httpx
 import screening
-import communications
 import access
 
 def enabled():
@@ -142,8 +141,6 @@ class ScreeningWorker:
         finished = bool(rpc("pigem_finish_screening", {
             "job_id": job["id"], "job_attempt": job["attempt"], "findings": result
         }))
-        if finished and result and result.get("autoNeedsCorrection"):
-            communications.deliver(job["application_id"], "Needs Correction")
         return finished
 
 def run_one():
