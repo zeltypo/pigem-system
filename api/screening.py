@@ -101,7 +101,9 @@ class OpenAIScreeningService:
             c.get("key") in ("document_type", "id_type") and c.get("status") == "mismatch"
             for c in comparisons
         ) or (ocr_payload.get("id_type_matches_declared") is False)
-        partials = [c for c in comparisons if c.get("status") in ("partial", "not_found", "unverified", "unreadable", "unavailable")]
+        partials = [c for c in comparisons if c.get("status") in (
+            "partial", "not_found", "unverified", "unreadable", "unavailable", "missing", "low_confidence"
+        )]
         photo_type_review = any("different_visual_document_type" in (q.get(side) or {}).get("issues", [])
                                 for side in ("front", "back"))
         if photo_type_review:
@@ -729,7 +731,7 @@ def run_conditional_screening_pipeline(
 
     for side, image in (("front", front_bytes), ("back", back_bytes)):
         review = quality_report.get(side)
-        if not image or not review or review["verdict"] != "fixable":
+        if not image or not review or review["verdict"] != "fixable" or review.get("is_id_document") is not True:
             continue
         reading_copy, preparation[side] = enhancement.prepare_photo(
             image, review.get("rotation_degrees", 0), side=side
@@ -797,6 +799,7 @@ def run_conditional_screening_pipeline(
         "quality": {
             "available": True,
             "verdict": verdict,
+            "visual_assessment_unavailable": bool(quality_report.get("visual_assessment_unavailable")),
             "quality_score": quality_report.get("quality_score", 85),
             "model": quality_report.get("model", openai_client.configured_quality_model()),
             "duplicate_front_back": quality_report.get("duplicate_front_back", False),

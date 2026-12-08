@@ -91,13 +91,16 @@ class ScreeningWorker:
         auto_correction = bool(result.get("triage") == "red" and guidance.get("auto_needs_correction") and defects)
         correction_sides = ["front", "back"] if quality.get("duplicate_front_back") else sorted({d["side"] for d in defects})
         labels = {"name": "Name", "birth_date": "Birth date", "id_number": "ID number"}
-        statuses = {"match": "match", "mismatch": "difference"}
+        statuses = {"match": "match", "mismatch": "difference", "partial": "partial",
+                    "missing": "missing", "low_confidence": "low_confidence"}
         compared = {item["key"]: item["status"] for item in result["comparisons"]}
         return {
             "route": result.get("route", "good"),
             "triage": result.get("triage", "yellow"),
             "autoNeedsCorrection": auto_correction,
-            "manualFallback": not guidance.get("available") and not auto_correction,
+            "manualFallback": not auto_correction and (
+                not guidance.get("available") or bool(quality.get("visual_assessment_unavailable"))
+            ),
             "confirmedDefects": defects,
             "correctionPhotoSides": correction_sides if auto_correction else [],
             "correctionType": guidance.get("correction_type", "none"),

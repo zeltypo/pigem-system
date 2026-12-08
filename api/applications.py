@@ -34,7 +34,8 @@ def request_code(email, captcha):
         raise HTTPException(422, "Could not send the verification code.")
 
 
-def submit(user, data, front, back, version=None, answers=None, additional=None, phone_proof=None):
+def submit(user, data, front, back, version=None, answers=None, additional=None, phone_proof=None,
+           submission_key=None):
     if not user.get("email_confirmed_at"):
         raise HTTPException(403, "Verify your Gmail address before submitting.")
     email = applicant_email(user.get("email"))
@@ -71,6 +72,8 @@ def submit(user, data, front, back, version=None, answers=None, additional=None,
     if site_content.rpc("pigem_maintenance_active"):
         raise HTTPException(503, "New submissions are paused for maintenance. Your draft remains on this page.")
     row.update(phone_proof or {})
+    if submission_key:
+        row["submission_key"] = submission_key
     if phone_proof:
         row["phone"] = "0" + phone_proof["phone_e164"][3:]
     row["form_version_id"] = version

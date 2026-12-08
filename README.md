@@ -60,10 +60,16 @@ Form versions are immutable after publishing. The editor supports labels, sectio
 
 ### Database and release order
 
-1. Back up the target database and test first in an isolated project. For an existing install apply pending migrations in order: `20261207_customer_communications.sql`, `20261208_application_phone_verification.sql`, `20261208_application_agreement_validation.sql`, then `20261208_iprog_sms.sql`. Skip files already applied. Fresh installations run `schema.sql` alone. The IPROG migration preserves applications and adds private event and diagnostics records, a masked transactional delivery ledger and the resubmission notice.
+1. Back up the target database and test first in an isolated project. For an existing install apply pending migrations in order: `20261207_customer_communications.sql`, `20261208_application_phone_verification.sql`, `20261208_application_agreement_validation.sql`, `20261208_iprog_sms.sql`, then `20261208_workflow_stabilization.sql`. Skip files already applied. Fresh installations run `schema.sql` alone. The IPROG migration preserves applications and adds private event and diagnostics records, a masked transactional delivery ledger and the resubmission notice.
 2. Deploy the matching code with live SMS and both mobile-verification flags off. Smoke-test existing email OTP, recovery, activation using the complete application reference, privacy, queue and internal notifications. After authorization, verify isolated provider delivery before enabling further options.
 3. Application and status saves remain committed when optional email or SMS fails. A delivery is claimed once per channel per event. If provider acceptance is uncertain, review the provider dashboard before allowing any manual resend to avoid duplicates.
 
 ### Offline practice
 
 Run `python -m http.server 8080 --bind 127.0.0.1 --directory duplicate` from the repository. Open `http://127.0.0.1:8080/practice/`. The practice site uses local assets and fictional data with an offline content security policy. Use **Reset Practice Data** to clear its browser state. The `duplicate` directory is excluded from Git and Vercel.
+
+## Workflow stabilization update
+
+Apply only the new workflow stabilization migration on a database that already has the four earlier communication, agreement and phone migrations. It adds private retry receipts, corrects stale application-phone verification, and replaces the affected correction and screening functions. Back up the database, rehearse on a copy, run the migration, then deploy the matching application. On rollback, restore the previous Vercel deployment and leave the additive migration in place while checking any failures. Keep live SMS and phone features off until hosted enrollment, provider balance and authorized handset delivery have passed.
+
+A retried submission with the same request key and account returns the original reference. Resubmission is limited to requested corrections, with photo alternatives supported for identity fields. Closing a Customer's own correction creates an internal closure notice and appears as Closed in the Customer portal.

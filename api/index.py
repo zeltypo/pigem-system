@@ -1,5 +1,5 @@
 from hmac import compare_digest
-from uuid import uuid4
+from uuid import UUID, uuid4
 from os import getenv
 import json
 from urllib.parse import quote, unquote
@@ -9,7 +9,6 @@ from typing import Any, Dict, Optional
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, RedirectResponse, JSONResponse
@@ -44,11 +43,7 @@ app.include_router(sms_admin.router)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
-    path = request.url.path
-    if (path.startswith(("/api/communication/phone/", "/api/applications/phone/"))
-            or path == "/api/admin/sms"):
-        return JSONResponse(status_code=422, content={"detail": "Check the information and try again."})
-    return await request_validation_exception_handler(request, error)
+    return JSONResponse(status_code=422, content={"detail": "Check the information and try again."})
 
 
 class StaffAccount(BaseModel):
@@ -122,6 +117,7 @@ class ApplicationSubmission(BaseModel):
     custom_answers: dict = Field(default_factory=dict)
     additional_documents: dict[str, str] = Field(default_factory=dict)
     phone_challenge: Optional[str] = Field(default=None, max_length=36)
+    submission_key: UUID | None = None
 
 
 @app.post("/api/applications")
@@ -135,7 +131,8 @@ def submit_application(request: Request, data: ApplicationSubmission):
         user = access.verified_auth_user(request.headers.get("authorization"))
         proof = {}
     return applications.submit(user, data.details, data.front, data.back,
-                               data.form_version, data.custom_answers, data.additional_documents, proof)
+                               data.form_version, data.custom_answers, data.additional_documents, proof,
+                               str(data.submission_key) if data.submission_key else None)
 
 
 class ActivationRequest(BaseModel):
@@ -382,6 +379,9 @@ async def screen_document(data: ScreeningDocuments, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
     if actor.role not in ("agent", "manager"):
         raise HTTPException(403, "Staff screening access required.")
+    settings = site_content.table("system_settings", select="ai_enabled", id="eq.main", limit=1)
+    if not settings or settings[0].get("ai_enabled") is not True:
+        raise HTTPException(503, "Automated screening is turned off. Review the documents manually.")
     entered = data.details.model_dump()
     application_id = None
 

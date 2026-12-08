@@ -1551,6 +1551,7 @@ function advanceLoadingStep(stepNum) {
 }
 
 function resetApplyWizardToStep1() {
+  applicationSubmissionKey = null;
   applyCaptchaVerified = false;
   applyResumePanel = 0;
   applicationScreeningTicket = "";
@@ -1611,6 +1612,7 @@ function resetApplyWizardToStep1() {
 }
 
 var applicationSubmissionRunning = false;
+var applicationSubmissionKey = null;
 
 async function submitRegistration() {
   if (applicationSubmissionRunning) return;
@@ -1727,7 +1729,7 @@ async function performApplicationSubmission() {
 
     var latNum = parseFloat(document.getElementById("lat").value);
     var lngNum = parseFloat(document.getElementById("lng").value);
-    var dupCheck = typeof dbFindDuplicateCustomerApplication === "function"
+    var dupCheck = !applicationSubmissionKey && typeof dbFindDuplicateCustomerApplication === "function"
       ? await dbFindDuplicateCustomerApplication(email, Object.assign({}, addrData, {
           lat: latNum,
           lng: lngNum,
@@ -1799,9 +1801,11 @@ async function performApplicationSubmission() {
     const extras = await applicationExtras();
     const front = await uploadPrivatePhoto("original", selectedFrontFile);
     const back = selectedBackFile ? await uploadPrivatePhoto("original", selectedBackFile) : null;
+    applicationSubmissionKey ||= crypto.randomUUID();
     const saved = await pigemRequest("applications", {
       method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
-      body: JSON.stringify({details: baseAppPayload, front, back, ...extras, phone_challenge: phoneChallenge})
+      body: JSON.stringify({details: baseAppPayload, front, back, ...extras, phone_challenge: phoneChallenge,
+        submission_key: applicationSubmissionKey})
     });
     savedApplication = saved;
     completeApplicationHandoff(saved.ref_no || saved.reference_no);

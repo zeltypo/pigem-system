@@ -583,8 +583,20 @@ class FieldComparisonEngine(BaseTextMatcher):
             results.append(self._compare_id_number(entered.get("id_number") or "", ext_id, alt_ids))
 
         unreadable = set(ocr_payload.get("unreadable_or_occluded_fields") or [])
+        confidences = ocr_payload.get("field_confidences") or {}
+        extracted = {"name": any((ext_name, ext_first, ext_last)), "birth_date": bool(ext_dob),
+                     "id_number": bool(ext_id or alt_ids)}
         for result in results:
-            if result["key"] in unreadable and result["status"] in {"match", "mismatch"}:
-                result["status"] = "unreadable"
+            key = result["key"]
+            if key not in extracted:
+                continue
+            confidence = confidences.get(key)
+            if extracted[key] and (key in unreadable or (
+                type(confidence) in (float, int) and confidence < 0.55
+            )):
+                result["status"] = "low_confidence"
                 result["note"] = "The extracted value is uncertain. Compare the original photo before deciding."
+            elif key in unreadable:
+                result["status"] = "missing"
+                result["note"] = "No reliable value was extracted. Check the original photo."
         return results

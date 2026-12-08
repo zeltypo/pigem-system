@@ -612,27 +612,11 @@ async function dbFindDuplicateCustomerApplication(email, appData) {
 }
 
 async function dbDeclineApplicationCorrection(appId, reasonText) {
-  var reason = String(reasonText || "").trim() || "Customer chose not to submit the requested correction.";
-  var nowIso = new Date().toISOString();
-  var app = await dbGetApplication(appId);
-  if (!app) throw new Error("Application not found.");
-  var updated = await dbUpdateApplication(appId, {
-    correction_declined: true,
-    correction_declined_reason: reason,
-    correction_declined_at: nowIso,
-    status: "Rejected",
-    customer_instruction: "Application closed because customer chose not to submit the requested correction: " + reason
+  const {data, error} = await supabaseClient.rpc("pigem_decline_correction", {
+    application_key: appId, explanation: String(reasonText || "").trim()
   });
-  await dbAddAiLog(appId, "Customer", "Customer chose not to submit correction (" + reason + "). Application closed.");
-  await dbAddNotification({
-    role: "agent",
-    title: "Customer Declined Correction (" + (app.ref_no || appId) + ")",
-    message: (app.full_name || "Customer") + " chose not to proceed with the requested correction on " + (app.ref_no || appId) + ". Reason: " + reason,
-    target_tab: "tab-queue",
-    target_id: appId
-  });
-  await dbAddActivity("correction_declined_by_customer", (app.ref_no || appId) + ": " + reason);
-  return updated;
+  if (error || data !== true) throw new Error("This application cannot be closed. Refresh and try again.");
+  return true;
 }
 
 function _stripOptionalAppColumns(payload) {

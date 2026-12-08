@@ -997,6 +997,9 @@ function compareAgentIdFields(text, expected) {
 function describeAgentIdField(field) {
   if (field.status === "match") return field.label + ": Matches";
   if (field.status === "difference") return field.label + ": Check difference" + (field.found ? " (photo reads " + field.found + ")" : "");
+  if (field.status === "partial") return field.label + ": Partially matches";
+  if (field.status === "missing") return field.label + ": No value extracted";
+  if (field.status === "low_confidence") return field.label + ": Reading uncertain";
   return field.label + ": Could not verify";
 }
 
@@ -1139,6 +1142,9 @@ async function collectAgentIdFindings(sources, expected, job) {
       }
       if (foundComp.status === "mismatch") {
         return { key: key, label: label, status: "difference", found: foundComp.found_on_id };
+      }
+      if (["partial", "missing", "low_confidence"].includes(foundComp.status)) {
+        return { key: key, label: label, status: foundComp.status };
       }
       return { key: key, label: label, status: "unreadable" };
     }

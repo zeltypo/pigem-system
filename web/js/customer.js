@@ -311,6 +311,7 @@ function showCustomerLoginUpdates() {
 }
 
 function customerApplicationStatus(app) {
+  if (app.correction_declined) return "Closed";
   if (app.status === "Needs Correction" && !app.correction_declined) return "Needs Correction";
   return getCustomerStatus(app.status);
 }
@@ -323,6 +324,7 @@ function customerNextStep(status) {
     "Needs Correction": "Update the requested information so we can continue reviewing your application.",
     Processing: "We are reviewing your application. Check here for updates.",
     Approved: "The provider approved your application. Open its details for any instructions and keep your registered phone available.",
+    Closed: "You closed this application by declining the requested correction.",
     Rejected: "The provider did not approve your application. Open its details for any recorded reason or instructions."
   }[status];
 }
@@ -488,7 +490,8 @@ async function selectMyApp(id, showModal) {
         applicationLocation(app) + '</section><section class="application-detail-section"><h4>Application history</h4>' +
         applicationRecordHistory(app) + '</section>' +
         (app.status === "Approved" && !app.agent_remarks ? '<p class="notice good mt">Please wait 3–5 business days for installation scheduling.</p>' : '') +
-        (app.status === "Rejected" && !app.agent_remarks ? '<p class="notice bad mt">Your application could not be approved. Contact PIGEM for help.</p>' : '') +
+        (app.correction_declined ? '<p class="notice mt">You closed this application by declining the requested correction.</p>' :
+          app.status === "Rejected" && !app.agent_remarks ? '<p class="notice bad mt">Your application could not be approved. Contact PIGEM for help.</p>' : '') +
         (app.agent_remarks
           ? '<div class="msg info show" style="margin-bottom:12px;"><b>Verification Team Note:</b><br>' + escapeHtml(app.agent_remarks) + '</div>'
           : '') +
@@ -636,6 +639,25 @@ function openCustomerCorrection(id) {
     '</div>';
 
   openPopup(html, { wide: true, showCloseX: true, closeOnBackdrop: false, closeOnEscape: true });
+  if (fields.length) {
+    const correctionInputs = {
+      name: ["fix-fname", "fix-mname", "fix-lname"],
+      birth_date: ["fix-bdate"], email: ["fix-email"], phone: ["fix-phone"], address: ["fix-street"]
+    };
+    for (const [field, ids] of Object.entries(correctionInputs)) {
+      if (fields.includes(field) || (["email", "phone"].includes(field) && fields.includes("email_or_phone"))) continue;
+      ids.forEach(id => { document.getElementById(id).readOnly = true; });
+    }
+    const editableId = fields.includes("id_photo") || fields.includes("id_number");
+    document.getElementById("fix-idtype").disabled = !editableId;
+    document.getElementById("fix-idno").readOnly = !editableId;
+    const canReplacePhoto = fields.some(field => ["id_photo", "name", "birth_date", "id_number"].includes(field));
+    if (!canReplacePhoto) {
+      document.getElementById("fix-file").disabled = true;
+      document.getElementById("fix-file-back").disabled = true;
+      document.getElementById("btn-cust-phone-qr").disabled = true;
+    }
+  }
   updateCustomerQrButtonVisibility();
 }
 
@@ -666,16 +688,6 @@ async function executeDeclineCorrection(appId) {
   var reason = reasonEl ? reasonEl.value.trim() : "";
   try {
     await dbDeclineApplicationCorrection(appId, reason);
-    var targetEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
-    if (targetEmail && typeof apiSendStatusEmail === "function") {
-      await apiSendStatusEmail(
-        targetEmail,
-        app.full_name || "Customer",
-        app.reference_no || app.ref_no,
-        "Rejected",
-        reason || "Customer chose not to submit the requested correction."
-      );
-    }
     closePopup();
     showAlert("Application Closed", "Your application " + escapeHtml(app.reference_no || app.ref_no) + " has been closed as requested.");
     await loadMyApplications();
