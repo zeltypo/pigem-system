@@ -6,6 +6,11 @@ var activeMgrTab = "overview";
 var activeMgrReportTab = "apps";
 var activeMgrAppId = null;
 var isMgrScreeningOnline = false;
+var mgrOffers = [];
+var mgrOffersPage = 0;
+var mgrOffersFilter = "";
+var mgrOffersSearch = "";
+var supportedFormTypes = ["text", "email", "tel", "date", "select", "radio", "checkbox", "textarea", "document"];
 
 window.openDashTabById = function (tabId, targetId) {
   var tabMap = {
@@ -164,6 +169,7 @@ async function refreshManagerData() {
     timestamp: log.created_at, title: overviewActivityTitle(log.action),
     detail: log.actor_username ? "@" + log.actor_username : "Activity log"
   })));
+  renderMgrAssignedTrend();
   overviewStatus();
   showApplicationListError(false);
   renderDatedApplicationReport("mgr-report-calendar", mgrApps);
@@ -188,8 +194,9 @@ function showTab(tab) {
   var allNavs = [
     "overview", "calendar",
     "app-all", "app-encoding", "app-override", "app-approved", "app-rejected",
-    "agent-perf", "agent-links",
-    "cms-publishing", "cms-banners", "cms-assets", "cms-about", "cms-plans", "cms-faqs",
+    "agent-manage", "agent-referral-links", "agent-registration-links", "agent-links",
+    "cms-announcements", "cms-home", "cms-about", "cms-footer", "cms-forms", "cms-plans", "cms-preview",
+    "offers-draft", "offers-published",
     "promo-broadcast", "reports"
   ];
   for (var i = 0; i < allNavs.length; i++) {
@@ -209,21 +216,39 @@ function showTab(tab) {
   document.getElementById("tab-overview").classList.toggle("hidden", tab !== "overview");
   document.getElementById("tab-calendar").classList.toggle("hidden", tab !== "calendar");
   document.getElementById("tab-apps").classList.toggle("hidden", !isAppView);
-  document.getElementById("tab-agent-perf").classList.toggle("hidden", tab !== "agent-perf");
+  document.getElementById("tab-agent-perf").classList.toggle("hidden", tab !== "agent-manage");
+  document.getElementById("tab-agent-referral-links").classList.toggle("hidden", tab !== "agent-referral-links");
+  document.getElementById("tab-agent-registration-links").classList.toggle("hidden", tab !== "agent-registration-links");
   document.getElementById("tab-agent-links").classList.toggle("hidden", tab !== "agent-links");
-  document.getElementById("tab-cms-publishing").classList.toggle("hidden", tab !== "cms-publishing");
-  if (tab === "cms-publishing") loadContentEditor();
-  document.getElementById("tab-cms-banners").classList.toggle("hidden", tab !== "cms-banners");
-  var tabAssets = document.getElementById("tab-cms-assets");
-  if (tabAssets) tabAssets.classList.toggle("hidden", tab !== "cms-assets");
+  document.getElementById("tab-cms-announcements").classList.toggle("hidden", tab !== "cms-announcements");
+  document.getElementById("tab-cms-home").classList.toggle("hidden", tab !== "cms-home");
   document.getElementById("tab-cms-about").classList.toggle("hidden", tab !== "cms-about");
+  document.getElementById("tab-cms-footer").classList.toggle("hidden", tab !== "cms-footer");
+  document.getElementById("tab-cms-forms").classList.toggle("hidden", tab !== "cms-forms");
   document.getElementById("tab-cms-plans").classList.toggle("hidden", tab !== "cms-plans");
-  document.getElementById("tab-cms-faqs").classList.toggle("hidden", tab !== "cms-faqs");
+  document.getElementById("tab-cms-preview").classList.toggle("hidden", tab !== "cms-preview");
   var tabPromo = document.getElementById("tab-promo-broadcast");
   if (tabPromo) tabPromo.classList.toggle("hidden", tab !== "promo-broadcast");
+  document.getElementById("tab-offers-draft").classList.toggle("hidden", tab !== "offers-draft");
+  document.getElementById("tab-offers-published").classList.toggle("hidden", tab !== "offers-published");
   var tabReports = document.getElementById("tab-reports");
   if (tabReports) tabReports.classList.toggle("hidden", tab !== "reports");
   if (tab === "reports") renderMgrReport();
+
+  // Render tab-specific content
+  if (tab === "agent-manage") renderAgentPerformance();
+  if (tab === "agent-referral-links") renderReferralLinksTab();
+  if (tab === "agent-registration-links") renderRegistrationLinksTab();
+  if (tab === "agent-links") renderManagerLinks();
+  if (tab === "cms-announcements") renderCmsAnnouncementsTab();
+  if (tab === "cms-home") renderCmsHomeTab();
+  if (tab === "cms-about") renderCmsAboutTab();
+  if (tab === "cms-footer") renderCmsFooterTab();
+  if (tab === "cms-forms") renderCmsFormsTab();
+  if (tab === "cms-plans") { loadAllCmsEditors(); }
+  if (tab === "cms-preview") renderCmsPreviewTab();
+  if (tab === "offers-draft") renderOffersDraftTab();
+  if (tab === "offers-published") renderOffersPublishedTab();
 
   var maintBar = document.getElementById("cms-maint-bar");
   if (maintBar) {
@@ -825,6 +850,59 @@ async function renderManagerLinks() {
   } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load links. Please refresh.</td></tr>'; }
 }
 
+async function renderReferralLinksTab() {
+  var body = document.getElementById("mgr-referral-links-body");
+  if (!body) return;
+  try {
+    var links = await dbListAgentLinks();
+    var referralLinks = links.filter(function(l) { return String(l.code || "").startsWith("REF-"); });
+    if (!referralLinks.length) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">No referral links yet. Agents can create personal application links from their workspace.</td></tr>';
+      return;
+    }
+    body.innerHTML = referralLinks.map(function(l) {
+      var agent = mgrUsers.find(function(u) {return u.role === "agent" && agentOwnsLink(l,u);});
+      var appCount = 0;
+      for (var i = 0; i < mgrApps.length; i++) {
+        if (mgrApps[i].agent_link_code === l.code) appCount++;
+      }
+      var url = getSiteBaseUrl() + "/apply.html?agent=" + encodeURIComponent(l.code);
+      var action = '<button type="button" class="btn btn-outline btn-sm" data-url="' + escapeHtml(url) + '" onclick="navigator.clipboard.writeText(this.dataset.url).then(function(){showAlert(\'Copied\',\'Referral link copied.\')})">Copy Link</button>';
+      if (appCount > 0) {
+        action += ' <button type="button" class="btn btn-outline btn-sm" onclick="openManagerOverviewQueue(\'app-all\'); document.getElementById(\'mgr-filter\').value=\'' + escapeHtml(l.code) + '\'; renderManagerApps();">View ' + appCount + ' Application' + (appCount !== 1 ? 's' : '') + '</button>';
+      }
+      return '<tr><td><code>' + escapeHtml(l.code) + '</code></td><td>' + escapeHtml(agent ? agent.full_name : (l.agent_name || l.agent_email || "Manager")) + '</td><td><span class="badge badge-blue">' + appCount + '</span></td><td>' + action + '</td><td>' + formatDate(l.created_at) + '</td></tr>';
+    }).join("");
+  } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load referral links. Please refresh.</td></tr>'; }
+}
+
+async function renderRegistrationLinksTab() {
+  var body = document.getElementById("mgr-registration-links-body");
+  if (!body) return;
+  try {
+    var links = await dbListAgentLinks();
+    var regLinks = links.filter(function(l) { return String(l.code || "").startsWith("INV-"); });
+    if (!regLinks.length) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">No registration links yet. Use "Create Registration Link" to invite new agents.</td></tr>';
+      return;
+    }
+    body.innerHTML = regLinks.map(function(l) {
+      var invite = true;
+      var agent = mgrUsers.find(function(u) {return u.role === "agent" && agentOwnsLink(l,u);});
+      var status = l.active ? "Ready" : "Used";
+      var statusBadge = l.active ? "badge-green" : "badge-yellow";
+      var action = "";
+      if (l.active) {
+        var url = getSiteBaseUrl() + "/agent-register.html?invite=" + encodeURIComponent(l.code);
+        action = '<button type="button" class="btn btn-outline btn-sm" data-url="' + escapeHtml(url) + '" onclick="navigator.clipboard.writeText(this.dataset.url).then(function(){showAlert(\'Copied\',\'Registration link copied.\')})">Copy Link</button>';
+      } else {
+        action = '<span class="muted small">Link used or expired</span>';
+      }
+      return '<tr><td><code>' + escapeHtml(l.code) + '</code></td><td>' + escapeHtml(l.agent_name || l.agent_email || l.note || "—") + '</td><td><span class="badge ' + statusBadge + '">' + status + '</span></td><td>' + action + '</td><td>' + formatDate(l.created_at) + '</td></tr>';
+    }).join("");
+  } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load registration links. Please refresh.</td></tr>'; }
+}
+
 function ensureFourSlides(slides, fallbackSlides) {
   var arr = (slides || []).slice();
   var fb = fallbackSlides || [];
@@ -940,23 +1018,29 @@ function renderSlideEditorList(boxId, prefix, slides, savedBanners, activeCount)
 
 
 function refreshBannerPreviews() {
-  const editor = document.getElementById("tab-cms-banners");
-  const count = Number(document.getElementById("cms-hero-slide-count").value);
-  editor.querySelectorAll("[data-banner-slide]").forEach(card => {
-    const selection = card.querySelector("select");
-    const path = selection.value;
-    const changed = path !== selection.dataset.publishedImage;
-    const enabled = Number(card.dataset.bannerSlide) < count;
-    const status = card.querySelector("[data-banner-status]");
-    status.textContent = (enabled ? "Included" : "Hidden") + (changed || count !== Number(selection.dataset.publishedCount) ? " · Unsaved" : " · Published settings");
-    card.querySelectorAll("img").forEach(image => {
-      const url = getImageUrl(path);
-      image.hidden = !url;
-      if (url) image.src = url;
-      else image.removeAttribute("src");
+  const count = Number(document.getElementById("cms-hero-slide-count")?.value || 3);
+  const homeEditor = document.getElementById("cms-home-slides");
+  const aboutEditor = document.getElementById("cms-about-slides");
+  [homeEditor, aboutEditor].forEach(editor => {
+    if (!editor) return;
+    editor.querySelectorAll("[data-banner-slide]").forEach(card => {
+      const selection = card.querySelector("select");
+      const path = selection.value;
+      const changed = path !== selection.dataset.publishedImage;
+      const enabled = Number(card.dataset.bannerSlide) < count;
+      const status = card.querySelector("[data-banner-status]");
+      status.textContent = (enabled ? "Included" : "Hidden") + (changed || count !== Number(selection.dataset.publishedCount) ? " · Unsaved" : " · Published settings");
+      card.querySelectorAll("img").forEach(image => {
+        const url = getImageUrl(path);
+        image.hidden = !url;
+        if (url) image.src = url;
+        else image.removeAttribute("src");
+      });
+      const emptyEl = card.querySelector("[data-banner-empty]");
+      if (emptyEl) emptyEl.hidden = Boolean(path);
+      const previewEl = card.querySelector(".cms-banner-preview");
+      if (previewEl) previewEl.hidden = !path;
     });
-    card.querySelector("[data-banner-empty]").hidden = Boolean(path);
-    card.querySelector(".cms-banner-preview").hidden = !path;
   });
 }
 
@@ -1422,6 +1506,24 @@ function renderMgrRecentActivities() {
   overviewList("mgr-overview-activity", logs, "No recent activity entries are available.");
 }
 
+function renderMgrAssignedTrend() {
+  const box = document.getElementById("chart-mgr-assigned-trend");
+  if (!box) return;
+  const today = overviewDateKey(Date.now());
+  const days = new Map(Array.from({length: 14}, (_, i) => [shiftOverviewDate(today, i - 13), 0]));
+  mgrApps.forEach(app => {
+    if (!app.assigned_at) return;
+    const day = overviewDateKey(app.assigned_at);
+    if (days.has(day)) days.set(day, days.get(day) + 1);
+  });
+  const rows = Array.from(days, ([date, value]) => ({
+    label: date.slice(5).replace("-", "/"),
+    value,
+    color: "#087da5"
+  }));
+  overviewChart(box, rows, "No assignments in the past 14 days.", true);
+}
+
 function setMgrReportSubTab(subTab) {
   activeMgrReportTab = subTab || "apps";
   var tabs = ["apps", "agents"];
@@ -1461,8 +1563,14 @@ function onMgrReportTimeframeChange() {
   if (dw) dw.classList.toggle("hidden", tf !== "daily");
   if (mw) mw.classList.toggle("hidden", tf !== "monthly");
   document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
+  var today = getLocalTodayIso();
+  var currentMonth = today.slice(0, 7);
+  var dateEl = document.getElementById("rep-date");
+  var monthEl = document.getElementById("rep-month");
+  if (dateEl) dateEl.max = today;
+  if (monthEl) monthEl.max = currentMonth;
   if (tf === "yearly" && !document.getElementById("rep-year").value) {
-    document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
+    document.getElementById("rep-year").value = today.slice(0, 4);
   }
   renderMgrReport();
 }
@@ -1472,10 +1580,12 @@ function getMgrReportData() {
   var dEl = document.getElementById("rep-date");
   var mEl = document.getElementById("rep-month");
   var fEl = document.getElementById("rep-filter-status");
+  var sEl = document.getElementById("rep-search");
   var tfMode = tfEl ? tfEl.value : "all";
   var exactDate = dEl ? dEl.value : "";
   var monthStr = mEl ? mEl.value : "";
   var filterVal = fEl ? fEl.value : "all";
+  var searchQuery = sEl ? sEl.value.trim().toLowerCase() : "";
   var tfLabel = getReportTimeframeLabel(tfMode, exactDate, monthStr);
 
   if (activeMgrReportTab === "agents") {
@@ -1497,18 +1607,12 @@ function getMgrReportData() {
         color: palette[idx % palette.length]
       };
     });
-    return {
-      title: "Agent Workload Report",
-      timeframeLabel: tfLabel,
-      pieTitle: "Assigned Applications by Agent",
-      barTitle: "Agent Workload Comparison",
-      pieCenter: "Assigned",
-      pieSlices: agentSlices,
-      barRows: agentSlices,
-      columns: ["Agent Name", "Username", "Status", "Assigned", "Approved", "Needs Correction", "Rejected"],
-      rows: agents.map(function (ag) {
-        var mine = scopedApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, ag); });
-        return [
+    var agentRows = agents.map(function (ag) {
+      var mine = scopedApps.filter(function (a) { return isAssignedToStaff(a.assigned_agent, ag); });
+      return {
+        agent: ag,
+        mine: mine,
+        row: [
           ag.full_name || "-",
           "@" + (ag.username || "-"),
           ag.active === false ? "Disabled" : "Active",
@@ -1516,8 +1620,30 @@ function getMgrReportData() {
           String(mine.filter(function (a) { return a.status === "Approved"; }).length),
           String(mine.filter(function (a) { return a.status === "Needs Correction"; }).length),
           String(mine.filter(function (a) { return a.status === "Rejected"; }).length)
-        ];
-      }),
+        ]
+      };
+    });
+    if (searchQuery) {
+      agentRows = agentRows.filter(function (item) {
+        var haystack = [
+          item.agent.full_name || "",
+          item.agent.username || "",
+          item.agent.email || "",
+          item.agent.active === false ? "Disabled" : "Active"
+        ].join(" ").toLowerCase();
+        return haystack.includes(searchQuery);
+      });
+    }
+    return {
+      title: "Agent Workload Report",
+      timeframeLabel: tfLabel,
+      pieTitle: "Assigned Applications by Agent",
+      barTitle: "Agent Workload Comparison",
+      pieCenter: "Assigned",
+      pieSlices: agentRows.map(function (item) { return { label: item.row[0], value: Number(item.row[3]), color: item.row[2] === "Disabled" ? "#64748b" : "#2563eb" }; }),
+      barRows: agentRows.map(function (item) { return { label: item.row[0], value: Number(item.row[3]), color: item.row[2] === "Disabled" ? "#64748b" : "#2563eb" }; }),
+      columns: ["Agent Name", "Username", "Status", "Assigned", "Approved", "Needs Correction", "Rejected"],
+      rows: agentRows.map(function (item) { return item.row; }),
       badges: []
     };
   }
@@ -1527,6 +1653,20 @@ function getMgrReportData() {
     if (filterVal === "all") return true;
     return String(a.status || "") === filterVal;
   });
+  if (searchQuery) {
+    appRows = appRows.filter(function (a) {
+      var haystack = [
+        a.reference_no || a.ref_no || "",
+        a.full_name || "",
+        a.plan_name || "",
+        a.city || "",
+        a.assigned_agent || "",
+        a.status || "",
+        formatReportDate(a.created_at)
+      ].join(" ").toLowerCase();
+      return haystack.includes(searchQuery);
+    });
+  }
   var statuses = reportApplicationStatuses(appRows);
 
   return {
@@ -1571,11 +1711,13 @@ function resetMgrReportFilters() {
   var dEl = document.getElementById("rep-date");
   var mEl = document.getElementById("rep-month");
   var fEl = document.getElementById("rep-filter-status");
+  var sEl = document.getElementById("rep-search");
   document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
   if (tfEl) tfEl.value = "all";
   if (dEl) dEl.value = getLocalTodayIso();
   if (mEl) mEl.value = getLocalMonthIso();
   if (fEl) fEl.value = "all";
+  if (sEl) sEl.value = "";
   onMgrReportTimeframeChange();
 }
 
@@ -1587,4 +1729,961 @@ function exportMgrReportCsv() {
 function downloadFormattedMgrReport() {
   var data = getMgrReportData();
   exportDashboardReport(data.title, data.timeframeLabel, data.pieSlices, data.columns, data.rows, "PIGEM-manager-" + activeMgrReportTab + "-report.pdf");
+}
+
+function getOffersFromStorage() {
+  if (!isDemoMode()) return [];
+  try {
+    var data = localStorage.getItem("pigem_offers_demo");
+    if (data) return JSON.parse(data);
+  } catch (e) {}
+  return [];
+}
+
+function saveOffersToStorage(offers) {
+  if (!isDemoMode()) return false;
+  try {
+    localStorage.setItem("pigem_offers_demo", JSON.stringify(offers));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function loadOffersData() {
+  mgrOffers = getOffersFromStorage();
+}
+
+function isDemoMode() {
+  return typeof IS_DEMO_MODE !== "undefined" && IS_DEMO_MODE === true;
+}
+
+var offersDraftSelection = new Set();
+var offersPublishedSelection = new Set();
+
+function renderOffersDraftTab() {
+  var box = document.getElementById("offers-draft-list");
+  if (!box) return;
+  loadOffersData();
+  var draftOffers = mgrOffers.filter(function(o) { return o.status === "draft"; });
+  var toolbar = document.getElementById("offers-draft-toolbar");
+  if (toolbar && !toolbar.dataset.initialized) {
+    toolbar.innerHTML = '<label>Search<input type="search" id="offers-draft-search" placeholder="Search draft offers..." oninput="filterOffersDraft()"></label>' +
+      '<label>Filter<select id="offers-draft-filter" onchange="filterOffersDraft()"><option value="">All scopes</option><option value="notifications">Internal notifications + Gmail (opted-in)</option><option value="test">Test email only</option></select></label>' +
+      '<label>Rows<select id="offers-draft-size" onchange="filterOffersDraft()"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>' +
+      '<div class="ui-toolbar-end" style="display:flex; align-items:center; gap:8px;">' +
+        '<label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">' +
+          '<input type="checkbox" id="offers-draft-select-all" onchange="toggleOffersDraftSelectAll(this)"> Select All' +
+        '</label>' +
+        '<span id="offers-draft-selected-count" class="muted small" style="display:none">0 selected</span>' +
+        '<button type="button" class="btn btn-outline btn-sm" id="offers-draft-bulk-delete" onclick="confirmBulkDeleteOffers(\'draft\')" style="display:none">Delete Selected</button>' +
+      '</div>';
+    toolbar.dataset.initialized = "true";
+  }
+  updateOffersDraftSelectionUI();
+  var list = applicationListPage(box, draftOffers, renderOffersDraftTab, {
+    search: document.getElementById("offers-draft-search"),
+    statusFilter: document.getElementById("offers-draft-filter"),
+    pageSize: document.getElementById("offers-draft-size"),
+    defaultPageSize: 8,
+    scope: "draft",
+    status: function(o) { return o.target || "notifications"; },
+    fields: function(o) { return [o.headline, o.body, o.target, o.testRecipient || ""]; }
+  });
+  if (list.length === 0) {
+    box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No draft offers. Click "+ Create Offer" to start.</div>';
+    return;
+  }
+  var html = "";
+  for (var i = 0; i < list.length; i++) {
+    var o = list[i];
+    var isSelected = offersDraftSelection.has(o.id);
+    var scopeLabel = o.target === "test" ? "Test email to " + escapeHtml(o.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
+    var created = formatDate(o.created_at);
+    html +=
+      '<div class="q-card' + (isSelected ? ' selected' : '') + '">' +
+        '<div class="q-head">' +
+          '<div style="display:flex; align-items:flex-start; gap:8px;">' +
+            '<input type="checkbox" class="offer-row-checkbox" value="' + escapeHtml(o.id) + '"' + (isSelected ? ' checked' : '') + ' onchange="toggleOffersDraftRowSelection(this)">' +
+            '<div style="flex:1;">' +
+              '<div class="q-name">' + escapeHtml(o.headline) + ' <span class="badge badge-gray">Draft</span></div>' +
+              '<div class="q-sub" style="margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
+                '<span class="muted small">Created: ' + escapeHtml(created) + '</span>' +
+                '<span class="badge badge-blue">' + escapeHtml(scopeLabel) + '</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex; gap:6px; flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="openOfferEditorModal(\'' + escapeHtml(o.id) + '\')">Edit</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="previewOffer(\'' + escapeHtml(o.id) + '\')">See Details</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="confirmPublishOffer(\'' + escapeHtml(o.id) + '\')">Publish</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="confirmDeleteOffer(\'' + escapeHtml(o.id) + '\')">Delete</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+  }
+  box.innerHTML = html;
+}
+
+function updateOffersDraftSelectionUI() {
+  var count = offersDraftSelection.size;
+  var countEl = document.getElementById("offers-draft-selected-count");
+  var bulkDeleteEl = document.getElementById("offers-draft-bulk-delete");
+  var selectAllEl = document.getElementById("offers-draft-select-all");
+  if (countEl) {
+    countEl.textContent = count + " selected";
+    countEl.style.display = count > 0 ? "inline" : "none";
+  }
+  if (bulkDeleteEl) bulkDeleteEl.style.display = count > 0 ? "inline-block" : "none";
+  if (selectAllEl) selectAllEl.checked = false;
+}
+
+function toggleOffersDraftSelectAll(checkbox) {
+  var rows = document.querySelectorAll("#offers-draft-list .offer-row-checkbox");
+  if (checkbox.checked) {
+    rows.forEach(function(cb) {
+      cb.checked = true;
+      offersDraftSelection.add(cb.value);
+    });
+  } else {
+    rows.forEach(function(cb) {
+      cb.checked = false;
+      offersDraftSelection.delete(cb.value);
+    });
+  }
+  updateOffersDraftSelectionUI();
+}
+
+function toggleOffersDraftRowSelection(checkbox) {
+  if (checkbox.checked) {
+    offersDraftSelection.add(checkbox.value);
+  } else {
+    offersDraftSelection.delete(checkbox.value);
+  }
+  updateOffersDraftSelectionUI();
+}
+
+function renderOffersPublishedTab() {
+  var box = document.getElementById("offers-published-list");
+  if (!box) return;
+  loadOffersData();
+  var pubOffers = mgrOffers.filter(function(o) { return o.status === "published"; });
+  var toolbar = document.getElementById("offers-published-toolbar");
+  if (toolbar && !toolbar.dataset.initialized) {
+    toolbar.innerHTML = '<label>Search<input type="search" id="offers-pub-search" placeholder="Search published offers..." oninput="filterOffersPublished()"></label>' +
+      '<label>Rows<select id="offers-pub-size" onchange="filterOffersPublished()"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>' +
+      '<div class="ui-toolbar-end" style="display:flex; align-items:center; gap:8px;">' +
+        '<label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">' +
+          '<input type="checkbox" id="offers-pub-select-all" onchange="toggleOffersPublishedSelectAll(this)"> Select All' +
+        '</label>' +
+        '<span id="offers-pub-selected-count" class="muted small" style="display:none">0 selected</span>' +
+        '<button type="button" class="btn btn-outline btn-sm" id="offers-pub-bulk-delete" onclick="confirmBulkDeleteOffers(\'published\')" style="display:none">Delete Selected</button>' +
+      '</div>';
+    toolbar.dataset.initialized = "true";
+  }
+  updateOffersPublishedSelectionUI();
+  var list = applicationListPage(box, pubOffers, renderOffersPublishedTab, {
+    search: document.getElementById("offers-pub-search"),
+    pageSize: document.getElementById("offers-pub-size"),
+    defaultPageSize: 8,
+    scope: "published",
+    status: function(o) { return o.status; },
+    fields: function(o) { return [o.headline, o.body, o.target, o.testRecipient || ""]; }
+  });
+  if (list.length === 0) {
+    box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No published offers yet.</div>';
+    return;
+  }
+  var html = "";
+  for (var i = 0; i < list.length; i++) {
+    var o = list[i];
+    var isSelected = offersPublishedSelection.has(o.id);
+    var scopeLabel = o.target === "test" ? "Test email to " + escapeHtml(o.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
+    var sent = formatDate(o.published_at);
+    var statusBadgeHtml = '<span class="badge badge-green">Published</span>';
+    html +=
+      '<div class="q-card' + (isSelected ? ' selected' : '') + '">' +
+        '<div class="q-head">' +
+          '<div style="display:flex; align-items:flex-start; gap:8px;">' +
+            '<input type="checkbox" class="offer-row-checkbox" value="' + escapeHtml(o.id) + '"' + (isSelected ? ' checked' : '') + ' onchange="toggleOffersPublishedRowSelection(this)">' +
+            '<div style="flex:1;">' +
+              '<div class="q-name">' + escapeHtml(o.headline) + ' ' + statusBadgeHtml + '</div>' +
+              '<div class="q-sub" style="margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
+                '<span class="muted small">Sent: ' + escapeHtml(sent) + '</span>' +
+                '<span class="badge badge-blue">' + escapeHtml(scopeLabel) + '</span>' +
+                '<span class="badge badge-gray">Sent: Unavailable</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex; gap:6px; flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="previewOffer(\'' + escapeHtml(o.id) + '\')">See Details</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="confirmDeleteOffer(\'' + escapeHtml(o.id) + '\')">Delete</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+  }
+  box.innerHTML = html;
+}
+
+function updateOffersPublishedSelectionUI() {
+  var count = offersPublishedSelection.size;
+  var countEl = document.getElementById("offers-pub-selected-count");
+  var bulkDeleteEl = document.getElementById("offers-pub-bulk-delete");
+  var selectAllEl = document.getElementById("offers-pub-select-all");
+  if (countEl) {
+    countEl.textContent = count + " selected";
+    countEl.style.display = count > 0 ? "inline" : "none";
+  }
+  if (bulkDeleteEl) bulkDeleteEl.style.display = count > 0 ? "inline-block" : "none";
+  if (selectAllEl) selectAllEl.checked = false;
+}
+
+function toggleOffersPublishedSelectAll(checkbox) {
+  var rows = document.querySelectorAll("#offers-published-list .offer-row-checkbox");
+  if (checkbox.checked) {
+    rows.forEach(function(cb) {
+      cb.checked = true;
+      offersPublishedSelection.add(cb.value);
+    });
+  } else {
+    rows.forEach(function(cb) {
+      cb.checked = false;
+      offersPublishedSelection.delete(cb.value);
+    });
+  }
+  updateOffersPublishedSelectionUI();
+}
+
+function toggleOffersPublishedRowSelection(checkbox) {
+  if (checkbox.checked) {
+    offersPublishedSelection.add(checkbox.value);
+  } else {
+    offersPublishedSelection.delete(checkbox.value);
+  }
+  updateOffersPublishedSelectionUI();
+}
+
+function filterOffersDraft() { renderOffersDraftTab(); }
+function filterOffersPublished() { renderOffersPublishedTab(); }
+
+function openOfferEditorModal(offerId) {
+  var isEdit = Boolean(offerId);
+  var offer = null;
+  if (isEdit) {
+    loadOffersData();
+    offer = mgrOffers.find(function(o) { return o.id === offerId; });
+    if (!offer) return;
+  }
+  var headline = isEdit ? offer.headline : "";
+  var target = isEdit ? offer.target : "notifications";
+  var testRecipient = isEdit ? (offer.testRecipient || "") : "";
+  var body = isEdit ? offer.body : "";
+  var targetOptions = [
+    '<option value="notifications" ' + (target === "notifications" ? "selected" : "") + '>Internal notifications + Gmail (opted-in customers)</option>',
+    '<option value="test" ' + (target === "test" ? "selected" : "") + '>Test email to one Gmail address</option>'
+  ];
+  openPopup(
+    '<h3>' + (isEdit ? "Edit Offer" : "Create Offer") + '</h3>' +
+    '<p class="small muted">Offers are sent to eligible customers via dashboard notification and Gmail (subject to consent).</p>' +
+    '<form class="mt" novalidate onsubmit="saveOfferFromModal(event, \'' + (isEdit ? escapeHtml(offerId) : "") + '\')">' +
+      '<div class="field"><label for="offer-headline">Headline</label><input id="offer-headline" type="text" required value="' + escapeHtml(headline) + '" placeholder="e.g. Special Speed Boost for Cavite" /></div>' +
+      '<div class="field"><label for="offer-target">Recipient Scope</label><select id="offer-target" onchange="toggleOfferTestRecipient()">' + targetOptions.join("") + '</select></div>' +
+      '<div class="field" id="offer-test-wrap" style="display:' + (target === "test" ? "block" : "none") + '"><label for="offer-test-recipient">Test Recipient (Gmail only)</label><input id="offer-test-recipient" type="email" value="' + escapeHtml(testRecipient) + '" placeholder="customer@gmail.com" /><small class="muted">Must be a valid @gmail.com address.</small></div>' +
+      '<div class="field"><label for="offer-body">Message</label><textarea id="offer-body" rows="4" required placeholder="Describe the offer...">' + escapeHtml(body) + '</textarea></div>' +
+      '<div id="offer-preview" class="card mt" style="background:var(--soft); padding:12px; border-radius:8px;"><h4 style="margin-top:0">Preview</h4><strong id="offer-preview-title">' + escapeHtml(headline || "Headline") + '</strong><p id="offer-preview-body">' + escapeHtml(body || "Message body") + '</p><p class="small muted" id="offer-preview-scope"></p></div>' +
+      '<div id="offer-msg" class="msg mt"></div>' +
+      '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Cancel</button>' +
+        '<button type="submit" class="btn btn-primary" id="btn-save-offer">' + (isEdit ? "Save Changes" : "Save as Draft") + '</button>' +
+      '</div>' +
+    '</form>',
+    { wide: true, showCloseX: true, closeOnBackdrop: true }
+  );
+  updateOfferPreview();
+  document.getElementById("offer-headline").addEventListener("input", updateOfferPreview);
+  document.getElementById("offer-body").addEventListener("input", updateOfferPreview);
+  document.getElementById("offer-target").addEventListener("change", updateOfferPreview);
+  document.getElementById("offer-test-recipient").addEventListener("input", updateOfferPreview);
+}
+
+function updateOfferPreview() {
+  var headline = document.getElementById("offer-headline")?.value || "";
+  var body = document.getElementById("offer-body")?.value || "";
+  var target = document.getElementById("offer-target")?.value || "notifications";
+  var testRecipient = document.getElementById("offer-test-recipient")?.value || "";
+  var titleEl = document.getElementById("offer-preview-title");
+  var bodyEl = document.getElementById("offer-preview-body");
+  var scopeEl = document.getElementById("offer-preview-scope");
+  if (titleEl) titleEl.textContent = headline || "Headline";
+  if (bodyEl) bodyEl.textContent = body || "Message body";
+  if (scopeEl) {
+    if (target === "test") scopeEl.textContent = "Scope: Test email to " + (testRecipient || "[enter Gmail address]");
+    else scopeEl.textContent = "Scope: Internal notifications + Gmail to opted-in customers";
+  }
+  toggleOfferTestRecipient();
+}
+
+function toggleOfferTestRecipient() {
+  var target = document.getElementById("offer-target")?.value;
+  var wrap = document.getElementById("offer-test-wrap");
+  if (wrap) wrap.style.display = (target === "test") ? "block" : "none";
+}
+
+async function saveOfferFromModal(event, offerId) {
+  event.preventDefault();
+  var headline = document.getElementById("offer-headline").value.trim();
+  var target = document.getElementById("offer-target").value;
+  var testRecipient = document.getElementById("offer-test-recipient").value.trim().toLowerCase();
+  var body = document.getElementById("offer-body").value.trim();
+  if (!headline || !body) {
+    showMsg("offer-msg", "error", "Headline and message are required.");
+    return;
+  }
+  if (target === "test" && (!testRecipient || !testRecipient.endsWith("@gmail.com"))) {
+    showMsg("offer-msg", "error", "Test recipient must be a valid @gmail.com address.");
+    return;
+  }
+  loadOffersData();
+  var now = new Date().toISOString();
+  var offer;
+  if (offerId) {
+    offer = mgrOffers.find(function(o) { return o.id === offerId; });
+    if (!offer) { showMsg("offer-msg", "error", "Offer not found."); return; }
+    offer.headline = headline;
+    offer.target = target;
+    offer.testRecipient = target === "test" ? testRecipient : "";
+    offer.body = body;
+    offer.updated_at = now;
+  } else {
+    offer = {
+      id: "offer-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+      headline: headline,
+      target: target,
+      testRecipient: target === "test" ? testRecipient : "",
+      body: body,
+      status: "draft",
+      created_at: now,
+      published_at: null,
+      sent_count: 0
+    };
+    mgrOffers.push(offer);
+  }
+  var saved = saveOffersToStorage(mgrOffers);
+  if (!saved) {
+    showMsg("offer-msg", "error", "Cannot save: demo mode is disabled. Enable IS_DEMO_MODE in db.js to persist offers locally.");
+    return;
+  }
+  closePopup();
+  if (activeMgrTab === "offers-draft") renderOffersDraftTab();
+  else if (activeMgrTab === "offers-published") renderOffersPublishedTab();
+  showAlert("Saved", "Offer saved as draft (demo mode).", "good");
+}
+
+function previewOffer(offerId) {
+  loadOffersData();
+  var offer = mgrOffers.find(function(o) { return o.id === offerId; });
+  if (!offer) return;
+  var scopeLabel = offer.target === "test" ? "Test email to " + escapeHtml(offer.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
+  openPopup(
+    '<h3>Offer Preview</h3>' +
+    '<div class="card" style="background:var(--soft); padding:16px; border-radius:8px;">' +
+      '<strong style="font-size:18px">' + escapeHtml(offer.headline) + '</strong>' +
+      '<p class="mt">' + escapeHtml(offer.body) + '</p>' +
+      '<p class="small muted mt">Scope: ' + escapeHtml(scopeLabel) + '</p>' +
+      '<p class="small muted">Status: ' + escapeHtml(offer.status) + (offer.published_at ? ' · Published: ' + formatDate(offer.published_at) : '') + '</p>' +
+    '</div>' +
+    '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-primary" onclick="closePopup()">Close</button></div>',
+    { wide: true, showCloseX: true, closeOnBackdrop: true }
+  );
+}
+
+function confirmPublishOffer(offerId) {
+  loadOffersData();
+  var offer = mgrOffers.find(function(o) { return o.id === offerId; });
+  if (!offer) return;
+  var scopeLabel = offer.target === "test" ? "Test email to " + escapeHtml(offer.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
+  openConfirmPopup(
+    "Publish Offer?",
+    "Publishing is not available. This action requires Batch 2 backend for consent tracking and notification dispatch.<br><br>" +
+    "Recipient scope: <b>" + escapeHtml(scopeLabel) + "</b><br>" +
+    "Estimated recipients: <b>Unavailable</b> (requires backend consent tracking).<br><br>" +
+    "<span class='muted small'>This offer will remain in Draft status until publishing is enabled via backend.</span>",
+    "Publish",
+    async function() {
+      showAlert("Publishing Disabled", "Offer publishing requires Batch 2 backend for consent tracking and notification dispatch. This offer remains in Draft status.", "warn");
+    },
+    true
+  );
+}
+
+async function publishOffer(offerId) {
+  showAlert("Publishing Disabled", "Offer publishing requires Batch 2 backend for consent tracking and notification dispatch. This offer remains in Draft status.", "warn");
+}
+
+function confirmDeleteOffer(offerId) {
+  loadOffersData();
+  var offer = mgrOffers.find(function(o) { return o.id === offerId; });
+  if (!offer) return;
+  openConfirmPopup(
+    "Delete Offer?",
+    "Permanently delete offer <b>" + escapeHtml(offer.headline) + "</b>? This cannot be undone.",
+    "Delete",
+    async function() { await deleteOffer(offerId); },
+    true
+  );
+}
+
+async function deleteOffer(offerId) {
+  loadOffersData();
+  mgrOffers = mgrOffers.filter(function(o) { return o.id !== offerId; });
+  saveOffersToStorage(mgrOffers);
+  offersDraftSelection.delete(offerId);
+  offersPublishedSelection.delete(offerId);
+  if (activeMgrTab === "offers-draft") renderOffersDraftTab();
+  else if (activeMgrTab === "offers-published") renderOffersPublishedTab();
+  showAlert("Deleted", "Offer removed.", "good");
+}
+
+function confirmBulkDeleteOffers(tab) {
+  var selection = tab === "draft" ? offersDraftSelection : offersPublishedSelection;
+  var count = selection.size;
+  if (count === 0) return;
+  var scope = tab === "draft" ? "Draft" : "Published";
+  openConfirmPopup(
+    "Delete " + count + " " + scope + " Offer" + (count !== 1 ? "s" : "") + "?",
+    "Permanently delete <b>" + count + "</b> selected " + scope.toLowerCase() + " offer" + (count !== 1 ? "s" : "") + "? This cannot be undone.",
+    "Delete",
+    async function() { await bulkDeleteOffers(tab); },
+    true
+  );
+}
+
+async function bulkDeleteOffers(tab) {
+  var selection = tab === "draft" ? offersDraftSelection : offersPublishedSelection;
+  if (selection.size === 0) return;
+  loadOffersData();
+  var idsToDelete = Array.from(selection);
+  mgrOffers = mgrOffers.filter(function(o) { return !idsToDelete.includes(o.id); });
+  saveOffersToStorage(mgrOffers);
+  selection.clear();
+  if (activeMgrTab === "offers-draft") renderOffersDraftTab();
+  else if (activeMgrTab === "offers-published") renderOffersPublishedTab();
+  showAlert("Deleted", idsToDelete.length + " offer" + (idsToDelete.length !== 1 ? "s" : "") + " removed.", "good");
+}
+
+// ===== F-13 CMS Tab Handlers =====
+
+function renderCmsAnnouncementsTab() {
+  var box = document.getElementById("cms-announcements-list");
+  if (!box) return;
+  var c = getSiteContent();
+  var announcements = c.announcements || [];
+  var maintenance = c.maintenance || false;
+
+  var toolbar = document.getElementById("cms-announcements-toolbar");
+  if (toolbar) {
+    toolbar.innerHTML = '<label>Status<select id="cms-ann-filter" onchange="renderCmsAnnouncementsTab()"><option value="">All</option><option value="draft">Draft</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="ended">Ended</option><option value="archived">Archived</option></select></label>' +
+      '<label>Rows<select id="cms-ann-size" onchange="renderCmsAnnouncementsTab()"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>';
+  }
+
+  var statusFilter = document.getElementById("cms-ann-filter")?.value || "";
+  var filtered = announcements.filter(function(a) { return !statusFilter || a.state === statusFilter; });
+
+  var list = applicationListPage(box, filtered, renderCmsAnnouncementsTab, {
+    statusFilter: document.getElementById("cms-ann-filter"),
+    pageSize: document.getElementById("cms-ann-size"),
+    defaultPageSize: 8,
+    status: function(a) { return a.state; },
+    fields: function(a) { return [a.content?.title || "", a.content?.description || "", a.content?.type || ""]; }
+  });
+
+  if (list.length === 0) {
+    box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No announcements found. Use the content editor to create drafts.</div>';
+    return;
+  }
+
+  var html = "";
+  for (var i = 0; i < list.length; i++) {
+    var a = list[i];
+    var content = a.content || a.definition || {};
+    var stateBadge = "";
+    if (a.state === "draft") stateBadge = '<span class="badge badge-gray">Draft</span>';
+    else if (a.state === "scheduled") stateBadge = '<span class="badge badge-blue">Scheduled</span>';
+    else if (a.state === "published") stateBadge = '<span class="badge badge-green">Published</span>';
+    else if (a.state === "ended") stateBadge = '<span class="badge badge-yellow">Ended</span>';
+    else if (a.state === "archived") stateBadge = '<span class="badge badge-gray">Archived</span>';
+
+    var actions = [];
+    if (a.state === "draft" || a.state === "scheduled") {
+      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="openCmsAnnouncementEditor(' + a.id + ')">Edit</button>');
+      actions.push('<button type="button" class="btn btn-primary btn-sm" onclick="cmsAnnouncementAction(\'publish\', ' + a.id + ')">Publish</button>');
+      if (a.state === "draft") actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'schedule\', ' + a.id + ')">Schedule</button>');
+    }
+    if (a.state === "published" && content.type && content.type.endsWith("maintenance")) {
+      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'start_maintenance\', ' + a.id + ')">Pause Applications</button>');
+    }
+    if (a.state === "published" || a.state === "scheduled") {
+      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'end\', ' + a.id + ')">End</button>');
+    }
+    if (a.state === "ended" || a.state === "draft") {
+      actions.push('<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="cmsAnnouncementAction(\'archive\', ' + a.id + ')">Archive</button>');
+    }
+    actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'preview\', ' + a.id + ')">Preview</button>');
+
+    html +=
+      '<div class="q-card">' +
+        '<div class="q-head">' +
+          '<div>' +
+            '<div class="q-name">' + escapeHtml(content.title || "Untitled") + ' ' + stateBadge + '</div>' +
+            '<div class="q-sub" style="margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
+              '<span class="muted small">Type: ' + escapeHtml(content.type || "general") + '</span>' +
+              '<span class="muted small">#' + a.id + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex; gap:6px; flex-wrap:wrap">' + actions.join("") + '</div>' +
+        '</div>' +
+      '</div>';
+  }
+  box.innerHTML = html;
+}
+
+function renderCmsHomeTab() {
+  var c = getSiteContent();
+  var lib = c.asset_library || DEFAULT_CONTENT.asset_library;
+
+  document.getElementById("cms-home-msg").textContent = "";
+  c.home_slides = ensureFourSlides(c.home_slides, DEFAULT_CONTENT.hero_slides);
+  renderSlideEditorList("cms-home-slides", "home", c.home_slides, lib.Banners || [], Number(c.hero_slide_count || 3));
+  renderContentEditorSection("cms-home-promotions-editor", "promotions", c.promotions || []);
+  renderContentEditorSection("cms-home-featured-editor", "announcements", (c.announcements || []).filter(function(a) { return a.state === "published"; }));
+}
+
+function renderCmsAboutTab() {
+  var c = getSiteContent();
+  var lib = c.asset_library || DEFAULT_CONTENT.asset_library;
+
+  document.getElementById("cms-about-msg").textContent = "";
+  c.about_slides = ensureFourSlides(c.about_slides, DEFAULT_CONTENT.about_slides);
+  renderSlideEditorList("cms-about-slides", "about", c.about_slides, lib.Banners || [], Number(c.hero_slide_count || 3));
+
+  document.getElementById("cms-about-lead").value = (c.about && c.about.mission) || DEFAULT_CONTENT.about.mission;
+  document.getElementById("cms-about-s1").value = (c.about && c.about.story) || DEFAULT_CONTENT.about.story;
+  document.getElementById("cms-about-s2").value = (c.about && c.about.story2) || DEFAULT_CONTENT.about.story2;
+  document.getElementById("cms-contact-email").value = c.contact_email || "";
+  document.getElementById("cms-contact-phone").value = c.contact_phone || "";
+  document.getElementById("cms-contact-addr").value = c.contact_address || "";
+
+  renderMediaAssetsEditor(c);
+}
+
+function renderCmsFooterTab() {
+  var c = getSiteContent();
+  document.getElementById("cms-footer-msg").textContent = "";
+  document.getElementById("cms-footer-copyright").value = c.footer_copyright || "© 2026 PIGEM. All rights reserved.";
+
+  renderKeyValueEditor("cms-footer-nav-editor", "footer_nav", c.footer_nav || []);
+  renderKeyValueEditor("cms-footer-social-editor", "footer_social", c.footer_social || []);
+  renderKeyValueEditor("cms-footer-legal-editor", "footer_legal", c.footer_legal || []);
+}
+
+function renderCmsFormsTab() {
+  var c = getSiteContent();
+  document.getElementById("cms-forms-msg").textContent = "";
+  document.getElementById("cms-forms-editor").innerHTML = renderFormsEditor(c.form || {});
+}
+
+function renderCmsPreviewTab() {
+  var badge = document.getElementById("cms-preview-mode-badge");
+  var toggle = document.getElementById("cms-preview-draft-toggle");
+  var iframe = document.getElementById("cms-preview-iframe");
+  var validation = document.getElementById("cms-preview-validation");
+
+  if (badge) badge.textContent = toggle?.checked ? "Draft" : "Live";
+  if (badge) badge.className = "badge " + (toggle?.checked ? "badge-blue" : "badge-green");
+
+  if (iframe) {
+    var src = "index.html" + (toggle?.checked ? "?preview_cms=1" : "");
+    if (iframe.src !== window.location.origin + "/" + src) {
+      iframe.src = src;
+    }
+  }
+
+  var c = getSiteContent();
+  var errors = validateCmsContent(c);
+  if (validation && errors.length > 0) {
+    validation.hidden = false;
+    validation.innerHTML = '<h4 style="color:var(--bad); margin-top:0">Validation Issues (Draft)</h4><ul>' + errors.map(function(e) { return '<li>' + escapeHtml(e) + '</li>'; }).join("") + '</ul>';
+  } else if (validation) {
+    validation.hidden = true;
+  }
+}
+
+function toggleCmsPreviewMode() {
+  renderCmsPreviewTab();
+}
+
+function saveCmsHomeDraft() {
+  var c = getSiteContent();
+  c.hero_slide_count = Number(document.getElementById("cms-hero-slide-count")?.value || 3);
+  c.home_slides = collectSlideSelections("home");
+  c.promotions = collectContentEditorSection("cms-home-promotions-editor", "promotions");
+  saveSiteContent(c);
+  showMsg("cms-home-msg", "ok", "Home page draft saved. Changes are not live until published (Batch 2).");
+}
+
+function cancelCmsHomeEdits() {
+  loadAllCmsEditors(true);
+  showMsg("cms-home-msg", "info", "Unsaved Home page edits cleared.");
+}
+
+function saveCmsAboutDraft() {
+  var c = getSiteContent();
+  c.about = c.about || {};
+  c.about.mission = document.getElementById("cms-about-lead").value.trim();
+  c.about.story = document.getElementById("cms-about-s1").value.trim();
+  c.about.story2 = document.getElementById("cms-about-s2").value.trim();
+  c.contact_email = document.getElementById("cms-contact-email").value.trim();
+  c.contact_phone = document.getElementById("cms-contact-phone").value.trim();
+  c.contact_address = document.getElementById("cms-contact-addr").value.trim();
+  c.hero_slide_count = Number(document.getElementById("cms-hero-slide-count")?.value || 3);
+  c.about_slides = collectSlideSelections("about");
+  saveMediaAssetsFromEditor(c);
+  saveSiteContent(c);
+  showMsg("cms-about-msg", "ok", "About Us draft saved. Changes are not live until published (Batch 2).");
+}
+
+function cancelCmsAboutEdits() {
+  loadAllCmsEditors(true);
+  showMsg("cms-about-msg", "info", "Unsaved About Us edits cleared.");
+}
+
+function saveCmsFooterDraft() {
+  var c = getSiteContent();
+  c.footer_copyright = document.getElementById("cms-footer-copyright").value.trim();
+  c.footer_nav = collectKeyValueEditor("cms-footer-nav-editor");
+  c.footer_social = collectKeyValueEditor("cms-footer-social-editor");
+  c.footer_legal = collectKeyValueEditor("cms-footer-legal-editor");
+  saveSiteContent(c);
+  showMsg("cms-footer-msg", "ok", "Footer draft saved. Changes are not live until published (Batch 2).");
+}
+
+function cancelCmsFooterEdits() {
+  loadAllCmsEditors(true);
+  showMsg("cms-footer-msg", "info", "Unsaved Footer edits cleared.");
+}
+
+function saveCmsFormsDraft() {
+  var c = getSiteContent();
+  c.form = collectFormsEditor();
+  saveSiteContent(c);
+  showMsg("cms-forms-msg", "ok", "Application Forms draft saved. Changes are not live until published (Batch 2).");
+}
+
+function cancelCmsFormsEdits() {
+  loadAllCmsEditors(true);
+  showMsg("cms-forms-msg", "info", "Unsaved Application Forms edits cleared.");
+}
+
+// ===== Helper Functions for CMS =====
+
+function renderContentEditorSection(boxId, kind, records) {
+  var box = document.getElementById(boxId);
+  if (!box) return;
+  var c = getSiteContent();
+  var lib = c.asset_library || DEFAULT_CONTENT.asset_library;
+
+  var html = '<button type="button" class="btn btn-outline btn-sm mb" onclick="addContentRecord(\'' + boxId + '\', \'' + kind + '\')">+ Add ' + (kind === "promotions" ? "Promotion" : "Announcement") + '</button>';
+  html += '<div class="content-editor-list">';
+  for (var i = 0; i < (records || []).length; i++) {
+    var r = records[i];
+    var content = r.content || r.definition || {};
+    var state = r.state || "draft";
+    var stateBadge = state === "published" ? '<span class="badge badge-green">Published</span>' :
+      state === "scheduled" ? '<span class="badge badge-blue">Scheduled</span>' :
+      state === "ended" ? '<span class="badge badge-yellow">Ended</span>' :
+      '<span class="badge badge-gray">Draft</span>';
+    html +=
+      '<article class="card cms-content-record" data-id="' + (r.id || "new-" + i) + '">' +
+        '<div class="row between"><h4>' + escapeHtml(content.title || "Untitled") + ' ' + stateBadge + '</h4></div>' +
+        '<div class="field"><label>Title</label><input type="text" value="' + escapeHtml(content.title || "") + '" onchange="updateContentRecordField(this, \'title\')"></div>' +
+        '<div class="field"><label>Description</label><textarea rows="2" onchange="updateContentRecordField(this, \'description\')">' + escapeHtml(content.description || "") + '</textarea></div>' +
+        (kind === "promotions" ?
+          '<div class="field"><label>Image Path</label><select onchange="updateContentRecordField(this, \'image\')"><option value="">None</option>' + (lib.Banners || []).map(function(b) { return '<option value="' + escapeHtml(b) + '"' + (b === content.image ? ' selected' : '') + '>' + escapeHtml(b) + '</option>'; }).join("") + '</select></div>' +
+          '<div class="field"><label>Related Plan</label><select onchange="updateContentRecordField(this, \'plan_id\')"><option value="">None</option>' + (getActivePlans() || []).map(function(p) { return '<option value="' + escapeHtml(p.id) + '"' + (p.id === content.plan_id ? ' selected' : '') + '>' + escapeHtml(p.name) + '</option>'; }).join("") + '</select></div>' +
+          '<div class="field"><label>Call to Action</label><input type="text" value="' + escapeHtml(content.cta || "") + '" onchange="updateContentRecordField(this, \'cta\')"></div>' +
+          '<div class="field"><label>Display Order</label><input type="number" value="' + (content.display_order || 0) + '" onchange="updateContentRecordField(this, \'display_order\')"></div>'
+        : '') +
+        '<div class="row mt" style="justify-content:flex-end; gap:6px">' +
+          '<button type="button" class="btn btn-outline btn-sm" onclick="removeContentRecord(\'' + boxId + '\', ' + i + ')">Remove</button>' +
+        '</div>' +
+        '<hr style="margin:8px 0">' +
+      '</article>';
+  }
+  html += '</div>';
+  box.innerHTML = html;
+}
+
+function addContentRecord(boxId, kind) {
+  var box = document.getElementById(boxId);
+  if (!box) return;
+  var list = box.querySelector(".content-editor-list");
+  if (!list) return;
+  var count = list.children.length;
+  var newItem = document.createElement("article");
+  newItem.className = "card cms-content-record";
+  newItem.dataset.id = "new-" + count;
+  newItem.innerHTML =
+    '<div class="row between"><h4>New ' + (kind === "promotions" ? "Promotion" : "Announcement") + ' <span class="badge badge-gray">Draft</span></h4></div>' +
+    '<div class="field"><label>Title</label><input type="text" placeholder="Title" onchange="updateContentRecordField(this, \'title\')"></div>' +
+    '<div class="field"><label>Description</label><textarea rows="2" placeholder="Description" onchange="updateContentRecordField(this, \'description\')"></textarea></div>' +
+    (kind === "promotions" ? '' : '') +
+    '<div class="row mt" style="justify-content:flex-end; gap:6px">' +
+      '<button type="button" class="btn btn-outline btn-sm" onclick="removeContentRecord(\'' + boxId + '\', ' + count + ')">Remove</button>' +
+    '</div>' +
+    '<hr style="margin:8px 0">';
+  list.appendChild(newItem);
+}
+
+function removeContentRecord(boxId, index) {
+  var box = document.getElementById(boxId);
+  if (!box) return;
+  var list = box.querySelector(".content-editor-list");
+  if (list && list.children[index]) {
+    list.children[index].remove();
+  }
+}
+
+function collectContentEditorSection(boxId, kind) {
+  var box = document.getElementById(boxId);
+  if (!box) return [];
+  var list = box.querySelector(".content-editor-list");
+  if (!list) return [];
+  var out = [];
+  for (var i = 0; i < list.children.length; i++) {
+    var card = list.children[i];
+    var record = { id: card.dataset.id, state: "draft", kind: kind };
+    var title = card.querySelector('input[onchange*="title"]')?.value || "";
+    var description = card.querySelector('textarea[onchange*="description"]')?.value || "";
+    record.content = { title: title, description: description };
+    if (kind === "promotions") {
+      record.content.image = card.querySelector('select[onchange*="image"]')?.value || "";
+      record.content.plan_id = card.querySelector('select[onchange*="plan_id"]')?.value || "";
+      record.content.cta = card.querySelector('input[onchange*="cta"]')?.value || "";
+      record.content.display_order = Number(card.querySelector('input[onchange*="display_order"]')?.value || 0);
+    }
+    out.push(record);
+  }
+  return out;
+}
+
+function updateContentRecordField(input, field) {
+  // Field updates are collected on save; no immediate action needed
+}
+
+function renderFormsEditor(form) {
+  var sections = form.sections || {};
+  var labels = form.labels || {};
+  var fields = form.fields || [];
+  var docHelp = form.document_help || "";
+
+  var html = '<h4 style="margin-top:0">Section Headings</h4>';
+  var sectionNames = ["Plan", "Personal Information", "Contact Information", "Installation Location", "Documents", "Consent"];
+  for (var i = 0; i < sectionNames.length; i++) {
+    html += '<div class="field"><label>' + sectionNames[i] + ' Heading</label><input type="text" data-form-field="section-' + i + '" value="' + escapeHtml(sections[i] || "") + '" placeholder="Default heading"></div>';
+  }
+
+  html += '<h4 style="margin:18px 0 8px">Core Field Labels</h4>';
+  var coreFields = [
+    ["first_name", "First Name"], ["middle_name", "Middle Name"], ["last_name", "Last Name"],
+    ["birth_date", "Birth Date"], ["email", "Email"], ["phone", "Telephone"],
+    ["phone_alt", "Other Telephone"], ["street", "Street"], ["barangay", "Barangay"],
+    ["city", "City"], ["province", "Province"], ["id_type", "ID Type"], ["id_number", "ID Number"]
+  ];
+  for (var j = 0; j < coreFields.length; j++) {
+    html += '<div class="field"><label>' + coreFields[j][1] + ' Label</label><input type="text" data-form-field="label-' + coreFields[j][0] + '" value="' + escapeHtml(labels[coreFields[j][0]] || "") + '" placeholder="Default label"></div>';
+  }
+
+  html += '<h4 style="margin:18px 0 8px">Document Upload Instructions</h4>';
+  html += '<div class="field"><label>Instructions</label><textarea id="cms-form-doc-help" rows="3">' + escapeHtml(docHelp) + '</textarea></div>';
+
+  html += '<h4 style="margin:18px 0 8px">Additional Fields</h4>';
+  html += '<button type="button" class="btn btn-outline btn-sm mb" onclick="addFormExtraField()">+ Add Field</button>';
+  html += '<div id="cms-form-extra-fields">';
+  for (var k = 0; k < fields.length; k++) {
+    var f = fields[k];
+    html += renderExtraFieldEditor(f, k);
+  }
+  html += '</div>';
+
+  return html;
+}
+
+function renderExtraFieldEditor(field, index) {
+  return '<fieldset class="card" style="margin-bottom:10px; background:var(--soft)">' +
+    '<legend>Additional Field #' + (index + 1) + '</legend>' +
+    '<div class="grid-2">' +
+      '<div class="field"><label>Field Key (lowercase, numbers, underscores)</label><input type="text" value="' + escapeHtml(field.key || "") + '" onchange="updateFormExtraField(' + index + ', \'key\', this.value)"></div>' +
+      '<div class="field"><label>Label</label><input type="text" value="' + escapeHtml(field.label || "") + '" onchange="updateFormExtraField(' + index + ', \'label\', this.value)"></div>' +
+    '</div>' +
+    '<div class="grid-3">' +
+      '<div class="field"><label>Type</label><select onchange="updateFormExtraField(' + index + ', \'type\', this.value)">' +
+        supportedFormTypes.map(function(t) { return '<option value="' + t + '"' + (t === field.type ? ' selected' : '') + '>' + t + '</option>'; }).join("") +
+      '</select></div>' +
+      '<div class="field"><label>Help Text</label><input type="text" value="' + escapeHtml(field.help || "") + '" onchange="updateFormExtraField(' + index + ', \'help\', this.value)"></div>' +
+      '<div class="field"><label>Options (comma-separated for select/radio)</label><input type="text" value="' + escapeHtml((field.options || []).join(", ")) + '" onchange="updateFormExtraField(' + index + ', \'options\', this.value)"></div>' +
+    '</div>' +
+    '<label class="check"><input type="checkbox" ' + (field.required ? 'checked' : '') + ' onchange="updateFormExtraField(' + index + ', \'required\', this.checked)"> Required</label>' +
+    '<div class="row" style="justify-content:flex-end; gap:6px; margin-top:8px">' +
+      '<button type="button" class="btn btn-outline btn-sm" onclick="removeFormExtraField(' + index + ')">Remove</button>' +
+    '</div>' +
+  '</fieldset>';
+}
+
+var _formExtraFields = [];
+
+function addFormExtraField() {
+  var box = document.getElementById("cms-form-extra-fields");
+  if (!box) return;
+  var index = _formExtraFields.length;
+  _formExtraFields.push({ key: "", label: "", type: "text", help: "", options: [], required: false });
+  var div = document.createElement("div");
+  div.innerHTML = renderExtraFieldEditor(_formExtraFields[index], index);
+  box.appendChild(div.firstElementChild);
+}
+
+function removeFormExtraField(index) {
+  _formExtraFields.splice(index, 1);
+  var c = getSiteContent();
+  c.form = collectFormsEditor();
+  renderCmsFormsTab();
+}
+
+function updateFormExtraField(index, field, value) {
+  if (!_formExtraFields[index]) return;
+  _formExtraFields[index][field] = value;
+}
+
+function collectFormsEditor() {
+  var sections = {};
+  var labels = {};
+  document.querySelectorAll('#cms-forms-editor input[data-form-field]').forEach(function(input) {
+    var name = input.dataset.formField;
+    if (name.startsWith("section-")) sections[name.replace("section-", "")] = input.value.trim();
+    else if (name.startsWith("label-")) labels[name.replace("label-", "")] = input.value.trim();
+  });
+  var docHelp = document.getElementById("cms-form-doc-help")?.value || "";
+  return { sections: sections, labels: labels, fields: _formExtraFields.filter(function(f) { return f.key && f.label; }), document_help: docHelp };
+}
+
+function renderKeyValueEditor(boxId, key) {
+  var box = document.getElementById(boxId);
+  if (!box) return;
+  var c = getSiteContent();
+  var list = c[key] || [];
+  var html = '<button type="button" class="btn btn-outline btn-sm mb" onclick="addKeyValuePair(\'' + boxId + '\')">+ Add Link</button>';
+  html += '<div class="key-value-list">';
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i];
+    html +=
+      '<div class="card" style="margin-bottom:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
+        '<input type="text" placeholder="Label" value="' + escapeHtml(item.label || "") + '" onchange="updateKeyValuePair(\'' + boxId + '\', ' + i + ', \'label\', this.value)" style="flex:1; min-width:120px">' +
+        '<input type="text" placeholder="URL" value="' + escapeHtml(item.url || "") + '" onchange="updateKeyValuePair(\'' + boxId + '\', ' + i + ', \'url\', this.value)" style="flex:2; min-width:200px">' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="removeKeyValuePair(\'' + boxId + '\', ' + i + ')">Remove</button>' +
+      '</div>';
+  }
+  html += '</div>';
+  box.innerHTML = html;
+}
+
+function addKeyValuePair(boxId) {
+  var box = document.getElementById(boxId);
+  if (!box) return;
+  var list = box.querySelector(".key-value-list");
+  var c = getSiteContent();
+  var key = boxId.replace("cms-footer-", "").replace("-editor", "");
+  var arr = c[key] || [];
+  arr.push({ label: "", url: "" });
+  c[key] = arr;
+  saveSiteContent(c);
+  renderKeyValueEditor(boxId, key);
+}
+
+function removeKeyValuePair(boxId, index) {
+  var c = getSiteContent();
+  var key = boxId.replace("cms-footer-", "").replace("-editor", "");
+  var arr = c[key] || [];
+  arr.splice(index, 1);
+  c[key] = arr;
+  saveSiteContent(c);
+  renderKeyValueEditor(boxId, key);
+}
+
+function updateKeyValuePair(boxId, index, field, value) {
+  var c = getSiteContent();
+  var key = boxId.replace("cms-footer-", "").replace("-editor", "");
+  var arr = c[key] || [];
+  if (arr[index]) arr[index][field] = value.trim();
+  c[key] = arr;
+  saveSiteContent(c);
+}
+
+function collectKeyValueEditor(boxId) {
+  var box = document.getElementById(boxId);
+  if (!box) return [];
+  var list = box.querySelector(".key-value-list");
+  if (!list) return [];
+  var out = [];
+  var inputs = list.querySelectorAll("input");
+  for (var i = 0; i < inputs.length; i += 2) {
+    var label = inputs[i]?.value || "";
+    var url = inputs[i + 1]?.value || "";
+    if (label || url) out.push({ label: label.trim(), url: url.trim() });
+  }
+  return out;
+}
+
+function collectSlideSelections(prefix) {
+  var slides = [];
+  for (var i = 0; i < 4; i++) {
+    var sel = document.getElementById(prefix + "-img-" + i);
+    slides.push({ image: sel?.value || "" });
+  }
+  return slides;
+}
+
+function saveMediaAssetsFromEditor(c) {
+  var logoSel = document.getElementById("cms-active-logo");
+  var darkLogoSel = document.getElementById("cms-active-dark-logo");
+  if (logoSel && logoSel.value) c.logo_image = logoSel.value;
+  if (darkLogoSel && darkLogoSel.value) c.dark_logo_image = darkLogoSel.value;
+  c.client_images = getCheckedAssetValues("client");
+  c.vehicle_images = getCheckedAssetValues("vehicle");
+  c.permit_images = getCheckedAssetValues("permit");
+}
+
+function validateCmsContent(c) {
+  var errors = [];
+  if (!c.logo_image) errors.push("Logo image is not set.");
+  if (!c.dark_logo_image) errors.push("Dark mode logo image is not set.");
+  if (!c.hero_slide_count || c.hero_slide_count < 1) errors.push("Hero slide count must be at least 1.");
+  var homeSlides = c.home_slides || [];
+  for (var i = 0; i < Math.min(4, Number(c.hero_slide_count || 3)); i++) {
+    if (!homeSlides[i]?.image) errors.push("Home slide " + (i + 1) + " has no image selected.");
+  }
+  if (!c.about?.mission) errors.push("About Us mission/lead is empty.");
+  if (!c.about?.story) errors.push("About Us story paragraph 1 is empty.");
+  if (!c.footer_copyright) errors.push("Footer copyright text is empty.");
+  if (!c.form || !c.form.fields || !c.form.fields.length) {
+    // Additional fields are optional, so no error
+  }
+  return errors;
+}
+
+function openCmsAnnouncementEditor(id) {
+  // Navigate to the content editor (Admin) or show a modal for editing
+  showAlert("Edit Announcement", "Full editing is available in the Admin Content Editor. This Manager view shows published/draft status only.", "info");
+}
+
+function cmsAnnouncementAction(action, id) {
+  showAlert("Action Required", action.charAt(0).toUpperCase() + action.slice(1) + " announcement #" + id + " requires the Admin Content Editor (Batch 2 backend).", "info");
 }

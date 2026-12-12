@@ -993,8 +993,8 @@ function renderDatedApplicationReport(boxId, apps) {
   if (!state) {
     box.innerHTML = '<div class="report-controls"><label>Report period<select data-period>' +
       '<option value="daily">Daily</option><option value="monthly" selected>Monthly</option><option value="yearly">Yearly</option></select></label>' +
-      '<label data-date-field>Date<input type="date" data-daily></label>' +
-      '<label data-date-field>Month<input type="month" data-monthly></label>' +
+      '<label data-date-field>Date<input type="date" data-daily max=""></label>' +
+      '<label data-date-field>Month<input type="month" data-monthly max=""></label>' +
       '<label data-date-field>Year<input type="number" min="1900" max="9999" step="1" data-yearly></label>' +
       '<label>Status<select data-status aria-label="Application status"></select></label>' +
       '<label class="check"><input type="checkbox" data-compare> Compare with previous period</label></div>' +
@@ -1008,8 +1008,11 @@ function renderDatedApplicationReport(boxId, apps) {
       [key, box.querySelector("[data-" + key + "]")]));
     datedApplicationReports.set(box, state);
     const today = getLocalTodayIso();
+    const currentMonth = today.slice(0, 7);
+    state.daily.max = today;
+    state.monthly.max = currentMonth;
     state.daily.defaultValue = today;
-    state.monthly.defaultValue = today.slice(0, 7);
+    state.monthly.defaultValue = currentMonth;
     state.yearly.defaultValue = today.slice(0, 4);
     box.addEventListener("change", event => {
       if (Object.values(state).includes(event.target)) updateDatedApplicationReport(box, state);

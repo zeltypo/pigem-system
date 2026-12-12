@@ -28,8 +28,10 @@ window.addEventListener("DOMContentLoaded", async function () {
   if (topNameEl) topNameEl.textContent = currentAdmin.full_name;
   var dEl = document.getElementById("rep-date");
   var mEl = document.getElementById("rep-month");
-  if (dEl && !dEl.value) dEl.value = getLocalTodayIso();
-  if (mEl && !mEl.value) mEl.value = getLocalMonthIso();
+  var today = getLocalTodayIso();
+  var currentMonth = today.slice(0, 7);
+  if (dEl) { dEl.max = today; if (!dEl.value) dEl.value = today; }
+  if (mEl) { mEl.max = currentMonth; if (!mEl.value) mEl.value = currentMonth; }
 
   populateReportStatusFilter("api");
   await refreshAdminData().catch(showOverviewLoadError);
@@ -57,6 +59,18 @@ async function refreshAdminData() {
   document.getElementById("st-apps").textContent = adminApps.length;
   document.getElementById("st-ai").textContent = aiOn ? "ON" : "OFF";
   document.getElementById("st-maint").textContent = maintenance === null ? "Unavailable" : maintenance ? "ON" : "OFF";
+
+  // Initialize screening toggle button (Batch 1: frontend state only)
+  const screeningBtn = document.getElementById("btn-screening-toggle");
+  const screeningLabel = document.getElementById("screening-toggle-label");
+  if (screeningBtn && screeningLabel) {
+    screeningToggleState = aiOn ? "on" : "off";
+    screeningLabel.className = "state-pill is-" + screeningToggleState;
+    screeningLabel.textContent = "Screening: " + (screeningToggleState === "on" ? "Enabled" : "Disabled");
+    screeningBtn.textContent = screeningToggleState === "on" ? "Disable Screening" : "Enable Screening";
+    screeningBtn.className = screeningToggleState === "on" ? "btn btn-sm btn-red" : "btn btn-sm btn-primary";
+    screeningBtn.disabled = false;
+  }
 
   var rCounts = { customer: 0, agent: 0, manager: 0, admin: 0 };
   for (var i = 0; i < adminUsers.length; i++) {
@@ -91,6 +105,7 @@ async function refreshAdminData() {
   renderAdminUsers();
   await renderAdminLogs();
   renderAdminReport();
+  await renderScreeningActivity();
   overviewStatus();
   showApplicationListError(false);
 }
@@ -154,28 +169,69 @@ async function renderAiState() {
   box.innerHTML = html;
 }
 
+async function renderScreeningActivity() {
+  const box = document.getElementById("admin-screening-activity");
+  const pager = document.getElementById("screening-activity-pager");
+  if (!box) return;
+
+  try {
+    const aiList = await dbListAiLogs();
+    if (aiList.length === 0) {
+      box.innerHTML = '<div class="muted" style="font-size:13px">No screening activity recorded yet.</div>';
+      if (pager) pager.querySelector('p').textContent = "0 records";
+      return;
+    }
+
+    if (!window.screeningActivityState) window.screeningActivityState = { page: 0, key: "" };
+    const state = window.screeningActivityState;
+    const size = 10;
+    const key = JSON.stringify([size]);
+    if (state.key !== key) { state.key = key; state.page = 0; }
+
+    const page = paginateAdminRecords("screening-activity-pager", state, aiList, aiList.length, size, renderScreeningActivity);
+
+    const html = page.map(item =>
+      '<div class="chat-item ai">' +
+        '<div class="who">' + escapeHtml(item.reference_no || "") + ' - ' + escapeHtml(item.actor) + ' <span class="muted" style="font-weight:400">(' + formatDate(item.created_at) + ')</span></div>' +
+        '<div>' + escapeHtml(item.message) + '</div>' +
+      '</div>'
+    ).join("");
+
+    box.innerHTML = html || '<div class="muted" style="font-size:13px">No screening activity matches these filters.</div>';
+    if (pager) pager.querySelector('p').textContent = aiList.length + " records · Page " + (state.page + 1) + " of " + Math.max(1, Math.ceil(aiList.length / size));
+  } catch (err) {
+    box.innerHTML = '<div class="muted" style="font-size:13px">Could not load screening activity: ' + escapeHtml(err.message) + '</div>';
+  }
+}
+
 async function checkApiHealth() {
   var box = document.getElementById("api-health-list");
   var data = await apiCheckHealth();
   var pyOk = Boolean(data && data.api);
   var openaiConfigured = Boolean(pyOk && data && data.openai);
-  var idpOk = Boolean(pyOk && data && data.idp);
-  var recaptchaOk = Boolean(pyOk && data && data.recaptcha);
-  var smtpOk = Boolean(pyOk && data && data.smtp);
-  var locationIqOk = Boolean(CONFIG.LOCATIONIQ_API_KEY);
+  var openaiOperational = Boolean(pyOk && data && data.openai_operational);
+  var idpConfigured = Boolean(pyOk && data && data.idp);
+  var idpOperational = Boolean(pyOk && data && data.idp_operational);
+  var recaptchaConfigured = Boolean(pyOk && data && data.recaptcha);
+  var recaptchaOperational = Boolean(pyOk && data && data.recaptcha_operational);
+  var smtpConfigured = Boolean(pyOk && data && data.smtp);
+  var smtpOperational = Boolean(pyOk && data && data.smtp_operational);
+  var dynamsoftConfigured = Boolean(data && data.dynamsoft_configured);
+  var dynamsoftOperational = Boolean(data && data.dynamsoft_operational);
+  var locationIqConfigured = Boolean(CONFIG.LOCATIONIQ_API_KEY);
   var supaOk = !IS_DEMO_MODE;
 
   var smtpBadgeEl = document.getElementById("smtp-status-badge");
   if (smtpBadgeEl) {
-    smtpBadgeEl.className = "badge " + (smtpOk ? "badge-green" : "badge-red");
-    smtpBadgeEl.textContent = smtpOk ? "Gmail SMTP Connected" : (pyOk ? "SMTP Env Missing" : "Endpoint Unreachable");
+    smtpBadgeEl.className = "badge " + (smtpOperational ? "badge-green" : smtpConfigured ? "badge-yellow" : "badge-red");
+    smtpBadgeEl.textContent = smtpOperational ? "Gmail SMTP Operational" : smtpConfigured ? "SMTP Configured (Unverified)" : (pyOk ? "SMTP Env Missing" : "Endpoint Unreachable");
   }
 
   var nowIso = new Date().toISOString();
   var items = [
     {
       name: "Vercel Python FastAPI Serverless (/api)",
-      status: pyOk ? "Online (Cloud)" : "Unreachable",
+      status: pyOk ? "Operational" : "Unreachable",
       badge: pyOk ? "badge-green" : "badge-red",
       healthy: pyOk,
       checked_at: nowIso,
@@ -185,63 +241,73 @@ async function checkApiHealth() {
     },
     {
       name: "Step 2 IDP Extraction (Azure AI Document Intelligence)",
-      status: idpOk ? "Configured (" + (data.idp_provider || "Azure DI") + ")" : "Key Missing",
-      badge: idpOk ? "badge-green" : "badge-yellow",
-      healthy: idpOk,
+      status: idpOperational ? "Operational" : idpConfigured ? "Configured (Unverified)" : "Key Missing",
+      badge: idpOperational ? "badge-green" : idpConfigured ? "badge-yellow" : "badge-red",
+      healthy: idpOperational,
       checked_at: nowIso,
-      detail: idpOk
-        ? "Extracts structured ID fields and authenticity confidence via prebuilt-idDocument"
-        : "Add AZURE_DI_ENDPOINT and AZURE_DI_KEY in Vercel Environment Variables"
+      detail: idpOperational
+        ? "Backend confirms Azure DI endpoint responding"
+        : idpConfigured
+          ? "AZURE_DI_ENDPOINT and AZURE_DI_KEY present; operational status not verified"
+          : "Add AZURE_DI_ENDPOINT and AZURE_DI_KEY in Vercel Environment Variables"
     },
     {
-      name: "Step 4 LLM Reasoning & Polite Remarks (OpenAI GPT-5.4)",
-      status: openaiConfigured ? "Configured (" + (data.openai_model || "gpt-5.4") + ")" : "Key Missing",
-      badge: openaiConfigured ? "badge-green" : "badge-yellow",
-      healthy: openaiConfigured,
+      name: "Step 4 LLM Reasoning & Polite Remarks (OpenAI)",
+      status: openaiOperational ? "Operational" : openaiConfigured ? "Configured (Unverified)" : "Key Missing",
+      badge: openaiOperational ? "badge-green" : openaiConfigured ? "badge-yellow" : "badge-red",
+      healthy: openaiOperational,
       checked_at: nowIso,
-      detail: openaiConfigured
-        ? "Evaluates masked NLP-validated JSON for findings, recommendations, and polite customer remarks"
-        : "Add OPENAI_API_KEY and OPENAI_MODEL=gpt-5.4 in Vercel Environment Variables"
+      detail: openaiOperational
+        ? "Backend confirms OpenAI API responding"
+        : openaiConfigured
+          ? "OPENAI_API_KEY present; operational status not verified"
+          : "Add OPENAI_API_KEY in Vercel Environment Variables"
     },
     {
       name: "Dynamsoft Document Normalizer",
-      status: data.dynamsoft_configured ? "License configured" : "Server license missing",
-      badge: data.dynamsoft_configured ? "badge-green" : "badge-yellow",
-      healthy: Boolean(data.dynamsoft_configured),
-      checked_at: data.dynamsoft_configured ? nowIso : "",
-      detail: data.dynamsoft_configured
-        ? "Prepares a separate reading copy with crop, perspective correction, and lighting adjustments. License activation is confirmed during screening."
-        : "Add DYNAMSOFT_SERVER_LICENSE for Python. The original photo goes to extraction while the normalizer is unavailable."
+      status: dynamsoftOperational ? "Operational" : dynamsoftConfigured ? "License Configured (Unverified)" : "Server License Missing",
+      badge: dynamsoftOperational ? "badge-green" : dynamsoftConfigured ? "badge-yellow" : "badge-red",
+      healthy: dynamsoftOperational,
+      checked_at: dynamsoftOperational ? nowIso : "",
+      detail: dynamsoftOperational
+        ? "Backend confirms Dynamsoft license active"
+        : dynamsoftConfigured
+          ? "DYNAMSOFT_SERVER_LICENSE present; operational status not verified"
+          : "Add DYNAMSOFT_SERVER_LICENSE for Python. The original photo goes to extraction while the normalizer is unavailable."
     },
     {
       name: "Google reCAPTCHA v2 Security (SiteVerify)",
-      status: recaptchaOk ? "Protected" : "Client Key Only",
-      badge: recaptchaOk ? "badge-green" : "badge-yellow",
-      healthy: recaptchaOk,
+      status: recaptchaOperational ? "Operational" : recaptchaConfigured ? "Configured (Unverified)" : "Client Key Only",
+      badge: recaptchaOperational ? "badge-green" : recaptchaConfigured ? "badge-yellow" : "badge-yellow",
+      healthy: recaptchaOperational,
       checked_at: nowIso,
-      detail: recaptchaOk
-        ? "Checkbox Site Key active with server-side SiteVerify secret validation"
-        : "Add RECAPTCHA_SECRET_KEY in Vercel Environment Variables for server-side validation"
+      detail: recaptchaOperational
+        ? "Backend confirms SiteVerify secret working"
+        : recaptchaConfigured
+          ? "RECAPTCHA_SECRET_KEY present; operational status not verified"
+          : "Add RECAPTCHA_SECRET_KEY in Vercel Environment Variables for server-side validation"
     },
     {
       name: "LocationIQ + OpenStreetMap Geocoding",
-      status: locationIqOk ? "Configured" : "Location service key missing",
-      badge: locationIqOk ? "badge-green" : "badge-yellow",
-      healthy: locationIqOk,
+      status: locationIqConfigured ? "Configured (Primary)" : "Nominatim Fallback",
+      badge: locationIqConfigured ? "badge-yellow" : "badge-blue",
+      healthy: locationIqConfigured,
       checked_at: nowIso,
-      detail: locationIqOk
-        ? "Primary LocationIQ geocoding with automatic Nominatim fallback on Leaflet.js map"
-        : "Using OpenStreetMap Nominatim reverse geocoding"
+      detail: locationIqConfigured
+        ? "LOCATIONIQ_API_KEY present; using LocationIQ as primary with Nominatim fallback"
+        : "Using OpenStreetMap Nominatim reverse geocoding (no LocationIQ key)"
     },
     {
       name: "PIGEM Support Services Email Engine",
-      status: smtpOk ? "Online" : (pyOk ? "Env Missing" : "Unreachable"),
-      badge: smtpOk ? "badge-green" : "badge-red",
-      healthy: smtpOk,
+      status: smtpOperational ? "Operational" : smtpConfigured ? "Configured (Unverified)" : (pyOk ? "Env Missing" : "Endpoint Unreachable"),
+      badge: smtpOperational ? "badge-green" : smtpConfigured ? "badge-yellow" : "badge-red",
+      healthy: smtpOperational,
       checked_at: nowIso,
-      detail: smtpOk
-        ? "Connected via /api/notify (Gmail SMTP Notification Engine)"
-        : "Configure SMTP_USER and SMTP_PASSWORD in Vercel Environment Variables"
+      detail: smtpOperational
+        ? "Backend confirms Gmail SMTP delivering"
+        : smtpConfigured
+          ? "SMTP_USER and SMTP_PASSWORD present; operational status not verified"
+          : "Configure SMTP_USER and SMTP_PASSWORD in Vercel Environment Variables"
     },
     {
       name: "Supabase Cloud (PostgreSQL + Storage)",
@@ -281,19 +347,26 @@ function getPasswordResetRequests() {
 
 function setAccountSubTab(sub) {
   activeAccountSubTab = sub;
-  var subs = ["all", "agent", "manager", "customer", "requests"];
+  var subs = ["all", "agent", "manager", "customer", "requests", "archived"];
   for (var i = 0; i < subs.length; i++) {
     var b = document.getElementById("acc-sub-" + subs[i]);
     if (b) b.classList.toggle("active", subs[i] === sub);
   }
   var isReq = sub === "requests";
-  var tb = document.getElementById("acc-search-toolbar");
+  var isArchived = sub === "archived";
+  var tb = document.getElementById("acc-toolbar");
   var tp = document.getElementById("acc-table-panel");
   var rp = document.getElementById("acc-requests-panel");
-  if (tb) tb.classList.toggle("hidden", isReq);
-  if (tp) tp.classList.toggle("hidden", isReq);
+  var ap = document.getElementById("acc-archived-panel");
+  if (tb) tb.classList.toggle("hidden", isReq || isArchived);
+  if (tp) tp.classList.toggle("hidden", isReq || isArchived);
   if (rp) rp.classList.toggle("hidden", !isReq);
+  if (ap) ap.classList.toggle("hidden", !isArchived);
   renderAdminUsers();
+}
+
+function setAccountTab(tab) {
+  setAccountSubTab(tab);
 }
 
 function getAdminHeaderAccounts(matches) {
@@ -317,7 +390,7 @@ function renderAdminUsers() {
   var cntCust = adminUsers.filter(function (u) { return u.role === "customer"; }).length;
   var reqs = getPasswordResetRequests();
 
-  var cMap = { all: cntAll, agent: cntAg, manager: cntMgr, customer: cntCust, requests: reqs.length };
+  var cMap = { all: cntAll, agent: cntAg, manager: cntMgr, customer: cntCust, requests: reqs.length, archived: "N/A" };
   Object.keys(cMap).forEach(function (k) {
     var el = document.getElementById("acc-cnt-" + k);
     if (el) el.textContent = cMap[k];
@@ -352,7 +425,22 @@ function renderAdminUsers() {
     return;
   }
 
+  if (activeAccountSubTab === "archived") {
+    renderArchivedAccounts();
+    return;
+  }
+
   renderAccountDirectory();
+}
+
+function renderArchivedAccounts() {
+  const body = document.getElementById("admin-archived-body");
+  const pager = document.getElementById("acc-archived-pager");
+  if (!body) return;
+
+  // Archive data requires Batch 2 soft-delete implementation
+  body.innerHTML = '<tr><td colspan="5" class="muted">Archived accounts data unavailable. Requires Batch 2 soft-delete implementation with deleted_at tracking.</td></tr>';
+  if (pager) pager.querySelector('p').textContent = "Data unavailable — Batch 2 dependency";
 }
 
 const accountDirectoryState = {page: 0, key: "", preference: ""};
@@ -1200,37 +1288,31 @@ async function adminSendTestEmail() {
 
   try {
     var res;
+    var sampleOtp = "123456"; // Fixed fictional OTP for preview consistency
+    var sampleApp = { name: "Plan 1400", speed: "300 Mbps", price: 1400 };
+    var sampleAddress = "Blk 42 Lot 19 Tokya St., Summerwind Village M., Brgy. Burol Main, Dasmariñas City, Cavite";
+    var sampleStatus = { status: "pending", code: "849201" };
+    var samplePlans = [
+      { name: "Red Fiber 100", speed: "100 Mbps", price: "₱1,699" },
+      { name: "Red Fiber 200", speed: "200 Mbps", price: "₱2,199" }
+    ];
+
     if (type === "otp") {
-      var sampleOtp = String(Math.floor(100000 + Math.random() * 900000));
-      res = await apiSendOtpEmail(to, sampleOtp, "Admin Security Test", "Admin", "VSCF");
+      // Use random OTP for actual sending, fixed for preview
+      var liveOtp = String(Math.floor(100000 + Math.random() * 900000));
+      res = await apiSendOtpEmail(to, liveOtp, "Admin Security Test", "Admin", "VSCF");
     } else if (type === "application_confirmation") {
-      res = await apiSendApplicationConfirmationEmail(
-        to,
-        "Juan Dela Cruz",
-        "PF-20261021-0001",
-        { name: "Plan 1400", speed: "300", price: 1400 },
-        "Blk 42 Lot 19 Tokya St., Summerwind Village M., Brgy. Burol Main, Dasmariñas City, Cavite",
-        { status: "pending", code: "849201" }
-      );
+      res = await apiSendApplicationConfirmationEmail(to, "Juan Dela Cruz", "PF-20261021-0001", sampleApp, sampleAddress, sampleStatus);
     } else if (type === "correction_notice") {
       res = await apiSendCorrectionEmail(to, "Juan Dela Cruz", "PF-20261021-0001", "The name entered on your application form does not match the name printed on your Valid ID.");
     } else if (type === "status_update") {
       res = await apiSendStatusEmail(to, "Juan Dela Cruz", "PF-20261021-0001", "Approved", "Your application has been approved by the provider.");
     } else if (type === "promotional") {
-      res = await apiSendPromotionalEmail(
-        to,
-        "Juan Dela Cruz",
-        "Exclusive Fiber Speed Boost for Cavite Residents",
-        "Upgrade your plan today and experience seamless fiber internet with zero lock-in period fees.",
-        [
-          { name: "Red Fiber 100", speed: "100 Mbps", price: "₱1,699" },
-          { name: "Red Fiber 200", speed: "200 Mbps", price: "₱2,199" }
-        ]
-      );
+      res = await apiSendPromotionalEmail(to, "Juan Dela Cruz", "Exclusive Fiber Speed Boost for Cavite Residents", "Upgrade your plan today and experience seamless fiber internet with zero lock-in period fees.", samplePlans);
     }
 
     if (res && res.sent) {
-      showMsg("test-email-msg", "ok", "Email delivered via PIGEM Support Services to " + to + "! Check inbox (and Spam folder).");
+      showMsg("test-email-msg", "ok", "Email accepted by provider for delivery to " + to + ". Check inbox (and Spam folder). Provider acceptance ≠ confirmed inbox delivery.");
     } else if (res && res.offline) {
       showMsg("test-email-msg", "error", "Cloud FastAPI email endpoint (/api/notify) is currently unreachable. Please check Vercel deployment status.");
     } else {
@@ -1243,6 +1325,63 @@ async function adminSendTestEmail() {
     btn.textContent = "Send Live Email";
   }
 }
+
+function updateEmailPreview() {
+  const type = document.getElementById("test-email-type")?.value || "otp";
+  const preview = document.getElementById("email-preview");
+  const subjectEl = document.getElementById("email-preview-subject");
+  const bodyEl = document.getElementById("email-preview-body");
+  if (!preview || !subjectEl || !bodyEl) return;
+
+  // Fictional sample data for preview
+  const sampleOtp = "123456";
+  const sampleApp = { name: "Plan 1400", speed: "300 Mbps", price: 1400 };
+  const sampleAddress = "Blk 42 Lot 19 Tokya St., Summerwind Village M., Brgy. Burol Main, Dasmariñas City, Cavite";
+  const sampleStatus = { status: "pending", code: "849201" };
+  const samplePlans = [
+    { name: "Red Fiber 100", speed: "100 Mbps", price: "₱1,699" },
+    { name: "Red Fiber 200", speed: "200 Mbps", price: "₱2,199" }
+  ];
+
+  let subject = "";
+  let body = "";
+
+  switch (type) {
+    case "otp":
+      subject = "Your 6-Digit Security Code (Valid for 5 Minutes)";
+      body = "[PREVIEW — Fictional Data]\nHi Customer Name,\n\nYour verification code is: " + sampleOtp + "\n\nThis code expires in 5 minutes. Do not share it with anyone.\n\n— PIGEM Support Services";
+      break;
+    case "application_confirmation":
+      subject = "Application Confirmation — PF-20261021-0001";
+      body = "[PREVIEW — Fictional Data]\nHi Juan Dela Cruz,\n\nThank you for your application (Ref: PF-20261021-0001).\n\nPlan: " + sampleApp.name + " (" + sampleApp.speed + " — ₱" + sampleApp.price + "/mo)\nAddress: " + sampleAddress + "\n\nYour activation code: " + sampleStatus.code + "\nStatus: " + sampleStatus.status + "\n\nWe'll notify you once your application is processed.\n\n— PIGEM Support Services";
+      break;
+    case "correction_notice":
+      subject = "Correction Required — PF-20261021-0001";
+      body = "[PREVIEW — Fictional Data]\nHi Juan Dela Cruz,\n\nWe need to correct information on your application (Ref: PF-20261021-0001).\n\nIssue: The name entered on your application form does not match the name printed on your Valid ID.\n\nPlease log in to your account and update the information.\n\n— PIGEM Support Services";
+      break;
+    case "status_update":
+      subject = "Application Status Update — PF-20261021-0001";
+      body = "[PREVIEW — Fictional Data]\nHi Juan Dela Cruz,\n\nYour application (Ref: PF-20261021-0001) has been Approved.\n\nDetails: Your application has been approved by the provider.\n\n— PIGEM Support Services";
+      break;
+    case "promotional":
+      subject = "Exclusive Fiber Speed Boost for Cavite Residents";
+      body = "[PREVIEW — Fictional Data]\nHi Juan Dela Cruz,\n\nUpgrade your plan today and experience seamless fiber internet with zero lock-in period fees.\n\nAvailable plans:\n" + samplePlans.map(p => "• " + p.name + " — " + p.speed + " — " + p.price).join("\n") + "\n\n— PIGEM Support Services";
+      break;
+  }
+
+  subjectEl.textContent = "Subject: " + subject;
+  bodyEl.textContent = body;
+  preview.style.display = "block";
+}
+
+// Initialize preview on template change
+document.addEventListener("DOMContentLoaded", () => {
+  const typeSelect = document.getElementById("test-email-type");
+  if (typeSelect) {
+    typeSelect.addEventListener("change", updateEmailPreview);
+    updateEmailPreview(); // Initial preview
+  }
+});
 document.addEventListener("DOMContentLoaded", () => {
   const button = document.getElementById("worker-refresh");
   if (!button) return;
@@ -1272,3 +1411,400 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 });
+
+// F-04 Screening — UI handlers
+let activeScreeningTab = "queue";
+
+async function adminToggleScreening() {
+  const btn = document.getElementById("btn-screening-toggle");
+  const label = document.getElementById("screening-toggle-label");
+  if (!btn || !label) return;
+
+  const currentState = isAiEnabled();
+  const newState = !currentState;
+  const action = newState ? "enable" : "disable";
+
+  if (!confirm("Are you sure you want to " + action + " AI-assisted screening? This affects all new application intake.")) {
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Saving...";
+
+  try {
+    // Use existing backend contract: setAiEnabled() persists to system settings
+    await setAiEnabled(newState);
+
+    // Update UI to reflect actual state
+    const actualState = isAiEnabled();
+    label.className = "state-pill is-" + (actualState ? "on" : "off");
+    label.textContent = "Screening: " + (actualState ? "Enabled" : "Disabled");
+    btn.textContent = actualState ? "Disable Screening" : "Enable Screening";
+    btn.className = actualState ? "btn btn-sm btn-red" : "btn btn-sm btn-primary";
+
+    // Also update overview metric
+    const stAiEl = document.getElementById("st-ai");
+    if (stAiEl) stAiEl.textContent = actualState ? "ON" : "OFF";
+
+    showAlert("Screening Toggled", "AI-assisted screening is now " + (actualState ? "enabled" : "disabled") + ".", "good");
+  } catch (err) {
+    showAlert("Toggle Failed", err.message || "Could not change screening state.", "bad");
+    btn.disabled = false;
+    btn.textContent = currentState ? "Disable Screening" : "Enable Screening";
+  }
+}
+
+function setScreeningTab(tab) {
+  const tabs = ["queue", "complete", "incomplete", "auto"];
+  for (let i = 0; i < tabs.length; i++) {
+    const btn = document.querySelector("[data-screening-tab='" + tabs[i] + "']");
+    if (btn) btn.classList.toggle("active", tabs[i] === tab);
+  }
+  activeScreeningTab = tab;
+  // Single panel in HTML - filter data based on active tab
+  renderScreeningQueue();
+}
+
+function renderScreeningQueue() {
+  const panel = document.getElementById("screening-queue-panel");
+  if (!panel) return;
+
+  const query = (document.getElementById("screening-search") || {}).value || "";
+  const subpanel = (document.getElementById("screening-subpanel") || {}).value || "submitted";
+  const status = (document.getElementById("screening-status") || {}).value || "all";
+  const size = parseInt((document.getElementById("screening-size") || {}).value) || 12;
+
+  if (!window.screeningQueueState) window.screeningQueueState = { page: 0, key: "" };
+  const state = window.screeningQueueState;
+  const key = JSON.stringify([activeScreeningTab, query, subpanel, status, size]);
+  if (state.key !== key) { state.key = key; state.page = 0; }
+
+  const labels = { queued: "Waiting", running: "In progress", completed: "Check completed", failed: "Manual review needed", unknown: "No background status" };
+  const filtered = adminApps.filter(app => {
+    const bg = app.screening?.background_state || "unknown";
+    const hasCorrection = Boolean(app.has_correction);
+
+    // Filter by active tab
+    if (activeScreeningTab === "queue" && !["queued", "running"].includes(bg)) return false;
+    if (activeScreeningTab === "complete" && bg !== "completed") return false;
+    if (activeScreeningTab === "incomplete" && bg !== "failed") return false;
+    if (activeScreeningTab === "auto" && !app.screening?.auto_correction) return false;
+
+    if (status !== "all" && bg !== status) return false;
+    // Submitted = original submissions (not yet resubmitted after correction)
+    // Resubmitted = customer has resubmitted after correction (has_correction === true)
+    if (subpanel === "submitted" && hasCorrection) return false;
+    if (subpanel === "resubmitted" && !hasCorrection) return false;
+    const searchText = [app.reference_no, app.ref_no, app.full_name, app.plan_name, app.status, bg].join(" ").toLowerCase();
+    return searchText.includes(query.toLowerCase());
+  });
+
+  const page = paginateAdminRecords("screening-pager", state, filtered, adminApps.length, size, renderScreeningQueue);
+
+  if (!page.length) {
+    panel.innerHTML = '<p class="muted small">No applications match these filters.</p>';
+    return;
+  }
+
+  const rows = page.map(app => {
+    const bg = app.screening?.background_state || "unknown";
+    const badge = labels[bg] ? '<span class="badge badge-' + (bg === "failed" ? "amber" : bg === "completed" ? "green" : bg === "running" ? "blue" : "gray") + '">' + labels[bg] + '</span>' : '<span class="badge badge-gray">No background status</span>';
+    const hasCorrection = Boolean(app.has_correction);
+    const correctionBadge = hasCorrection ? ' <span class="badge badge-blue">Resubmitted</span>' : '';
+    return '<div class="card" style="padding:10px; margin-bottom:8px">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">' +
+        '<div><strong>' + escapeHtml(app.reference_no || app.ref_no || "—") + '</strong> · ' + escapeHtml(app.full_name || "—") + correctionBadge + '</div>' +
+        '<div>' + badge + '</div>' +
+      '</div>' +
+      '<div class="muted small" style="margin-top:4px">' +
+        escapeHtml(app.plan_name || "—") + ' · ' + formatDate(app.created_at) +
+        (app.screening?.background_state ? ' · <button type="button" class="btn btn-outline btn-xs" onclick="openScreeningDetail(\'' + escapeHtml(app.id) + '\')">View details</button>' : '') +
+      '</div>' +
+    '</div>';
+  }).join("");
+
+  panel.innerHTML = rows;
+}
+
+function refreshScreeningQueue() {
+  if (typeof refreshAdminData === "function") refreshAdminData();
+  else renderScreeningQueue();
+}
+
+function openScreeningDetail(appId) {
+  const app = adminApps.find(a => a.id === appId);
+  if (!app) return;
+  const bg = app.screening?.background_state || "unknown";
+  const labels = { queued: "Waiting", running: "In progress", completed: "Check completed", failed: "Manual review needed" };
+  openPopup('<section class="account-panel"><h2>' + escapeHtml(app.reference_no || app.ref_no) + '</h2>' +
+    '<dl class="directory-details"><dt>Applicant</dt><dd>' + escapeHtml(app.full_name) + '</dd>' +
+    '<dt>Plan</dt><dd>' + escapeHtml(app.plan_name) + '</dd>' +
+    '<dt>Status</dt><dd>' + escapeHtml(app.status) + '</dd>' +
+    '<dt>Screening State</dt><dd>' + escapeHtml(labels[bg] || bg) + '</dd>' +
+    (app.screening?.notes ? '<dt>Notes</dt><dd>' + escapeHtml(app.screening.notes) + '</dd>' : '') +
+    '</dl></section>', {closeOnEscape: true});
+}
+
+function openMaintenanceGuide() {
+  openPopup('<section class="account-panel"><h2>Maintenance Guide</h2>' +
+    '<p class="muted small" style="margin-bottom:12px">Content management and intake control for the PIGEM public website.</p>' +
+    '<h3>Draft → Publish → Pause/Resume</h3>' +
+    '<ul class="small" style="line-height:1.8; margin-left:16px">' +
+    '<li><b>Draft</b> — Edit content privately. Only admins see drafts.</li>' +
+    '<li><b>Publish</b> — Content goes live on the public site immediately.</li>' +
+    '<li><b>Pause/Resume</b> — Stop or restart new application intake without affecting content.</li>' +
+    '</ul>' +
+    '<h3>Section Types</h3>' +
+    '<ul class="small" style="line-height:1.8; margin-left:16px">' +
+    '<li><b>Hero</b> — Main banner with headline and call-to-action.</li>' +
+    '<li><b>Plans</b> — Fiber internet plan cards (speed, price, features).</li>' +
+    '<li><b>FAQ</b> — Expandable questions and answers.</li>' +
+    '<li><b>Contact</b> — Office locations, hours, and contact form.</li>' +
+    '</ul>' +
+    '<p class="muted small" style="margin-top:12px">All timestamps use Philippine time (Asia/Manila).</p></section>',
+    {closeOnEscape: true, wide: true});
+}
+
+function openScreeningGuide() {
+  openPopup('<section class="account-panel"><h2>Screening Architecture</h2>' +
+    '<p class="muted small" style="margin-bottom:12px">Current implementation (Batch 1) — frontend presentation only. Batch 2 will wire backend pipeline.</p>' +
+    '<h3>Current Pipeline (Implemented)</h3>' +
+    '<ul class="small" style="line-height:1.8; margin-left:16px">' +
+    '<li><b>Quality Assessment</b> — Image quality gate (blur, glare, crop) using configured vision model.</li>' +
+    '<li><b>Enhancement</b> — Dynamsoft Document Normalizer prepares a reading copy with perspective correction and lighting adjustment (when license available).</li>' +
+    '<li><b>OCR / IDP</b> — Azure AI Document Intelligence (prebuilt-idDocument) extracts structured ID fields and confidence scores.</li>' +
+    '<li><b>NLP Validation</b> — Rule-based checks on extracted fields (format, consistency, cross-field).</li>' +
+    '<li><b>LLM Summary</b> — GPT-5.4 evaluates masked JSON for findings, recommendations, and polite customer remarks.</li>' +
+    '</ul>' +
+    '<h3>Planned Batch 2 Enhancements</h3>' +
+    '<ul class="small" style="line-height:1.8; margin-left:16px">' +
+    '<li>Auto-correction triggers for specific field mismatches (name, address, birth date).</li>' +
+    '<li>Agent review queue with side-by-side original/enhanced document view.</li>' +
+    '<li>Screening toggle persisted to database with audit trail.</li>' +
+    '<li>Detailed stage timing and failure diagnostics per application.</li>' +
+    '</ul>' +
+    '<p class="muted small" style="margin-top:12px">No document authenticity verification is performed. Confidence scores reflect extraction quality, not document validity.</p></section>',
+    {closeOnEscape: true, wide: true});
+}
+
+// F-05 APIs — Panel switching and health checks
+function setApiPanel(panel) {
+  const panels = ["screening", "form", "notifications", "workers"];
+  for (let i = 0; i < panels.length; i++) {
+    const btn = document.querySelector("[data-api-panel='" + panels[i] + "']");
+    if (btn) btn.classList.toggle("active", panels[i] === panel);
+    const el = document.getElementById("api-panel-" + panels[i]);
+    if (el) el.classList.toggle("hidden", panels[i] !== panel);
+  }
+}
+
+function setNotifPanel(panel) {
+  const panels = ["gmail", "sms"];
+  for (let i = 0; i < panels.length; i++) {
+    const btn = document.querySelector("[data-notif-panel='" + panels[i] + "']");
+    if (btn) btn.classList.toggle("active", panels[i] === panel);
+    const el = document.getElementById("notif-panel-" + panels[i]);
+    if (el) el.classList.toggle("hidden", panels[i] !== panel);
+  }
+}
+
+async function runScreeningHealthCheck(component) {
+  const box = document.getElementById("screening-api-health");
+  if (!box) return;
+
+  const button = event?.target;
+  if (button) button.disabled = true;
+
+  try {
+    const data = await apiCheckHealth();
+    let configured = false;
+    let operational = false;
+    let detail = "";
+
+    switch (component) {
+      case "fastapi":
+        configured = Boolean(data?.api);
+        operational = configured;
+        detail = configured ? "FastAPI server responding" : "FastAPI unreachable";
+        break;
+      case "openai":
+        configured = Boolean(data?.openai);
+        operational = Boolean(data?.openai_operational);
+        detail = operational
+          ? "Backend confirms OpenAI API responding"
+          : configured
+            ? "OPENAI_API_KEY present; operational status not verified"
+            : "OpenAI key missing";
+        break;
+      case "azure-ocr":
+        configured = Boolean(data?.idp);
+        operational = Boolean(data?.idp_operational);
+        detail = operational
+          ? "Backend confirms Azure DI endpoint responding"
+          : configured
+            ? "AZURE_DI_ENDPOINT and AZURE_DI_KEY present; operational status not verified"
+            : "Azure DI key missing";
+        break;
+      case "dynamsoft":
+        configured = Boolean(data?.dynamsoft_configured);
+        operational = Boolean(data?.dynamsoft_operational);
+        detail = operational
+          ? "Backend confirms Dynamsoft license active"
+          : configured
+            ? "DYNAMSOFT_SERVER_LICENSE present; operational status not verified"
+            : "Dynamsoft server license missing";
+        break;
+      case "image-processing":
+        configured = Boolean(data?.image_processing);
+        operational = configured;
+        detail = configured ? "Image processing pipeline active" : "Image processing not configured";
+        break;
+    }
+
+    const badge = operational ? "badge-green" : configured ? "badge-yellow" : "badge-red";
+    const statusText = operational ? "Operational" : configured ? "Configured (Unverified)" : "Needs Attention";
+    box.innerHTML = '<div class="card" style="background:var(--soft)">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">' +
+        '<b>' + escapeHtml(component.replace(/-/g, " ").toUpperCase()) + '</b>' +
+        '<span class="badge ' + badge + '">' + escapeHtml(statusText) + '</span>' +
+      '</div>' +
+      '<div class="muted" style="font-size:12px">' + escapeHtml(detail) + '</div>' +
+      '</div>' + box.innerHTML;
+
+    while (box.children.length > 5) box.removeChild(box.lastChild);
+  } catch (err) {
+    box.innerHTML = '<div class="card" style="background:var(--soft)"><div class="muted small">Error: ' + escapeHtml(err.message) + '</div></div>' + box.innerHTML;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function runFormHealthCheck(component) {
+  const box = document.getElementById("form-api-health");
+  if (!box) return;
+
+  const button = event?.target;
+  if (button) button.disabled = true;
+
+  try {
+    const data = await apiCheckHealth();
+    let configured = false;
+    let operational = false;
+    let detail = "";
+
+    switch (component) {
+      case "location":
+        configured = Boolean(CONFIG.LOCATIONIQ_API_KEY);
+        operational = false; // No backend health check for LocationIQ
+        detail = configured
+          ? "LOCATIONIQ_API_KEY present; using LocationIQ as primary with Nominatim fallback (operational status not verified)"
+          : "LocationIQ key missing; using OpenStreetMap Nominatim fallback";
+        break;
+      case "recaptcha":
+        configured = Boolean(data?.recaptcha);
+        operational = Boolean(data?.recaptcha_operational);
+        detail = operational
+          ? "Backend confirms SiteVerify secret working"
+          : configured
+            ? "RECAPTCHA_SECRET_KEY present; operational status not verified"
+            : "reCAPTCHA secret key missing";
+        break;
+    }
+
+    const badge = operational ? "badge-green" : configured ? "badge-yellow" : "badge-red";
+    const statusText = operational ? "Operational" : configured ? "Configured (Unverified)" : "Missing";
+    box.innerHTML = '<div class="card" style="background:var(--soft)">' +
+      '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">' +
+        '<b>' + escapeHtml(component.replace(/-/g, " ").toUpperCase()) + '</b>' +
+        '<span class="badge ' + badge + '">' + escapeHtml(statusText) + '</span>' +
+      '</div>' +
+      '<div class="muted" style="font-size:12px">' + escapeHtml(detail) + '</div>' +
+      '</div>' + box.innerHTML;
+
+    while (box.children.length > 5) box.removeChild(box.lastChild);
+  } catch (err) {
+    box.innerHTML = '<div class="card" style="background:var(--soft)"><div class="muted small">Error: ' + escapeHtml(err.message) + '</div></div>' + box.innerHTML;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function refreshSmsMonitor() {
+  const summary = document.getElementById("sms-summary");
+  const history = document.getElementById("sms-history-body");
+  const result = document.getElementById("sms-result");
+  const button = event?.target;
+
+  if (button) button.disabled = true;
+  if (summary) summary.textContent = "Loading SMS monitor...";
+  if (history) history.innerHTML = '<tr><td colspan="6" class="muted">Loading...</td></tr>';
+  if (result) result.textContent = "";
+
+  try {
+    const data = await securedContent("admin/sms-monitor");
+    // data: { summary: {sent, failed, pending}, history: [{notification, recipient, time, status, warning, tracking}] }
+
+    if (summary && data?.summary) {
+      summary.innerHTML = '<div class="card" style="background:var(--soft)"><b>Sent:</b> ' + (data.summary.sent || 0) + '</div>' +
+        '<div class="card" style="background:var(--soft)"><b>Failed:</b> ' + (data.summary.failed || 0) + '</div>' +
+        '<div class="card" style="background:var(--soft)"><b>Pending:</b> ' + (data.summary.pending || 0) + '</div>';
+    }
+
+    if (history && data?.history) {
+      if (data.history.length === 0) {
+        history.innerHTML = '<tr><td colspan="6" class="muted">No SMS history available.</td></tr>';
+      } else {
+        history.innerHTML = data.history.map(h =>
+          '<tr><td>' + escapeHtml(h.notification || "—") + '</td>' +
+          '<td>' + escapeHtml(h.recipient || "—") + '</td>' +
+          '<td>' + formatDate(h.time) + '</td>' +
+          '<td><span class="badge badge-' + (h.status === "sent" ? "green" : h.status === "failed" ? "red" : "amber") + '">' + escapeHtml(h.status || "—") + '</span></td>' +
+          '<td>' + escapeHtml(h.warning || "—") + '</td>' +
+          '<td>' + escapeHtml(h.tracking || "—") + '</td></tr>'
+        ).join("");
+      }
+    }
+
+    if (result) result.textContent = "SMS monitor refreshed at " + new Date().toLocaleTimeString();
+  } catch (err) {
+    if (summary) summary.textContent = "SMS monitor unavailable";
+    if (history) history.innerHTML = '<tr><td colspan="6" class="muted">Could not load SMS data: ' + escapeHtml(err.message) + '</td></tr>';
+    if (result) result.textContent = "Error: " + err.message;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function refreshWorkerDiagnostics() {
+  const box = document.getElementById("worker-diagnostics");
+  const button = event?.target;
+
+  if (button) button.disabled = true;
+  if (box) box.textContent = "Loading worker diagnostics...";
+
+  try {
+    const {screening, notifications, delivery, runs} = await securedContent("admin/workers");
+    const formatTime = value => value ? contentTime(value) : "No event recorded";
+
+    const lastRun = worker => worker
+      ? `Last run: ${formatTime(worker.last_run)} (${worker.outcome}). Last error: ${formatTime(worker.last_error)}.`
+      : "No worker run recorded.";
+
+    if (box) {
+      box.innerHTML = [
+        '<div class="card" style="background:var(--soft)"><b>Screening Worker</b><br>' +
+        screening.pending + " queued, " + screening.active + " active, " + screening.stale + " stale, " + screening.failed + " failed.<br>" +
+        "Last completed: " + formatTime(screening.last_success) + ". " + lastRun(runs.screening) + '</div>',
+        '<div class="card" style="background:var(--soft)"><b>Notifications Worker</b><br>' +
+        notifications.pending + " waiting, " + notifications.active + " active, " + notifications.stale + " stale, " + notifications.unknown + " unknown.<br>" +
+        "Last finished: " + formatTime(notifications.last_finished) + ". " + lastRun(runs.notifications) + '</div>',
+        '<div class="card" style="background:var(--soft)"><b>External Delivery</b><br>' +
+        delivery.failed + " failed. Last accepted: " + formatTime(delivery.last_accepted) + ". " + lastRun(runs.delivery) + '</div>'
+      ].join("");
+    }
+  } catch (err) {
+    if (box) box.textContent = "Worker diagnostics unavailable: " + err.message;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}

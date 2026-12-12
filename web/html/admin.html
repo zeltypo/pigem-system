@@ -29,13 +29,13 @@
         <span class="portal-nav-label" data-icon="tools">System Operations</span><span class="chev" aria-hidden="true"></span>
       </button>
       <div id="nav-group-operations" class="nav-sub hidden">
-        <button id="nav-maintenance" data-nav-label="Website Publishing and Maintenance" data-nav-target="maintenance" onclick="showTab('maintenance')">
+        <button id="nav-maintenance" data-nav-label="Maintenance" data-nav-target="maintenance" onclick="showTab('maintenance')">
           <span class="portal-nav-label" data-icon="tools">Maintenance</span>
         </button>
-        <button id="nav-ai" data-nav-label="AI Screening Control" data-nav-target="ai" onclick="showTab('ai')">
-          <span class="portal-nav-label" data-icon="screening">AI</span>
+        <button id="nav-screening" data-nav-label="Screening" data-nav-target="screening" onclick="showTab('screening')">
+          <span class="portal-nav-label" data-icon="screening">Screening</span>
         </button>
-        <button id="nav-apis" data-nav-label="APIs and Services" data-nav-target="apis" onclick="showTab('apis')">
+        <button id="nav-apis" data-nav-label="APIs" data-nav-target="apis" onclick="showTab('apis')">
           <span class="portal-nav-label" data-icon="plug">APIs</span>
         </button>
       </div>
@@ -82,8 +82,8 @@
             <div class="overview-metrics">
               <button type="button" class="overview-metric" onclick="openAdminOverviewAccounts()"><span>User accounts</span><strong id="st-users">—</strong></button>
               <button type="button" class="overview-metric" onclick="openAdminOverviewApplications()"><span>Applications</span><strong id="st-apps">—</strong></button>
-              <button type="button" class="overview-metric" onclick="showTab('ai')"><span>Screening configuration</span><strong id="st-ai">—</strong></button>
-              <button type="button" class="overview-metric" onclick="showTab('maintenance')"><span>Maintenance mode</span><strong id="st-maint">—</strong></button>
+              <button type="button" class="overview-metric" onclick="showTab('screening')"><span>Screening</span><strong id="st-ai">—</strong></button>
+              <button type="button" class="overview-metric" onclick="showTab('maintenance')"><span>Maintenance</span><strong id="st-maint">—</strong></button>
             </div>
             <section class="card overview-panel">
               <div class="overview-panel-head"><div><h2>Screening status</h2><p class="muted small">Current application counts</p></div></div>
@@ -100,11 +100,11 @@
           </div>
           <aside class="overview-widgets" aria-label="Overview widgets">
             <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
-              <div class="overview-panel-head"><h2>Calendar</h2></div>
+              <div class="overview-panel-head"><h2>Calendar</h2><p class="muted small">Philippine time (Asia/Manila)</p></div>
               <div data-calendar-compact></div>
             </section>
             <section class="card overview-panel">
-              <div class="overview-panel-head"><div><h2>Service checks</h2><p class="muted small">Latest reported check results</p></div><button type="button" class="link-btn" onclick="showTab('apis')">View services</button></div>
+              <div class="overview-panel-head"><h2>Service checks</h2></div>
               <div id="admin-services-overview"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </aside>
@@ -127,88 +127,190 @@
       </section>
 
       <section id="tab-maintenance" class="hidden">
+        <div class="card" style="margin-bottom:16px">
+          <div class="row between" style="align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">Maintenance</h2>
+              <p class="muted" style="font-size:13px">Manage website content and control new application intake. Draft → Publish → Pause/Resume. All times in Philippine time (Asia/Manila).</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button type="button" class="btn btn-outline btn-sm ui-guide-btn" onclick="openMaintenanceGuide()">?</button>
+            </div>
+          </div>
+        </div>
         <div id="site-content-editor" class="card"></div>
       </section>
 
-      <section id="tab-ai" class="hidden">
-        <div class="card" style="margin-bottom:18px">
-          <h2 style="font-size:20px; margin-bottom:6px">ID Review</h2>
-          <p class="muted" style="font-size:13px; margin-bottom:16px">Agents and Managers can open the original photos from each application.</p>
-          <div style="display:flex; align-items:center; justify-content:space-between; padding:16px; border:1px solid var(--line); border-radius:10px; background:var(--soft)">
+      <section id="tab-screening" class="hidden">
+        <div class="card" style="margin-bottom:16px">
+          <div class="row between" style="align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px">
             <div>
-              <b>Background screening queue</b>
-              <div id="ai-status-label" class="muted" style="font-size:13px">Waiting for screening status.</div>
+              <h2 style="font-size:20px; margin-bottom:4px">Screening</h2>
+              <p class="muted" style="font-size:13px">AI-assisted requirements screening. Queue, review, and auto-correction status.</p>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+              <span id="screening-toggle-label" class="state-pill is-unknown" style="font-size:12px">Screening: Unknown</span>
+              <button type="button" id="btn-screening-toggle" class="btn btn-sm" onclick="adminToggleScreening()" disabled>Toggle</button>
+              <button type="button" class="btn btn-outline btn-sm ui-guide-btn" onclick="openScreeningGuide()">?</button>
             </div>
           </div>
         </div>
 
-        <div class="card">
-          <h3 style="margin-bottom:12px">Recent AI Screening and Verification Activity</h3>
-          <div id="admin-screening-queue" class="chat-log"></div>
-          <div id="admin-ai-log-list" class="chat-log"></div>
+        <div class="ui-section-tabs" role="tablist" aria-label="Screening tabs">
+          <button type="button" role="tab" aria-selected="true" data-screening-tab="queue" onclick="setScreeningTab('queue')">Queue</button>
+          <button type="button" role="tab" aria-selected="false" data-screening-tab="complete" onclick="setScreeningTab('complete')">Complete</button>
+          <button type="button" role="tab" aria-selected="false" data-screening-tab="incomplete" onclick="setScreeningTab('incomplete')">Incomplete</button>
+          <button type="button" role="tab" aria-selected="false" data-screening-tab="auto" onclick="setScreeningTab('auto')">Auto Corrections</button>
+        </div>
+
+        <div class="ui-toolbar" style="margin-bottom:12px">
+          <label>Search<input id="screening-search" type="search" placeholder="Reference, applicant, status" aria-label="Filter screening queue"></label>
+          <label>Sub-panel<select id="screening-subpanel" aria-label="Queue sub-panel">
+            <option value="submitted">Submitted</option>
+            <option value="resubmitted">Resubmitted</option>
+          </select></label>
+          <label>Status<select id="screening-status" aria-label="Filter by screening status">
+            <option value="all">All statuses</option>
+            <option value="queued">Queued</option>
+            <option value="running">Checking</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Manual review</option>
+            <option value="unknown">Unknown</option>
+          </select></label>
+          <label>Rows<select id="screening-size"><option>12</option><option>24</option><option>48</option></select></label>
+          <div class="ui-toolbar-end">
+            <button type="button" class="btn btn-outline btn-sm" onclick="refreshScreeningQueue()">Refresh</button>
+          </div>
+        </div>
+
+        <div class="card" style="display:grid; grid-template-columns: 1fr 280px; gap:16px">
+          <div id="screening-queue-panel">
+            <p class="muted small" data-screening-loading>Loading screening queue…</p>
+            <div id="screening-pager" class="ui-pager" style="margin-top:10px"></div>
+          </div>
+          <aside id="screening-guide-panel" class="card" style="background:var(--soft); padding:12px; max-height:500px; overflow:auto">
+            <h3 style="margin:0 0 10px; font-size:14px">Screening Architecture</h3>
+            <div class="muted small" style="line-height:1.6">
+              <p><b>Quality Assessment</b> — Image quality gate (blur, glare, crop) using gpt-6.2-sol.</p>
+              <p><b>Enhancement</b> — Dynamsoft Document Normalizer prepares a reading copy with perspective correction and lighting adjustment.</p>
+              <p><b>OCR / IDP</b> — Azure AI Document Intelligence (prebuilt-idDocument) extracts structured fields and authenticity confidence.</p>
+              <p><b>Model Summary</b> — GPT-5.4 evaluates masked NLP-validated JSON for findings, recommendations, and polite remarks.</p>
+              <p><b>Agent Review</b> — Agents validate AI output, add remarks, and decide correction or forward to provider.</p>
+              <p><b>Auto Corrections</b> — When enabled, certain field mismatches trigger automated correction requests to applicants.</p>
+            </div>
+          </aside>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin-bottom:12px">Recent Screening and Verification Activity</h3>
+          <div id="admin-screening-activity" class="chat-log"></div>
+          <div id="screening-activity-pager" class="ui-pager"></div>
         </div>
       </section>
 
       <section id="tab-apis" class="hidden">
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px">
+        <div class="card" style="margin-bottom:16px">
+          <div class="row between" style="align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px">
             <div>
-              <h2 style="font-size:20px">Connected APIs and Cloud Services</h2>
-              <p class="muted" style="font-size:13px">Live connection status for Vercel FastAPI Serverless, OpenAI correction messages, Dynamsoft Document Normalizer, Google reCAPTCHA v2, LocationIQ + OpenStreetMap, Supabase, and Gmail SMTP.</p>
+              <h2 style="font-size:20px; margin-bottom:4px">Application Programming Interface (APIs)</h2>
+              <p class="muted" style="font-size:13px">Configured endpoints, health checks, and diagnostics. All checks use existing backend contracts.</p>
             </div>
-            <span class="badge badge-blue">Live Status Monitor</span>
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button type="button" class="btn btn-outline btn-sm" onclick="checkApiHealth()">Refresh All</button>
+            </div>
           </div>
-          <div id="api-health-list" class="grid-2"></div>
-          <section class="card">
-            <h3>Background workers</h3>
-            <button id="worker-refresh" type="button" class="btn btn-outline">Refresh worker diagnostics</button>
-            <ul id="worker-status" role="status" aria-live="polite"></ul>
-          </section>
-          <section id="sms-monitor" class="card">
-            <h3>SMS Service</h3>
-            <p>Textbee sends from the registered Android SIM. Dispatched and sent describe separate stages of delivery.</p>
-            <button data-sms-refresh type="button" class="btn btn-outline">Refresh SMS service</button>
-            <div data-sms-summary class="grid-2"></div>
-            <p data-sms-result role="status" aria-live="polite"></p>
-            <h4>Recent transactional SMS</h4>
-            <div class="table-wrap" style="overflow-x:auto">
-              <table><thead><tr><th>Notification</th><th>Recipient</th><th>Time</th><th>Status</th><th>Provider warning</th><th>Tracking</th></tr></thead><tbody></tbody></table>
-            </div>
-            <div data-sms-history></div>
-          </section>
         </div>
 
-        <div class="card" style="margin-top:20px">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px">
-            <h3 style="font-size:18px">PIGEM Support Services Email Delivery and Template Tester</h3>
-            <span id="smtp-status-badge" class="badge badge-green">Gmail SMTP Engine</span>
+        <div class="ui-section-tabs" role="tablist" aria-label="API panels">
+          <button type="button" role="tab" aria-selected="true" data-api-panel="screening" onclick="setApiPanel('screening')">Screening</button>
+          <button type="button" role="tab" aria-selected="false" data-api-panel="form" onclick="setApiPanel('form')">Form</button>
+          <button type="button" role="tab" aria-selected="false" data-api-panel="notifications" onclick="setApiPanel('notifications')">Notifications</button>
+          <button type="button" role="tab" aria-selected="false" data-api-panel="workers" onclick="setApiPanel('workers')">Workers</button>
+        </div>
+
+        <div id="api-panel-screening" class="card">
+          <h3 style="margin-bottom:12px">Screening Pipeline</h3>
+          <div class="ui-toolbar">
+            <button type="button" class="btn btn-outline btn-sm" onclick="runScreeningHealthCheck('fastapi')">FastAPI</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runScreeningHealthCheck('openai')">OpenAI</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runScreeningHealthCheck('azure-ocr')">Azure OCR</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runScreeningHealthCheck('dynamsoft')">Dynamsoft</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runScreeningHealthCheck('image-processing')">Image Processing</button>
           </div>
-          <p class="muted" style="font-size:13px; margin-bottom:16px">
-            Test live customer email templates (6-Digit OTP, Application Confirmation, Privacy-Safe Correction Notice, Status Update, and Promotional Announcement) delivered exclusively to @gmail.com Customer accounts.
-          </p>
-          <div id="test-email-msg" class="msg"></div>
-          <div class="grid-3" style="margin-bottom:14px">
-            <div class="field">
-              <label>Customer Gmail Recipient</label>
-              <input id="test-email-to" aria-label="Recipient Gmail address for test email" type="email" value="" placeholder="customer@gmail.com" />
-              <small class="muted" style="font-size:11px">Delivers exclusively to @gmail.com Customer addresses</small>
-            </div>
-            <div class="field">
-              <label>Email Template</label>
-              <select id="test-email-type" aria-label="Email template type to test">
-                <option value="otp">6-Digit Security OTP (5-Min Validity)</option>
-                <option value="application_confirmation">Application Confirmation (Ref No and Specs)</option>
-                <option value="correction_notice">Correction Notice (RA 10173 Privacy Safe)</option>
-                <option value="status_update">Application Status Update (Approved / Encoded)</option>
-                <option value="promotional">Promotional Announcement (Community Offers)</option>
-              </select>
-            </div>
-            <div class="field" style="display:flex; align-items:flex-end">
-              <button type="button" class="btn btn-primary" id="btn-test-email" style="width:100%" onclick="adminSendTestEmail()">
-                Send Live Email
-              </button>
+          <div id="screening-api-health" class="grid-2" style="margin-top:12px"></div>
+        </div>
+
+        <div id="api-panel-form" class="card hidden">
+          <h3 style="margin-bottom:12px">Form Services</h3>
+          <div class="ui-toolbar">
+            <button type="button" class="btn btn-outline btn-sm" onclick="runFormHealthCheck('location')">Location/Map Provider</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runFormHealthCheck('recaptcha')">reCAPTCHA v2</button>
+          </div>
+          <div id="form-api-health" class="grid-2" style="margin-top:12px"></div>
+        </div>
+
+        <div id="api-panel-notifications" class="card hidden">
+          <h3 style="margin-bottom:12px">Notifications</h3>
+          <div class="ui-section-tabs" role="tablist" aria-label="Notification subpanels" style="margin-bottom:12px">
+            <button type="button" role="tab" aria-selected="true" data-notif-panel="gmail" onclick="setNotifPanel('gmail')">Gmail</button>
+            <button type="button" role="tab" aria-selected="false" data-notif-panel="sms" onclick="setNotifPanel('sms')">SMS</button>
+          </div>
+
+          <div id="notif-panel-gmail">
+            <h4 style="margin-bottom:8px">Gmail SMTP</h4>
+            <div id="gmail-api-health" class="grid-2"></div>
+            <div class="card" style="margin-top:16px">
+              <h4 style="margin-bottom:10px">Email Template Tester</h4>
+              <p class="muted small" style="margin-bottom:12px">Preview rendered subject/body and send to a test mailbox only.</p>
+              <div id="test-email-msg" class="msg"></div>
+              <div class="grid-3" style="margin-bottom:14px">
+                <div class="field">
+                  <label>Customer Gmail Recipient</label>
+                  <input id="test-email-to" aria-label="Recipient Gmail address for test email" type="email" value="" placeholder="customer@gmail.com" />
+                  <small class="muted" style="font-size:11px">Delivers exclusively to @gmail.com Customer addresses</small>
+                </div>
+                <div class="field">
+                  <label>Email Template</label>
+                  <select id="test-email-type" aria-label="Email template type to test">
+                    <option value="otp">6-Digit Security OTP (5-Min Validity)</option>
+                    <option value="application_confirmation">Application Confirmation (Ref No and Specs)</option>
+                    <option value="correction_notice">Correction Notice (RA 10173 Privacy Safe)</option>
+                    <option value="status_update">Application Status Update (Approved / Encoded)</option>
+                    <option value="promotional">Promotional Announcement (Community Offers)</option>
+                  </select>
+                </div>
+                <div class="field" style="display:flex; align-items:flex-end">
+                  <button type="button" class="btn btn-primary" id="btn-test-email" style="width:100%" onclick="adminSendTestEmail()">Send Live Email</button>
+                </div>
+              </div>
+              <div id="email-preview" class="card" style="margin-top:12px; display:none">
+                <h5 style="margin-bottom:8px">Template Preview</h5>
+                <div id="email-preview-subject" class="muted small" style="margin-bottom:4px"></div>
+                <div id="email-preview-body" style="white-space:pre-wrap; font-size:13px; max-height:200px; overflow:auto"></div>
+              </div>
             </div>
           </div>
+
+          <div id="notif-panel-sms" class="hidden">
+            <h4 style="margin-bottom:8px">Textbee SMS</h4>
+            <div class="ui-toolbar">
+              <button type="button" class="btn btn-outline btn-sm" onclick="refreshSmsMonitor()">Refresh</button>
+            </div>
+            <div id="sms-summary" class="grid-2"></div>
+            <p id="sms-result" role="status" aria-live="polite"></p>
+            <h4 style="margin:16px 0 8px">Recent Transactional SMS</h4>
+            <div class="table-wrap" style="overflow-x:auto">
+              <table><thead><tr><th>Notification</th><th>Recipient</th><th>Time</th><th>Status</th><th>Provider Warning</th><th>Tracking</th></tr></thead><tbody id="sms-history-body"></tbody></table>
+            </div>
+          </div>
+        </div>
+
+        <div id="api-panel-workers" class="card hidden">
+          <h3 style="margin-bottom:12px">Background Workers</h3>
+          <div class="ui-toolbar">
+            <button type="button" class="btn btn-outline btn-sm" onclick="refreshWorkerDiagnostics()">Refresh</button>
+          </div>
+          <div id="worker-diagnostics" class="grid-2"></div>
         </div>
       </section>
 
@@ -216,8 +318,8 @@
         <div class="card" style="margin-bottom:16px">
           <div class="row between" style="align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px">
             <div>
-              <h2 style="font-size:20px; margin-bottom:4px">User Accounts and Internal Staff</h2>
-              <p class="muted" style="font-size:13px">Manage internal staff accounts (username-only sign-in), one-time Agent registration invites, and Customer Gmail accounts.</p>
+              <h2 style="font-size:20px; margin-bottom:4px">Account Management</h2>
+              <p class="muted" style="font-size:13px">Manage internal staff (username-only sign-in), agent registration invites, and customer accounts. Password reset requests shown at right.</p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button type="button" class="btn btn-primary btn-sm" onclick="openAddStaffModal('agent')">+ Add Agent</button>
@@ -226,20 +328,21 @@
             </div>
           </div>
 
-          <div class="sub-nav" role="tablist">
-            <button type="button" class="sub-nav-btn active" id="acc-sub-all" onclick="setAccountSubTab('all')">All Accounts <span class="sub-nav-count" id="acc-cnt-all">0</span></button>
-            <button type="button" class="sub-nav-btn" id="acc-sub-agent" onclick="setAccountSubTab('agent')">Agents <span class="sub-nav-count" id="acc-cnt-agent">0</span></button>
-            <button type="button" class="sub-nav-btn" id="acc-sub-manager" onclick="setAccountSubTab('manager')">Managers <span class="sub-nav-count" id="acc-cnt-manager">0</span></button>
-            <button type="button" class="sub-nav-btn" id="acc-sub-customer" onclick="setAccountSubTab('customer')">Customers <span class="sub-nav-count" id="acc-cnt-customer">0</span></button>
-            <button type="button" class="sub-nav-btn" id="acc-sub-requests" onclick="setAccountSubTab('requests')">Password Reset Requests <span class="sub-nav-count" id="acc-cnt-requests">0</span></button>
+          <div class="ui-section-tabs" role="tablist" aria-label="Account tabs" style="margin-bottom:12px">
+            <button type="button" role="tab" aria-selected="true" data-acc-tab="all" onclick="setAccountTab('all')">All <span class="sub-nav-count" id="acc-cnt-all">0</span></button>
+            <button type="button" role="tab" aria-selected="false" data-acc-tab="agent" onclick="setAccountTab('agent')">Agents <span class="sub-nav-count" id="acc-cnt-agent">0</span></button>
+            <button type="button" role="tab" aria-selected="false" data-acc-tab="manager" onclick="setAccountTab('manager')">Managers <span class="sub-nav-count" id="acc-cnt-manager">0</span></button>
+            <button type="button" role="tab" aria-selected="false" data-acc-tab="customer" onclick="setAccountTab('customer')">Customers <span class="sub-nav-count" id="acc-cnt-customer">0</span></button>
+            <button type="button" role="tab" aria-selected="false" data-acc-tab="requests" onclick="setAccountTab('requests')">Password Reset Requests <span class="sub-nav-count" id="acc-cnt-requests">0</span></button>
+            <button type="button" role="tab" aria-selected="false" data-acc-tab="archived" onclick="setAccountTab('archived')">Archived/Deleted <span class="sub-nav-count" id="acc-cnt-archived">0</span></button>
           </div>
 
-          <div id="acc-search-toolbar" class="application-toolbar">
-            <label>Search<input id="acc-search-input" type="search" placeholder="Name, username, or email"></label>
+          <div id="acc-toolbar" class="ui-toolbar">
+            <label>Search<input id="acc-search-input" type="search" placeholder="Name, username, or email" aria-label="Search accounts"></label>
             <label>Status<select id="acc-status"><option value="all">All statuses</option><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
-            <label>Sort by<select id="acc-sort"><option value="name">Name A–Z</option><option value="reverse">Name Z–A</option><option value="newest">Newest</option></select></label>
-            <label>Rows per page<select id="acc-size"><option>12</option><option>24</option><option>48</option></select></label>
-            <div class="row" role="group" aria-label="Directory view">
+            <label>Sort<select id="acc-sort"><option value="name">Name A–Z</option><option value="reverse">Name Z–A</option><option value="newest">Newest</option></select></label>
+            <label>Rows<select id="acc-size"><option>12</option><option>24</option><option>48</option></select></label>
+            <div class="ui-toolbar-end" role="group" aria-label="Directory view">
               <button type="button" class="btn btn-outline btn-sm" data-account-view="grid" aria-pressed="true">Grid</button>
               <button type="button" class="btn btn-outline btn-sm" data-account-view="list" aria-pressed="false">List</button>
             </div>
@@ -247,9 +350,7 @@
 
           <div id="acc-table-panel">
             <div id="admin-users-body" class="account-directory"><p role="status">Loading accounts…</p></div>
-            <div id="acc-directory-pager" class="application-pager">
-              <p role="status"></p><div class="row"><button type="button" class="btn btn-outline btn-sm" data-page-step="-1">Previous</button><button type="button" class="btn btn-outline btn-sm" data-page-step="1">Next</button></div>
-            </div>
+            <div id="acc-directory-pager" class="ui-pager"><p role="status"></p><div class="row"><button type="button" class="btn btn-outline btn-sm" data-page-step="-1">Previous</button><button type="button" class="btn btn-outline btn-sm" data-page-step="1">Next</button></div></div>
           </div>
 
           <div id="acc-requests-panel" class="hidden">
@@ -266,6 +367,25 @@
                 <tbody id="admin-reset-req-body"></tbody>
               </table>
             </div>
+            <div id="acc-requests-pager" class="ui-pager"><p role="status"></p><div class="row"><button type="button" class="btn btn-outline btn-sm" data-page-step="-1">Previous</button><button type="button" class="btn btn-outline btn-sm" data-page-step="1">Next</button></div></div>
+          </div>
+
+          <div id="acc-archived-panel" class="hidden">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name / Username</th>
+                    <th>Role</th>
+                    <th>Status at Deletion</th>
+                    <th>Deleted At</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-archived-body"></tbody>
+              </table>
+            </div>
+            <div id="acc-archived-pager" class="ui-pager"><p role="status"></p><div class="row"><button type="button" class="btn btn-outline btn-sm" data-page-step="-1">Previous</button><button type="button" class="btn btn-outline btn-sm" data-page-step="1">Next</button></div></div>
           </div>
         </div>
       </section>
@@ -355,11 +475,11 @@
             </div>
             <div class="field hidden" id="rep-date-wrap">
               <label for="rep-date">Select Date</label>
-              <input id="rep-date" type="date" onchange="renderAdminReport()" />
+              <input id="rep-date" type="date" max="" onchange="renderAdminReport()" />
             </div>
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>
-              <input id="rep-month" type="month" onchange="renderAdminReport()" />
+              <input id="rep-month" type="month" max="" onchange="renderAdminReport()" />
             </div>
             <div class="field hidden" id="rep-year-wrap">
               <label for="rep-year">Year</label>
@@ -414,11 +534,10 @@
       <section id="profile-drawer" class="account-workspace hidden" aria-label="Account workspace">
         <nav class="account-sections" aria-label="Account sections">
           <button type="button" data-account-section="summary">My Profile</button>
-          <button type="button" data-account-section="personal">Personal Information</button>
+          <button type="button" data-account-section="personal">Edit Profile</button>
           <button type="button" data-account-section="password">Change Password</button>
           <button type="button" data-account-section="settings">Appearance</button>
           <button type="button" data-account-section="notifications">Notification Center</button>
-          <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
         </nav>
         <div class="account-content">
           <div id="profile-drawer-body"></div>

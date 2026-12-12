@@ -21,3 +21,26 @@
 .btn-full { display: block; width: 100%; }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+
+/* Batch 1 shared UI primitives (F-01). Reuse these instead of role-specific copies. */
+.btn-success { background: #13795b; border-color: #13795b; color: #fff; }
+.btn-success:hover { background: #0e5e46; border-color: #0e5e46; }
+.state-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; border: 1px solid currentColor; }
+.state-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.state-pill.is-on, .state-pill.is-online { color: #13795b; background: #e7f6ef; }
+.state-pill.is-off, .state-pill.is-offline { color: #b42318; background: #fdecea; }
+.state-pill.is-unknown, .state-pill.is-pending { color: #5d6b7a; background: #eef1f4; }
+[data-theme="dark"] .state-pill.is-on, [data-theme="dark"] .state-pill.is-online { color: #6ee7b7; background: #0f2e24; }
+[data-theme="dark"] .state-pill.is-off, [data-theme="dark"] .state-pill.is-offline { color: #fca5a5; background: #3a1414; }
+[data-theme="dark"] .state-pill.is-unknown, [data-theme="dark"] .state-pill.is-pending { color: #cbd5e1; background: #1f2933; }
+.ui-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
+.ui-toolbar > .ui-toolbar-end { margin-inline-start: auto; display: flex; gap: 8px; align-items: center; }
+.ui-section-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.ui-section-tabs > button { padding: 8px 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: inherit; font-weight: 650; cursor: pointer; }
+.ui-section-tabs > button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.ui-guide-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--accent); font-weight: 800; cursor: pointer; }
+.ui-pending-note { padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); font-size: 13px; }
+.ui-table-scroll { max-width: 100%; overflow-x: auto; }
+.ui-pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; }
+.overview-panel-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; font-size: inherit; cursor: pointer; text-decoration: none; }
+.overview-panel-link:hover { text-decoration: underline; }

@@ -189,7 +189,7 @@ function getScreeningEtaLabel(app) {
 function cleanScreeningText(str) {
   return String(str || "")
     .replace(/\bAI Screening Engine\b/gi, "Application Screening")
-    .replace(/\bAI Document Screening\b/gi, "Application Screening")
+    .replace(/\bAI Document Check\b/gi, "Application Screening")
     .replace(/\b(OpenCV|Dynamsoft|OpenAI|Gemini|FastAPI|Vercel|Qwen\S*|OCR|API|AI)\b/gi, "Screening")
     .replace(/\bScreening\s+Screening\b/gi, "Screening");
 }
@@ -255,8 +255,10 @@ window.addEventListener("DOMContentLoaded", async function () {
   if (topUserEl) topUserEl.textContent = currentAgent.full_name + " · Agent";
   var repDateEl = document.getElementById("rep-date");
   var repMonthEl = document.getElementById("rep-month");
-  if (repDateEl && typeof getLocalTodayIso === "function") repDateEl.value = getLocalTodayIso();
-  if (repMonthEl && typeof getLocalMonthIso === "function") repMonthEl.value = getLocalMonthIso();
+  var today = typeof getLocalTodayIso === "function" ? getLocalTodayIso() : "";
+  var currentMonth = today.slice(0, 7);
+  if (repDateEl) { repDateEl.max = today; if (!repDateEl.value) repDateEl.value = today; }
+  if (repMonthEl) { repMonthEl.max = currentMonth; if (!repMonthEl.value) repMonthEl.value = currentMonth; }
   populateAgentReportFilters();
   await checkAgentScreeningService();
   await refreshAgentData().catch(showOverviewLoadError);
@@ -351,7 +353,13 @@ async function refreshAgentData(silent) {
     ["Needs correction", fix, "Needs Correction"], ["Approved", approvedCount, "Approved"], ["Rejected", rejectedCount, "Rejected"]
   ];
   overviewChart("chart-agent-bars", rows.map(([label, value, status]) => ({label, value, color: "var(--status-" + applicationStatusTone(status) + ")"})), "No applications in your queues.");
-  overviewTrend("chart-agent-intake", assigned, "No assigned submissions in the past 7 days.");
+  var intakeBox = document.getElementById("chart-agent-intake");
+  if (intakeBox) {
+    intakeBox.innerHTML = '<p class="muted small">Assignment dates are not available in the current data schema (Batch 2 dependency). Chart shows submission dates for reference only.</p>' +
+      '<details style="margin-top:8px"><summary>Show submission trend (not assignment dates)</summary>' +
+      '<div id="chart-agent-intake-sub" style="margin-top:8px"></div></details>';
+    overviewTrend("chart-agent-intake-sub", assigned, "No assigned submissions in the past 7 days.");
+  }
   overviewList("agent-recent", visibleApps.slice(0, 6).map(app => ({
     title: app.reference_no || app.ref_no || "Application", status: app.status || "Pending Review",
     action: () => openAppDetail(app.id)
@@ -392,6 +400,7 @@ function showTab(branch) {
       pills[p].classList.toggle("btn-red", isMatch);
       pills[p].classList.toggle("btn-outline", !isMatch);
     }
+    pills[p].setAttribute("aria-selected", isMatch ? "true" : "false");
   }
 
   document.getElementById("tab-overview").classList.toggle("hidden", branch !== "overview");
@@ -437,14 +446,14 @@ function getScreeningCardBadge(app) {
   var scr = app.screening || {};
   var state = scr.state || "";
   if (!isAiEnabled() || !isScreeningServiceOnline || documentCheckUnavailable(app.id) || state === "unavailable" || state === "paused" || state === "manual_fallback" || scr.manual_fallback || scr.background_state === "failed" || scr.fallback_original_only) {
-    return '<span class="badge badge-yellow">Manual Review Fallback</span>';
+    return '<span class="badge badge-yellow">Manual review needed</span>';
   }
   if (isScreeningActiveOnApp(app)) {
     var eta = screeningTimeLabel(scr);
     if (state === "layer2_running") {
       return '<span class="badge workflow-badge workflow-gray">Cropping and Verifying' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
     }
-    return '<span class="badge workflow-badge workflow-gray">Screening in Progress' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
+    return '<span class="badge workflow-badge workflow-gray">Check in progress' + (eta ? " (" + escapeHtml(eta) + ")" : "") + '</span>';
   }
   if (scr.overall_match === false || (scr.review_recommended && app.status !== "Approved" && app.status !== "Rejected")) {
     return '<span class="badge badge-yellow">Preliminary Finding - Review Needed</span>';
@@ -457,7 +466,16 @@ function getScreeningCardBadge(app) {
   if (st.indexOf("Needs") !== -1) {
     return '<span class="badge badge-yellow">Review Recommended</span>';
   }
-  return '<span class="badge badge-gray">Screening Checked</span>';
+  var hasResults = Boolean(
+    (scr.state === "completed" && (scr.summary || scr.recommendation)) ||
+    (res && Object.keys(res).length > 1) ||
+    getSavedAgentFindings(app) ||
+    (getAgentAppIdCheck(app, true) && getAgentAppIdCheck(app, true).result)
+  );
+  if (hasResults) {
+    return '<span class="badge badge-gray">Check completed</span>';
+  }
+  return '<span class="badge badge-gray">No check performed</span>';
 }
 
 function stripFalseReuploadMsg(str, dup) {
@@ -470,12 +488,12 @@ function stripFalseReuploadMsg(str, dup) {
 
 function agentBackgroundStatus(app) {
   if (!agentScreeningAvailable() || app?.screening?.manual_fallback || app?.screening?.state === "manual_fallback" || app?.screening?.background_state === "failed") {
-    return "Manual Review Fallback — Automated screening is offline or unavailable. Compare the ID photos and applicant details manually below.";
+    return "Manual review needed — Automated check is offline or unavailable. Compare the ID photos and applicant details manually below.";
   }
   var states = {
     queued: "Waiting for document check — " + getScreeningEtaLabel(app) + ".",
     running: (app?.screening?.phase || "Checking ID quality and details") + " — " + getScreeningEtaLabel(app) + ".",
-    failed: "Manual Review Fallback — Automated document check could not finish. Inspect the ID photos and details manually."
+    failed: "Manual review needed — Automated check could not finish. Inspect the ID photos and details manually."
   };
   return states[app?.screening?.background_state] || "No background findings are available yet. Review the original ID photos if needed.";
 }
@@ -488,7 +506,7 @@ function getScreeningQuickSummary(app) {
     return escapeHtml(saved.queueSummary || summarizeAgentIdFindings(saved));
   }
   if (!agentScreeningAvailable() || app?.screening?.manual_fallback || app?.screening?.state === "manual_fallback" || app?.screening?.background_state === "failed") {
-    return "Manual Review Fallback — Automated screening is offline or unavailable. Click Check documents to review the ID photos and details manually.";
+    return "Manual review needed — Automated check is offline or unavailable. Click Check documents to review the ID photos and details manually.";
   }
   if (app && app.screening && app.screening.summary && app.screening.state === "completed" && !app.has_correction) {
     return escapeHtml(app.screening.summary);
@@ -496,7 +514,7 @@ function getScreeningQuickSummary(app) {
   var check = getAgentAppIdCheck(app, true);
   if (check && check.result) {
     if (check.result.failed) {
-      return "Manual Review Fallback — Automated check could not finish. Click Check documents to review the ID photos and details manually.";
+      return "Manual review needed — Automated check could not finish. Click Check documents to review the ID photos and details manually.";
     }
     return escapeHtml(check.result.queueSummary || summarizeAgentIdFindings(check.result));
   }
@@ -558,7 +576,7 @@ function openTriageQuestionPopup(appId) {
   if (tone === "red" && app.screening?.auto_correction_sent) {
     openPopup(
       '<div style="border-left:4px solid #dc2626; padding-left:12px">' +
-        '<span class="badge badge-red" style="margin-bottom:6px">Automatic Needs Correction (Document Screening)</span>' +
+        '<span class="badge badge-red" style="margin-bottom:6px">Automatic Needs Correction (Document Check)</span>' +
         '<h3>Why a correction was requested</h3>' +
         '<p class="mt" style="font-size:13.5px; line-height:1.5"><b>Screening Summary:</b> ' + escapeHtml(summary) + '</p>' +
         (finalRec ? '<p class="small muted mt"><b>Preliminary recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
@@ -606,7 +624,7 @@ function showQueueGuide() {
   ).join("") + '</ul>';
   openPopup(
     '<div class="queue-guide"><h2>Queue Guide</h2>' +
-    '<section aria-labelledby="queue-guide-screening"><h3 id="queue-guide-screening">Document Screening</h3>' +
+    '<section aria-labelledby="queue-guide-screening"><h3 id="queue-guide-screening">Document Check</h3>' +
     '<p class="muted">Preliminary findings for Agent review. The provider makes the final decision.</p>' +
     rows(Array.from(queueScreeningLabels.values())) + '</section>' +
     '<section aria-labelledby="queue-guide-provider"><h3 id="queue-guide-provider">Provider Review</h3>' +
@@ -635,18 +653,32 @@ function isAppVisibleInAgentQueue(app, branch) {
 
 function renderAgentCards() {
   var box = document.getElementById("agent-cards-box");
+  var pager = document.getElementById("agent-cards-pager");
+  var toolbar = document.querySelector("#tab-apps .ui-toolbar");
   if (!box || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
   var q = document.getElementById("q-filter");
-  var filtered = applicationListPage(box, allApps.filter(app => isAppVisibleInAgentQueue(app, activeBranch)), renderAgentCards, {
-    search: q, scope: activeBranch, dateFilter: true,
+  var statusFilter = document.getElementById("q-status-filter");
+  var sizeFilter = document.getElementById("q-size");
+  var branchApps = allApps.filter(app => isAppVisibleInAgentQueue(app, activeBranch));
+  var filtered = applicationListPage(box, branchApps, renderAgentCards, {
+    toolbar: toolbar,
+    pager: pager,
+    search: q,
+    statusFilter: statusFilter,
+    pageSize: sizeFilter,
+    scope: activeBranch,
+    dateFilter: true,
+    defaultPageSize: 12,
     fields: app => [app.full_name, app.reference_no || app.ref_no, app.city, app.email]
   });
   if (filtered.length === 0) {
     box.innerHTML = '<div class="card muted" style="text-align:center; padding:28px">' +
-      (q.value ? 'No applications match your search. Try a different name, reference number, city, or email.'
+      (q && q.value ? 'No applications match your search. Try a different name, reference number, city, or email.'
          : 'No applications in this view right now.') + '</div>';
+    if (pager) pager.hidden = true;
     return;
   }
+  if (pager) pager.hidden = false;
 
   var html = filtered.map(function (app) {
     var id = escapeHtml(app.id);
@@ -658,8 +690,8 @@ function renderAgentCards() {
     const screenedQueue = ["Pending Review", "Under Agent Review"].includes(app.status);
     const screenUnavailable = !agentScreeningAvailable() || app.screening?.manual_fallback ||
       app.screening?.state === "manual_fallback" || app.screening?.background_state === "failed";
-    const [screeningLabel, screeningTone] = running ? ["Screening in progress", "gray"] :
-      (screenUnavailable && tone === "neutral" ? ["Screening unavailable · Manual review needed", "gray"] :
+    const [screeningLabel, screeningTone] = running ? ["Check in progress", "gray"] :
+      (screenUnavailable && tone === "neutral" ? ["Check unavailable · Manual review needed", "gray"] :
         queueScreeningLabels.get(tone) || queueScreeningLabels.get("neutral"));
     const cardTone = screenedQueue ? screeningTone : applicationStatusTone(app.status);
     const submitted = overviewDateKey(app.created_at);
@@ -668,20 +700,11 @@ function renderAgentCards() {
     const age = screenedQueue && days >= 0 ?
       (days === 0 ? "Submitted today" : "Submitted " + days + (days === 1 ? " day ago" : " days ago")) : "";
 
-    var actions = '<option value="">Choose an action</option><option value="documents">Check documents (Document Screening)</option>';
+    var actions = '<option value="">Choose an action</option><option value="documents">Check documents (Document Check)</option>';
     if (owned) {
       actions += '<option value="correction">Needs correction (PIGEM / ISP)</option><option value="status">Provider decision</option>' +
         '<option value="Encoding">ISP Encoding</option><option value="Approved">ISP Approved</option><option value="Rejected">ISP Rejected</option>';
       if (activeBranch === "claimed") actions += '<option value="unclaim">Unclaim and return to Public Queue</option>';
-    }
-
-    var qMarkBtn = "";
-    if (!running && (tone === "red" || tone === "yellow")) {
-      var findingTone = tone === "red" ? "workflow-red" : "workflow-amber";
-      var qTitle = tone === "red" && app.screening?.auto_correction_sent
-        ? "Automatic Needs Correction sent — click to view details"
-        : "Review needed before claiming — click to view findings";
-      qMarkBtn = '<button type="button" aria-label="' + qTitle + '" title="' + qTitle + '" class="queue-finding-button ' + findingTone + '" data-id="' + id + '" onclick="openTriageQuestionPopup(this.dataset.id)">?</button>';
     }
 
     var publish = activeBranch === "myqueue" && owned && app.agent_link_code &&
@@ -698,12 +721,10 @@ function renderAgentCards() {
         '<span class="inline-spinner" style="width:12px; height:12px"></span> ' + escapeHtml(getScreeningEtaLabel(app)) + '</span>';
     } else if (shared) {
       control = '<div class="row" style="gap:6px; align-items:center">' +
-        qMarkBtn +
-        '<button type="button" class="btn btn-red btn-sm" data-id="' + id + '" onclick="confirmAgentClaim(this.dataset.id)">Claim</button>' +
+        '<button type="button" class="btn btn-success btn-sm" data-id="' + id + '" onclick="confirmAgentClaim(this.dataset.id)">Claim</button>' +
       '</div>';
     } else {
       control = '<div class="row" style="gap:6px; align-items:center">' +
-        qMarkBtn +
         '<select class="agent-queue-action" aria-label="Application action" data-id="' + id + '" onchange="runAgentQueueAction(this)">' + actions + '</select>' +
       '</div>';
     }
@@ -712,7 +733,7 @@ function renderAgentCards() {
     if (app.status === "Needs Correction") {
       var isAutoPigem = Boolean(app.screening && app.screening.auto_correction_sent);
       corrTrackBadge = isAutoPigem
-        ? '<span class="badge badge-red">Auto Needs Correction (Document Screening)</span>'
+        ? '<span class="badge badge-red">Auto Needs Correction (Document Check)</span>'
         : '<span class="badge workflow-badge workflow-red">Needs Correction (Agent / ISP Validator)</span>';
     }
 
@@ -723,7 +744,7 @@ function renderAgentCards() {
       '<div class="agent-queue-details" id="queue-details-' + id + '">' +
         '<div class="agent-screening-note">' +
           '<div class="row between" style="align-items:center; gap:8px; flex-wrap:wrap">' +
-            '<b>' + (agentScreeningAvailable() ? 'Screening summary' : 'Manual Review Fallback') + '</b>' +
+            '<b>' + (agentScreeningAvailable() ? 'Check summary' : 'Manual review needed') + '</b>' +
             '<button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11.5px; font-weight:700" data-id="' + id + '" onclick="openAppDetail(this.dataset.id, \'documents\')">Check documents &rarr;</button>' +
           '</div>' +
           '<div role="status" id="check-note-' + id + '" style="margin-top:4px">' + getScreeningQuickSummary(app) + '</div>' +
@@ -1121,7 +1142,7 @@ async function collectAgentIdFindings(sources, expected, job) {
         ],
         unclearSides: unclearSides,
         unavailableSides: unavailableSides,
-        failedReads: ["IDP service"],
+        failedReads: ["Check service"],
         accessDenied: [401, 403].includes(screenData?.status_code),
         uploadTooLarge: screenData?.status_code === 413,
         duplicatePhotos: duplicatePhotos,
@@ -1239,7 +1260,7 @@ function refreshScreeningVisibility() {
 window.addEventListener("offline", function () {
   lastScreeningAvailability = false;
   refreshScreeningVisibility();
-  showScreeningConnection("Connection lost. Document checking is paused.");
+  showScreeningConnection("Connection lost. Document check is paused.");
   activeScreeningJob?.cancel();
 });
 
@@ -1304,7 +1325,7 @@ function agentFindingsReadyForReview(result) {
 function summarizeAgentIdFindings(result) {
   if (result.uploadTooLarge) return "The ID photos are too large to send for checking. Try smaller clear copies.";
   if (result.accessDenied) return "Screening access is missing or expired. Sign in again with your screening-enabled username or ask your administrator to enable it.";
-  if (result.offline) return "Connection lost. Document checking will resume when you are online.";
+  if (result.offline) return "Connection lost. Document check will resume when you are online.";
   if (result.unavailableSides?.length || result.failedReads?.length) {
     return "Document check incomplete. The photo could not be downloaded or read. Reopen the application to retry.";
   }
@@ -1455,7 +1476,7 @@ async function showAgentIdFindings(panel, app, copySnapshot) {
     return;
   }
   if (!agentScreeningAvailable() && !(app && getSavedAgentFindings(app))) {
-    panel.textContent = "Manual Review Fallback Active: Automated AI screening is currently offline or paused. Please visually compare the applicant's Front & Back Valid ID photos below against the submitted Name, Birth Date, and ID Number, then proceed with your Agent decision.";
+    panel.textContent = "Manual review needed: Automated check is currently offline or paused. Please visually compare the applicant's Front & Back Valid ID photos below against the submitted Name, Birth Date, and ID Number, then proceed with your Agent decision.";
     return;
   }
   var check = app ? getAgentAppIdCheck(app) : null;
@@ -1468,7 +1489,7 @@ async function showAgentIdFindings(panel, app, copySnapshot) {
   panel._documentFindings = result;
 
   if (result.failed || result.offline || result.timedOut || (result.unavailableSides && result.unavailableSides.length) || (result.failedReads && result.failedReads.length)) {
-    panel.textContent = "Manual Review Fallback Active: " + summarizeAgentIdFindings(result) + " Please visually inspect the Valid ID photos and applicant details below to complete your review manually.";
+    panel.textContent = "Manual review needed: " + summarizeAgentIdFindings(result) + " Please visually inspect the Valid ID photos and applicant details below to complete your review manually.";
     if (document.querySelectorAll) {
       document.querySelectorAll("#det-body [data-photo-container]").forEach(showAgentPreparedPhoto);
     }
@@ -1706,13 +1727,13 @@ async function renderDetailModalContent(updateResultsOnly) {
       '</div>';
   var recommendation = '<section id="document-check-results">' +
       ((frontIdPhotoUrl || idBackPhotoUrl)
-        ? '<div class="agent-screening-note"><b>' + (agentScreeningAvailable() ? 'Preliminary automated findings' : 'Manual Review Mode (Fallback Active)') + '</b><div class="small muted">' +
-          (agentScreeningAvailable() ? 'Review the findings and original documents. The provider makes the final decision.' : 'Automated screening is offline or paused. Compare the ID photos and applicant details manually below.') + '</div>' +
+        ? '<div class="agent-screening-note"><b>' + (agentScreeningAvailable() ? 'Preliminary automated findings' : 'Manual review needed') + '</b><div class="small muted">' +
+          (agentScreeningAvailable() ? 'Review the findings and original documents. The provider makes the final decision.' : 'Automated check is offline or paused. Compare the ID photos and applicant details manually below.') + '</div>' +
           '<div class="small" data-id-text-result role="status" style="white-space:pre-wrap; overflow-wrap:anywhere" data-front="' + escapeHtml(frontIdPhotoUrl) +
           '" data-back="' + escapeHtml(idBackPhotoUrl) + '" data-name="' + escapeHtml(viewData.full_name || app.full_name || "") +
           '" data-birth="' + escapeHtml(viewData.birth_date || "") + '" data-number="' + escapeHtml(viewData.id_number || "") +
           '" data-type="' + escapeHtml(viewData.id_type || app.id_type || "") +
-          '">' + (agentScreeningAvailable() ? 'Checking the ID photos…' : 'Manual Review Fallback Active: Please visually compare the Front & Back Valid ID photos below against the applicant details.') + '</div></div>'
+          '">' + (agentScreeningAvailable() ? 'Checking the ID photos…' : 'Manual review needed: Please visually compare the Front & Back Valid ID photos below against the applicant details.') + '</div></div>'
         : '<div class="agent-screening-note"><b>Screening recommendation</b><div class="small muted">Review the findings before sending a correction request.</div><div>No ID photo was uploaded.</div></div>');
 
   if (dupCheck.isDup) recommendation += '<p class="notice warn">' + escapeHtml(dupCheck.reason) + '</p>';

@@ -38,7 +38,7 @@
         </button>
         <button id="nav-myqueue" data-nav-label="My Queue" data-nav-target="myqueue" onclick="showTab('myqueue')"><span>My Queue</span><span id="cnt-myqueue" class="badge badge-blue">0</span></button>
         <button id="nav-claimed" data-nav-label="Claimed Applications" data-nav-target="claimed" onclick="showTab('claimed')">
-          <span>Claimed (ID Review)</span>
+          <span>Claimed</span>
           <span id="cnt-claimed" class="badge badge-blue">0</span>
         </button>
         <button id="nav-correction" data-nav-label="Needs Correction" data-nav-target="correction" onclick="showTab('correction')">
@@ -99,21 +99,21 @@
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('rejected')"><span>Rejected</span><strong id="st-rejected">—</strong></button>
             </div>
             <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
-              <div class="overview-panel-head"><div><h2>Assigned application intake</h2><p class="muted small">Past 7 days · submissions by Manila date</p></div></div>
+              <div class="overview-panel-head"><div><button type="button" class="overview-panel-link" onclick="openAgentOverviewQueue('myqueue')">Assigned application intake</button><p class="muted small">Past 7 days · submissions by Manila date</p></div></div>
               <div id="chart-agent-intake"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
             <section class="card overview-panel">
-              <div class="overview-panel-head"><div><h2>Queue distribution</h2><p class="muted small">Current application counts</p></div></div>
+              <div class="overview-panel-head"><div><button type="button" class="overview-panel-link" onclick="openAgentOverviewQueue('queue')">Queue distribution</button><p class="muted small">Current application counts</p></div></div>
               <div id="chart-agent-bars"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </div>
           <aside class="overview-widgets" aria-label="Overview widgets">
             <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
-              <div class="overview-panel-head"><h2>Calendar</h2></div>
+              <div class="overview-panel-head"><button type="button" class="overview-panel-link" onclick="showTab('calendar')">Calendar</button></div>
               <div data-calendar-compact></div>
             </section>
             <section class="card overview-panel">
-              <div class="overview-panel-head"><div><h2>Recent queue records</h2><p class="muted small">Applications visible in your work queues</p></div></div>
+              <div class="overview-panel-head"><div><button type="button" class="overview-panel-link" onclick="openAgentOverviewQueue('myqueue')">Recent queue records</button><p class="muted small">Applications visible in your work queues</p></div></div>
               <div id="agent-recent"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </aside>
@@ -125,34 +125,44 @@
 
       <section id="tab-apps" class="hidden">
         <div class="card" style="margin-bottom:16px">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px">
             <div>
-              <div class="row" style="align-items:center;gap:8px">
-<h2 id="apps-heading" style="font-size:20px">Application Queue</h2>
-<button type="button" class="btn btn-outline btn-sm" aria-haspopup="dialog" onclick="showQueueGuide()">Queue Guide</button>
-</div>
+              <h2 id="apps-heading" style="font-size:20px; margin-bottom:4px">Application Queue</h2>
               <p id="apps-subtitle" class="muted" style="font-size:13px">Public applications are available to all agents. Your personal applications appear in My Queue.</p>
             </div>
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-              <input id="q-filter" aria-label="Search applications by name, reference number, city, or email" type="search" placeholder="Search name, ref no., city, or email" oninput="renderAgentCards()" style="max-width:240px" />
+          </div>
+          <div class="ui-toolbar" style="margin-bottom:12px">
+            <label>Search<input id="q-filter" type="search" placeholder="Search name, ref no., city, or email" aria-label="Filter applications by name, reference number, city, or email"></label>
+            <label>Status<select id="q-status-filter" aria-label="Filter by application status">
+              <option value="all">All statuses</option>
+              <option value="Pending Review">Pending Review</option>
+              <option value="Under Agent Review">Under Agent Review</option>
+              <option value="Encoding">Encoding</option>
+              <option value="Needs Correction">Needs Correction</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+            </select></label>
+            <label>Rows<select id="q-size"><option>12</option><option>24</option><option>48</option></select></label>
+            <div class="ui-toolbar-end">
               <button type="button" class="btn btn-outline btn-sm" onclick="refreshAgentData()">Refresh</button>
+              <button type="button" class="btn btn-outline btn-sm ui-guide-btn" onclick="showQueueGuide()">?</button>
             </div>
           </div>
-          <div class="sub-nav portal-context-alternative" style="margin-top:12px; align-items:center">
-            <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px">Document Screening:</span>
-            <button type="button" class="sub-nav-btn active" data-pill="queue" onclick="showTab('queue')">Public Queue</button>
-            <button type="button" class="sub-nav-btn" data-pill="myqueue" onclick="showTab('myqueue')">My Queue</button>
-            <button type="button" class="sub-nav-btn" data-pill="claimed" onclick="showTab('claimed')">Claimed (ID Review)</button>
-            <button type="button" class="sub-nav-btn" data-pill="correction" onclick="showTab('correction')">Needs Correction</button>
-            <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px 0 12px; border-left:1px solid var(--line)">Provider Review:</span>
-            <button type="button" class="sub-nav-btn" data-pill="encoding" onclick="showTab('encoding')">ISP Encoding</button>
-            <button type="button" class="sub-nav-btn" data-pill="approved" onclick="showTab('approved')">ISP Approved</button>
-            <button type="button" class="sub-nav-btn" data-pill="rejected" onclick="showTab('rejected')">ISP Rejected</button>
+          <div class="ui-section-tabs" role="tablist" aria-label="Agent queue tabs">
+            <button type="button" role="tab" aria-selected="true" data-pill="queue" onclick="showTab('queue')">Public Queue</button>
+            <button type="button" role="tab" aria-selected="false" data-pill="myqueue" onclick="showTab('myqueue')">My Queue</button>
+            <button type="button" role="tab" aria-selected="false" data-pill="claimed" onclick="showTab('claimed')">Claimed</button>
+            <button type="button" role="tab" aria-selected="false" data-pill="correction" onclick="showTab('correction')">Needs Correction</button>
+            <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px 0 12px; border-left:1px solid var(--line)" aria-hidden="true">Provider Review</span>
+            <button type="button" role="tab" aria-selected="false" data-pill="encoding" onclick="showTab('encoding')">ISP Encoding</button>
+            <button type="button" role="tab" aria-selected="false" data-pill="approved" onclick="showTab('approved')">ISP Approved</button>
+            <button type="button" role="tab" aria-selected="false" data-pill="rejected" onclick="showTab('rejected')">ISP Rejected</button>
           </div>
         </div>
 
         <div id="agent-personal-link" class="card agent-referral-card hidden"></div>
         <div id="agent-cards-box" class="application-record-list"><p class="muted" role="status">Loading applications...</p></div>
+        <div id="agent-cards-pager" class="ui-pager" hidden></div>
       </section>
 
 
@@ -184,11 +194,11 @@
             </div>
             <div class="field hidden" id="rep-date-wrap">
               <label for="rep-date">Select Date</label>
-              <input id="rep-date" type="date" onchange="renderAgentReport()" />
+              <input id="rep-date" type="date" max="" onchange="renderAgentReport()" />
             </div>
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>
-              <input id="rep-month" type="month" onchange="renderAgentReport()" />
+              <input id="rep-month" type="month" max="" onchange="renderAgentReport()" />
             </div>
             <div class="field hidden" id="rep-year-wrap">
               <label for="rep-year">Year</label>
@@ -241,11 +251,10 @@
       <section id="profile-drawer" class="account-workspace hidden" aria-label="Account workspace">
         <nav class="account-sections" aria-label="Account sections">
           <button type="button" data-account-section="summary">My Profile</button>
-          <button type="button" data-account-section="personal">Personal Information</button>
+          <button type="button" data-account-section="personal">Edit Profile</button>
           <button type="button" data-account-section="password">Change Password</button>
           <button type="button" data-account-section="settings">Appearance</button>
           <button type="button" data-account-section="notifications">Notification Center</button>
-          <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
         </nav>
         <div class="account-content">
           <div id="profile-drawer-body"></div>

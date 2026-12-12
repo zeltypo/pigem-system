@@ -75,8 +75,9 @@ function initPortalShell(shell) {
         '</button>' +
         '<section id="portal-account" class="portal-header-panel" aria-label="Account menu" hidden>' +
           '<div class="portal-panel-heading"><h2 id="portal-account-name">Account</h2></div>' +
-          '<button type="button" class="portal-panel-action" data-open-profile="summary">' + portalIcon("users") + 'My Profile</button>' +
-          '<button type="button" class="portal-panel-action" data-open-profile="settings">' + portalIcon("settings") + 'Account Settings</button>' +
+          '<button type="button" class="portal-panel-action" data-open-profile="personal">' + portalIcon("users") + 'Edit Profile</button>' +
+          '<button type="button" class="portal-panel-action" data-open-profile="password">' + portalIcon("settings") + 'Change Password</button>' +
+          '<a class="portal-panel-action" href="index.html" target="_blank" rel="noopener">' + portalIcon("home") + 'Public Website</a>' +
           '<div class="portal-theme-row" role="group" aria-label="Theme">' +
             '<button type="button" data-theme-btn="light">Light</button><button type="button" data-theme-btn="dark">Dark</button>' +
           '</div>' +
@@ -605,3 +606,16 @@ function initPortalHeader(header, placeholder) {
 }
 
 const portalShell = initPortalShell(document.querySelector(".portal-shell"));
+
+// F-01: any tab change (header calendar, search, notifications, inline handlers)
+// must close the account workspace so only one sidebar item stays active.
+window.addEventListener("DOMContentLoaded", function () {
+  const showTab = window.showTab;
+  if (!portalShell || typeof showTab !== "function") return;
+  window.showTab = function () {
+    if (typeof closeAccountWorkspace === "function") closeAccountWorkspace();
+    const result = showTab.apply(this, arguments);
+    portalShell.sync();
+    return result;
+  };
+});

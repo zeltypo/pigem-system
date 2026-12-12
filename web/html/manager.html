@@ -48,45 +48,48 @@
         </button>
       </div>
 
-      <button type="button" aria-controls="nav-group-agents" aria-expanded="false">
-        <span class="portal-nav-label" data-icon="users">Agents</span>
+      <button type="button" aria-controls="nav-group-agent-management" aria-expanded="false">
+        <span class="portal-nav-label" data-icon="users">Agent Management</span>
         <span class="chev" aria-hidden="true"></span>
       </button>
-      <div id="nav-group-agents" class="nav-sub hidden">
-        <button id="nav-agent-perf" data-nav-label="Agent Workload and Performance" data-nav-target="agent-perf" onclick="showTab('agent-perf')">
-          <span>Workload and Performance</span>
+      <div id="nav-group-agent-management" class="nav-sub hidden">
+        <button id="nav-agent-manage" data-nav-label="Manage Agents" data-nav-target="agent-manage" onclick="showTab('agent-manage')">
+          <span>Manage Agents</span>
         </button>
-        <button id="nav-agent-links" data-nav-label="Agent Accounts and Registration Links" data-nav-target="agent-links" onclick="showTab('agent-links')">
-          <span>Agent Accounts &amp; Links</span>
+        <button id="nav-agent-referral-links" data-nav-label="Referral Links" data-nav-target="agent-referral-links" onclick="showTab('agent-referral-links')">
+          <span>Referral Links</span>
+        </button>
+        <button id="nav-agent-registration-links" data-nav-label="Registration Links" data-nav-target="agent-registration-links" onclick="showTab('agent-registration-links')">
+          <span>Registration Links</span>
         </button>
       </div>
 
-      <button type="button" aria-controls="nav-group-website-content" aria-expanded="false">
-        <span class="portal-nav-label" data-icon="content">Website Content</span>
+      <button type="button" aria-controls="nav-group-cms" aria-expanded="false">
+        <span class="portal-nav-label" data-icon="content">Content Management</span>
         <span class="chev" aria-hidden="true"></span>
       </button>
-      <div id="nav-group-website-content" class="nav-sub hidden">
-        <button id="nav-cms-publishing" data-nav-target="cms-publishing" onclick="showTab('cms-publishing')"><span>Announcements, Forms and Promotions</span></button>
-        <button id="nav-cms-banners" data-nav-label="Hero Banners (Home and About)" data-nav-target="cms-banners" onclick="showTab('cms-banners')">
-          <span>Hero Banners</span>
-        </button>
-        <button id="nav-cms-assets" data-nav-label="Media and Bucket Assets (Logos, Clients, Vehicles, Permits)" data-nav-target="cms-assets" onclick="showTab('cms-assets')">
-          <span>Media and Bucket Assets</span>
-        </button>
-        <button id="nav-cms-about" data-nav-label="About Company Text" data-nav-target="cms-about" onclick="showTab('cms-about')">
-          <span>About Company</span>
-        </button>
-        <button id="nav-cms-plans" data-nav-label="Internet Plans" data-nav-target="cms-plans" onclick="showTab('cms-plans')">
-          <span>Internet Plans</span>
-        </button>
-        <button id="nav-cms-faqs" data-nav-label="FAQs" data-nav-target="cms-faqs" onclick="showTab('cms-faqs')">
-          <span>FAQs</span>
-        </button>
+      <div id="nav-group-cms" class="nav-sub hidden">
+        <button id="nav-cms-announcements" data-nav-target="cms-announcements" onclick="showTab('cms-announcements')"><span>Announcements &amp; Maintenance</span></button>
+        <button id="nav-cms-home" data-nav-target="cms-home" onclick="showTab('cms-home')"><span>Home Page</span></button>
+        <button id="nav-cms-about" data-nav-target="cms-about" onclick="showTab('cms-about')"><span>About Us</span></button>
+        <button id="nav-cms-footer" data-nav-target="cms-footer" onclick="showTab('cms-footer')"><span>Footer</span></button>
+        <button id="nav-cms-forms" data-nav-target="cms-forms" onclick="showTab('cms-forms')"><span>Application Forms</span></button>
+        <button id="nav-cms-plans" data-nav-target="cms-plans" onclick="showTab('cms-plans')"><span>Marketing Plans</span></button>
+        <button id="nav-cms-preview" data-nav-target="cms-preview" onclick="showTab('cms-preview')"><span>Preview Website</span></button>
       </div>
 
-      <button id="nav-promo-broadcast" data-nav-label="Marketing and Announcements" data-nav-target="promo-broadcast" onclick="showTab('promo-broadcast')">
-        <span class="portal-nav-label" data-icon="mail">Marketing and Offers</span>
+      <button type="button" aria-controls="nav-group-offers" aria-expanded="false">
+        <span class="portal-nav-label" data-icon="mail">Offers</span>
+        <span class="chev" aria-hidden="true"></span>
       </button>
+      <div id="nav-group-offers" class="nav-sub hidden">
+        <button id="nav-offers-draft" data-nav-label="Draft Offers" data-nav-target="offers-draft" onclick="showTab('offers-draft')">
+          <span>Draft Offers</span>
+        </button>
+        <button id="nav-offers-published" data-nav-label="Published Offers" data-nav-target="offers-published" onclick="showTab('offers-published')">
+          <span>Published Offers</span>
+        </button>
+      </div>
 
       <button id="nav-reports" data-nav-label="Reports and Analytics" data-nav-target="reports" onclick="showTab('reports')">
         <span class="portal-nav-label" data-icon="reports">Reports</span>
@@ -131,6 +134,10 @@
               <div class="overview-panel-head"><div><h2>Status distribution</h2><p class="muted small">Current application counts</p></div></div>
               <div id="chart-mgr-bars"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
+            <section class="card overview-panel" data-overview-widget="assigned-trend" data-widget-name="Assigned trend">
+              <div class="overview-panel-head"><div><h2>Assigned applications</h2><p class="muted small">Past 14 days · by assignment date</p></div></div>
+              <div id="chart-mgr-assigned-trend"><p class="muted small" data-overview-loading>Loading data...</p></div>
+            </section>
           </div>
           <aside class="overview-widgets" aria-label="Overview widgets">
             <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
@@ -142,7 +149,7 @@
               <div class="manager-overview-feed" id="mgr-overview-workload"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
             <section class="card overview-panel">
-              <div class="overview-panel-head"><h2>Recent activity</h2></div>
+              <div class="overview-panel-head"><h2><button type="button" class="overview-panel-link" onclick="showTab('calendar')">Recent activity</button></h2></div>
               <div class="manager-overview-feed" id="mgr-overview-activity"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </aside>
@@ -212,6 +219,57 @@
         </div>
       </section>
 
+      <section id="tab-agent-referral-links" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">Agent Referral Links</h2>
+              <p class="muted" style="font-size:13px; margin:0">Personal application links (REF-) that agents use to track their referred applications.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Link Code</th>
+                  <th>Agent</th>
+                  <th>Applications</th>
+                  <th>Action</th>
+                  <th>Created Date</th>
+                </tr>
+              </thead>
+              <tbody id="mgr-referral-links-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-agent-registration-links" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">Agent Registration Links</h2>
+              <p class="muted" style="font-size:13px; margin:0">One-time invite links (INV-) for new agents to register. Share via email or messaging.</p>
+            </div>
+            <button type="button" class="btn btn-dark btn-sm" onclick="openManagerInviteModal()">Create Registration Link</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Link Code</th>
+                  <th>Invited Email / Note</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                  <th>Created Date</th>
+                </tr>
+              </thead>
+              <tbody id="mgr-registration-links-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-agent-links" class="hidden">
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
@@ -249,80 +307,140 @@
               <span id="cms-maint-badge" hidden class="badge badge-green">Website Status: LIVE</span>
             </div>
             <p class="muted" style="font-size:12.5px; margin-top:4px">
-              Your public website stays <b>Live</b> while browsing or making quick updates here. Only switch on Maintenance Mode if you want to temporarily pause customer access during major changes.
+              Your public website stays <b>Live</b> while browsing or making quick updates here.
             </p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap">
             <a href="index.html?preview_cms=1" target="_blank" class="btn btn-outline btn-sm"><img data-img="icons/preview.png" src="/api/assets/icons/preview.png" alt="Preview" class="icon-img" />Preview Live Website</a>
-            <button type="button" class="btn btn-outline btn-sm" onclick="showTab('cms-publishing')">Manage announcements</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="showTab('cms-announcements')">Manage announcements</button>
           </div>
         </div>
       </div>
 
-      <section id="tab-cms-publishing" class="hidden"><div id="site-content-editor" class="card"></div></section>
-      <section id="tab-cms-banners" class="hidden">
-        <div class="card" style="margin-bottom:16px">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
+      <section id="tab-cms-announcements" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
-              <h3 style="font-size:16px"><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="Upload" class="icon-img" />Upload New Banners</h3>
-              <p class="small muted">Choose image files. Use a wide image and keep important text away from the edges so it stays visible on phones.</p>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-              <input id="cms-upload-banner-file" aria-label="Upload banner images" type="file" accept="image/*" multiple onchange="renderLocalBannerPreviews(this)" style="max-width:240px" />
-              <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Banners', 'cms-upload-banner-file', 'cms-banners-msg')">Upload</button>
+              <h2 style="font-size:20px; margin-bottom:4px">Announcements &amp; Maintenance</h2>
+              <p class="muted" style="font-size:13px; margin:0">Manage website announcements and promotions.</p>
             </div>
           </div>
-          <div id="cms-local-banners" class="cms-local-banners" aria-label="Selected images before upload"></div>
-        </div>
-
-        <div class="card" style="margin-bottom:18px">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
-            <div>
-              <h2>Website banners</h2>
-              <p class="small muted">Choose the number of slides and preview the images on desktop and mobile before saving.</p>
-            </div>
-            <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
-              <div class="field" style="margin:0; min-width:165px;">
-                <label for="cms-hero-slide-count" style="font-size:12px;">Hero Banner Slide Count</label>
-                <select id="cms-hero-slide-count">
-                  <option value="1">1 Slide</option>
-                  <option value="2">2 Slides</option>
-                  <option value="3" selected>3 Slides (Default)</option>
-                  <option value="4">4 Slides</option>
-                </select>
-              </div>
-              <button type="button" class="btn btn-outline" onclick="cancelBannerEdits()">Cancel edits</button>
-              <button type="button" class="btn btn-primary" data-cms-save onclick="saveBannersCms()">Save banners</button>
-            </div>
-          </div>
-          <div id="cms-banners-msg" class="msg"></div>
-          <h3 style="margin:12px 0 8px">Home Page Hero Slides</h3>
-          <div id="cms-home-slides"></div>
-          <h3 style="margin:18px 0 8px">About PIGEM Page Hero Slides</h3>
-          <div id="cms-about-slides"></div>
+          <div class="ui-toolbar" id="cms-announcements-toolbar"></div>
+          <div id="cms-announcements-list" class="application-record-list"><p class="muted" role="status">Loading announcements...</p></div>
         </div>
       </section>
 
-      <section id="tab-cms-assets" class="hidden">
+      <section id="tab-cms-home" class="hidden">
         <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
-              <h2 style="font-size:20px">Media and Website Assets Manager</h2>
-              <p class="muted" style="font-size:13px">Upload new images to your media library and switch active Website Logos (Light Mode and Dark Mode), Client Logos, Service Vehicles, and Permits.</p>
+              <h2 style="font-size:20px; margin-bottom:4px">Home Page</h2>
+              <p class="muted" style="font-size:13px; margin:0">Manage hero banners, promotions, and featured content for the home page.</p>
             </div>
-            <button type="button" class="btn btn-primary" onclick="saveMediaAssetsCms()">Save Active Website Assets</button>
+            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsHomeDraft()">Save Draft</button>
           </div>
-          <div id="cms-assets-msg" class="msg"></div>
+          <div id="cms-home-msg" class="msg"></div>
 
-          <div class="card" style="margin-bottom:14px; background:var(--soft)">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
+          <div class="card" style="margin-bottom:16px; background:var(--soft)">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
+              <div>
+                <h3><img data-img="icons/upload.png" src="/api/assets/icons/upload.png" alt="Upload" class="icon-img" />Upload New Banners</h3>
+                <p class="small muted">Choose image files. Use a wide image and keep important text away from the edges so it stays visible on phones.</p>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+                <input id="cms-upload-banner-file" aria-label="Upload banner images" type="file" accept="image/*" multiple onchange="renderLocalBannerPreviews(this)" style="max-width:240px" />
+                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Banners', 'cms-upload-banner-file', 'cms-home-msg')">Upload</button>
+              </div>
+            </div>
+            <div id="cms-local-banners" class="cms-local-banners" aria-label="Selected images before upload"></div>
+          </div>
+
+          <div class="card" style="margin-bottom:18px">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
+              <div>
+                <h3>Website Banners</h3>
+                <p class="small muted">Choose the number of slides and preview the images on desktop and mobile before saving.</p>
+              </div>
+              <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+                <div class="field" style="margin:0; min-width:165px;">
+                  <label for="cms-hero-slide-count" style="font-size:12px;">Hero Banner Slide Count</label>
+                  <select id="cms-hero-slide-count">
+                    <option value="1">1 Slide</option>
+                    <option value="2">2 Slides</option>
+                    <option value="3" selected>3 Slides (Default)</option>
+                    <option value="4">4 Slides</option>
+                  </select>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" onclick="cancelBannerEdits()">Cancel edits</button>
+                <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveBannersCms()">Save banners</button>
+              </div>
+            </div>
+            <div id="cms-banners-msg" class="msg"></div>
+            <h3 style="margin:12px 0 8px">Home Page Hero Slides</h3>
+            <div id="cms-home-slides"></div>
+            <h3 style="margin:18px 0 8px">About PIGEM Page Hero Slides</h3>
+            <div id="cms-about-slides"></div>
+          </div>
+
+          <h3 style="margin:18px 0 8px">Promotions</h3>
+          <div id="cms-home-promotions-editor"></div>
+          <h3 style="margin:18px 0 8px">Featured Content</h3>
+          <div id="cms-home-featured-editor"></div>
+
+          <div class="card" style="margin-top:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+              <div>
+                <h3 style="font-size:20px">Frequently Asked Questions (FAQ) Editor</h3>
+                <p class="muted" style="font-size:13px">Add or edit FAQ items shown on the public Home page.</p>
+              </div>
+              <div style="display:flex; gap:8px">
+                <button type="button" class="btn btn-outline btn-sm" onclick="addFaqCmsRow()">+ Add FAQ</button>
+                <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveFaqsCms()">Save FAQs</button>
+              </div>
+            </div>
+            <div id="cms-faqs-msg" class="msg"></div>
+            <div id="cms-faqs-list"></div>
+          </div>
+
+          <div class="row mt" style="justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsHomeEdits()">Cancel</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsHomeDraft()">Save Draft</button>
+            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-cms-about" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">About Us</h2>
+              <p class="muted" style="font-size:13px; margin:0">Update the company profile, contact details, hero banners, and media strips.</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsAboutDraft()">Save Draft</button>
+          </div>
+          <div id="cms-about-msg" class="msg"></div>
+          <h3 style="margin:12px 0 8px">Hero Banners</h3>
+          <div id="cms-about-slides"></div>
+          <h3 style="margin:18px 0 8px">Company Story &amp; Contact</h3>
+          <div class="field"><label>About Lead Summary</label><textarea id="cms-about-lead" aria-label="About Us lead subtitle" rows="2"></textarea></div>
+          <div class="field"><label>Company Story (Paragraph 1)</label><textarea id="cms-about-s1" aria-label="About Us story paragraph 1" rows="3"></textarea></div>
+          <div class="field"><label>Company Story (Paragraph 2)</label><textarea id="cms-about-s2" aria-label="About Us story paragraph 2" rows="3"></textarea></div>
+          <div class="grid-3">
+            <div class="field"><label>Support Email</label><input id="cms-contact-email" aria-label="Company contact email address" type="text" /></div>
+            <div class="field"><label>Contact Phone</label><input id="cms-contact-phone" aria-label="Company contact phone numbers" type="text" /></div>
+            <div class="field"><label>Office Address</label><input id="cms-contact-addr" aria-label="Company office address" type="text" /></div>
+          </div>
+
+          <div class="card" style="margin-top:18px; margin-bottom:14px; background:var(--soft)">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px">
               <div>
                 <h3>1. Active Website Logos (Light Mode and Dark Mode)</h3>
                 <p class="muted" style="font-size:12px">Choose the logo for light and dark mode.</p>
               </div>
               <div style="display:flex; gap:8px; align-items:center">
                 <input id="cms-upload-logo-file" aria-label="Upload logo image file" type="file" accept="image/*" style="max-width:210px" />
-                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Logos', 'cms-upload-logo-file', 'cms-assets-msg')">Upload</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Logos', 'cms-upload-logo-file', 'cms-about-msg')">Upload</button>
               </div>
             </div>
             <div class="grid-2" style="margin-top:10px">
@@ -352,7 +470,7 @@
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
                 <button type="button" class="btn btn-outline btn-sm" onclick="toggleAllCmsAssets('client')">Select All</button>
                 <input id="cms-upload-client-file" aria-label="Upload client logo image file" type="file" accept="image/*" style="max-width:210px" />
-                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Clients', 'cms-upload-client-file', 'cms-assets-msg')">Upload</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Clients', 'cms-upload-client-file', 'cms-about-msg')">Upload</button>
               </div>
             </div>
             <div id="cms-clients-gallery" class="grid-3"></div>
@@ -367,7 +485,7 @@
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
                 <button type="button" class="btn btn-outline btn-sm" onclick="toggleAllCmsAssets('vehicle')">Select All</button>
                 <input id="cms-upload-vehicle-file" aria-label="Upload service vehicle photo" type="file" accept="image/*" style="max-width:210px" />
-                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Vehicles', 'cms-upload-vehicle-file', 'cms-assets-msg')">Upload</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Vehicles', 'cms-upload-vehicle-file', 'cms-about-msg')">Upload</button>
               </div>
             </div>
             <div id="cms-vehicles-gallery" class="grid-3"></div>
@@ -382,28 +500,62 @@
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
                 <button type="button" class="btn btn-outline btn-sm" onclick="toggleAllCmsAssets('permit')">Select All</button>
                 <input id="cms-upload-permit-file" aria-label="Upload company permit or license image" type="file" accept="image/*" style="max-width:210px" />
-                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Permits', 'cms-upload-permit-file', 'cms-assets-msg')">Upload</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="uploadNewBucketAsset('Permits', 'cms-upload-permit-file', 'cms-about-msg')">Upload</button>
               </div>
             </div>
             <div id="cms-permits-gallery" class="grid-3"></div>
           </div>
+
+          <div class="row mt" style="justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsAboutEdits()">Cancel</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsAboutDraft()">Save Draft</button>
+            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
+          </div>
         </div>
       </section>
 
-      <section id="tab-cms-about" class="hidden">
+      <section id="tab-cms-footer" class="hidden">
         <div class="card">
-          <h2 style="font-size:20px; margin-bottom:6px">About PIGEM Content Editor</h2>
-          <p class="muted" style="font-size:13px; margin-bottom:14px">Update the company profile text and contact details displayed on the public website.</p>
-          <div id="cms-about-msg" class="msg"></div>
-          <div class="field"><label>About Lead Summary</label><textarea id="cms-about-lead" aria-label="About Us lead subtitle" rows="2"></textarea></div>
-          <div class="field"><label>Company Story (Paragraph 1)</label><textarea id="cms-about-s1" aria-label="About Us story paragraph 1" rows="3"></textarea></div>
-          <div class="field"><label>Company Story (Paragraph 2)</label><textarea id="cms-about-s2" aria-label="About Us story paragraph 2" rows="3"></textarea></div>
-          <div class="grid-3">
-            <div class="field"><label>Support Email</label><input id="cms-contact-email" aria-label="Company contact email address" type="text" /></div>
-            <div class="field"><label>Contact Phone</label><input id="cms-contact-phone" aria-label="Company contact phone numbers" type="text" /></div>
-            <div class="field"><label>Office Address</label><input id="cms-contact-addr" aria-label="Company office address" type="text" /></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">Footer</h2>
+              <p class="muted" style="font-size:13px; margin:0">Manage footer navigation links, social media, legal links, and copyright notice.</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsFooterDraft()">Save Draft</button>
           </div>
-          <button type="button" class="btn btn-primary" data-cms-save onclick="saveAboutCms()">Save About and Contact Info</button>
+          <div id="cms-footer-msg" class="msg"></div>
+          <h3 style="margin:12px 0 8px">Navigation Links</h3>
+          <div id="cms-footer-nav-editor"></div>
+          <h3 style="margin:18px 0 8px">Social Media Links</h3>
+          <div id="cms-footer-social-editor"></div>
+          <h3 style="margin:18px 0 8px">Legal Links</h3>
+          <div id="cms-footer-legal-editor"></div>
+          <h3 style="margin:18px 0 8px">Copyright Notice</h3>
+          <div class="field"><label>Copyright Text</label><input id="cms-footer-copyright" type="text" placeholder="© 2026 PIGEM. All rights reserved." /></div>
+          <div class="row mt" style="justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsFooterEdits()">Cancel</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsFooterDraft()">Save Draft</button>
+            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-cms-forms" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">Application Forms</h2>
+              <p class="muted" style="font-size:13px; margin:0">Customize section headings, core field labels, and additional fields for the application form.</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsFormsDraft()">Save Draft</button>
+          </div>
+          <div id="cms-forms-msg" class="msg"></div>
+          <div id="cms-forms-editor"></div>
+          <div class="row mt" style="justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsFormsEdits()">Cancel</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsFormsDraft()">Save Draft</button>
+            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
+          </div>
         </div>
       </section>
 
@@ -411,30 +563,39 @@
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
             <div>
-              <h2 style="font-size:20px">Red Fiber Plans Editor</h2>
-              <p class="muted" style="font-size:13px">Customize plan names, speeds, prices, and features shown on the Home and Application pages.</p>
+              <h2 style="font-size:20px">Marketing Plans Editor</h2>
+              <p class="muted" style="font-size:13px">Customize internet plan names, speeds, prices, and features shown on the Home and Application pages.</p>
             </div>
-            <button type="button" class="btn btn-primary" data-cms-save onclick="savePlansCms()">Save Plans</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="savePlansCms()">Save Draft</button>
           </div>
           <div id="cms-plans-msg" class="msg"></div>
           <div id="cms-plans-list"></div>
+          <div class="row mt" style="justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
+          </div>
         </div>
       </section>
 
-      <section id="tab-cms-faqs" class="hidden">
+      <section id="tab-cms-preview" class="hidden">
         <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
-              <h2 style="font-size:20px">Frequently Asked Questions (FAQ) Editor</h2>
-              <p class="muted" style="font-size:13px">Add or edit FAQ items shown on the public Home page.</p>
+              <h2 style="font-size:20px; margin-bottom:4px">Preview Website</h2>
+              <p class="muted" style="font-size:13px; margin:0">Preview the public website with draft or live content.</p>
             </div>
-            <div style="display:flex; gap:8px">
-              <button type="button" class="btn btn-outline btn-sm" onclick="addFaqCmsRow()">+ Add FAQ</button>
-              <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveFaqsCms()">Save FAQs</button>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
+                <input type="checkbox" id="cms-preview-draft-toggle" onchange="toggleCmsPreviewMode()" />
+                <span>Show Draft Content</span>
+              </label>
+              <span id="cms-preview-mode-badge" class="badge badge-blue">Live</span>
             </div>
           </div>
-          <div id="cms-faqs-msg" class="msg"></div>
-          <div id="cms-faqs-list"></div>
+          <div id="cms-preview-msg" class="msg"></div>
+          <div style="border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; background:#fff; min-height:600px;">
+            <iframe id="cms-preview-iframe" src="index.html?preview_cms=1" style="width:100%; height:700px; border:0;" title="Website Preview"></iframe>
+          </div>
+          <div id="cms-preview-validation" class="mt" hidden></div>
         </div>
       </section>
 
@@ -484,6 +645,33 @@
         </div>
       </section>
 
+      <section id="tab-offers-draft" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">Draft Offers</h2>
+              <p class="muted" style="font-size:13px; margin:0">Create and edit promotional offers before publishing to eligible customers.</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openOfferEditorModal()">+ Create Offer</button>
+          </div>
+          <div class="ui-toolbar" id="offers-draft-toolbar"></div>
+          <div id="offers-draft-list" class="application-record-list"><p class="muted" role="status">Loading offers...</p></div>
+        </div>
+      </section>
+
+      <section id="tab-offers-published" class="hidden">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:20px; margin-bottom:4px">Published Offers</h2>
+              <p class="muted" style="font-size:13px; margin:0">Offers that have been sent to eligible customers.</p>
+            </div>
+          </div>
+          <div class="ui-toolbar" id="offers-published-toolbar"></div>
+          <div id="offers-published-list" class="application-record-list"><p class="muted" role="status">Loading offers...</p></div>
+        </div>
+      </section>
+
       <section id="tab-reports" class="hidden reports-workspace">
         <div class="card" style="margin-bottom:18px">
           <div class="row between" style="align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px">
@@ -510,11 +698,11 @@
             </div>
             <div class="field hidden" id="rep-date-wrap">
               <label for="rep-date">Select Date</label>
-              <input id="rep-date" type="date" onchange="renderMgrReport()" />
+              <input id="rep-date" type="date" max="" onchange="renderMgrReport()" />
             </div>
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>
-              <input id="rep-month" type="month" onchange="renderMgrReport()" />
+              <input id="rep-month" type="month" max="" onchange="renderMgrReport()" />
             </div>
             <div class="field hidden" id="rep-year-wrap">
               <label for="rep-year">Year</label>
@@ -525,6 +713,10 @@
               <select id="rep-filter-status" onchange="renderMgrReport()">
                 <option value="all">All Records</option>
               </select>
+            </div>
+            <div class="field" style="flex:1; min-width:200px;">
+              <label for="rep-search">Search</label>
+              <input id="rep-search" type="search" placeholder="Search report rows..." oninput="renderMgrReport()" />
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-left:auto;">
               <button type="button" class="btn btn-outline btn-sm" onclick="printActiveDashboardReport()">
@@ -567,11 +759,10 @@
       <section id="profile-drawer" class="account-workspace hidden" aria-label="Account workspace">
         <nav class="account-sections" aria-label="Account sections">
           <button type="button" data-account-section="summary">My Profile</button>
-          <button type="button" data-account-section="personal">Personal Information</button>
+          <button type="button" data-account-section="personal">Edit Profile</button>
           <button type="button" data-account-section="password">Change Password</button>
           <button type="button" data-account-section="settings">Appearance</button>
           <button type="button" data-account-section="notifications">Notification Center</button>
-          <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
         </nav>
         <div class="account-content">
           <div id="profile-drawer-body"></div>
