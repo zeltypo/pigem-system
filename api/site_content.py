@@ -188,6 +188,38 @@ def public_content():
             "form": current_form(), "maintenance": rpc("pigem_maintenance_active")}
 
 
+@router.get("/website")
+def website_content(request: Request):
+    user, actor = staff(request)
+    content = table("website_content", select="data,draft_data,locked,locked_by,locked_at", id="eq.main", limit=1)
+    return content[0] if content else {"data": {}, "draft_data": {}, "locked": False, "locked_by": None, "locked_at": None}
+
+
+@router.post("/website/draft")
+def edit_website_draft(payload: dict, request: Request):
+    user, actor = staff(request)
+    if not rpc("pigem_edit_website_draft", auth_user=user["id"], patch=payload):
+        raise HTTPException(409, "Cannot edit draft: content may be locked by another user.")
+    return {"saved": True}
+
+
+@router.post("/website/lock")
+def lock_website(payload: dict, request: Request):
+    user, actor = staff(request)
+    lock = payload.get("lock", True)
+    if not rpc("pigem_lock_website", auth_user=user["id"], lock=lock):
+        raise HTTPException(409, "Lock change unavailable.")
+    return {"locked": lock}
+
+
+@router.post("/website/publish")
+def publish_website(request: Request):
+    user, actor = staff(request)
+    if not rpc("pigem_publish_website", auth_user=user["id"]):
+        raise HTTPException(409, "No draft to publish or content is locked by another user.")
+    return {"published": True}
+
+
 def staff(request):
     user = access.verified_auth_user(request.headers.get("authorization"))
     actor = access.actor_for_user(user)

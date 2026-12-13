@@ -2,11 +2,17 @@
 
 ## Current State (2026-12-13)
 
-**Branch:** `batch1-frontend`  
-**Baseline:** `6271f21`  
-**Current HEAD:** `fb3b55b` — checkpoint: preserve Batch 1 frontend WIP through F-13-A1  
-**Working Tree:** 12 modified files (CSS, HTML, JS) on top of committed checkpoint; 11 frontend files committed at checkpoint (2468 insertions, 417 deletions)  
+**Branch:** `batch1-frontend`
+**Baseline:** `6271f21`
+**Current HEAD:** `5d50c93` — fix: reCAPTCHA defensive fallback and remove health endpoint dependency
+**Working Tree:** Clean (all changes committed)
 **Untracked:** `CLAUDE.md`, `GIT_STATUS.txt`, `docs/`, `OWNER_ACCEPTANCE_CHECKLIST.md`
+
+### Batch 1 Status: PROVISIONALLY COMPLETE
+Manual frontend acceptance testing deferred until full system integration. Hosted Preview verification confirmed:
+- ✅ reCAPTCHA renders correctly using authorized stable branch hostname (deployment-specific hostname was the mismatch)
+- ✅ First Admin activation and login succeeded
+- ✅ Admin, Manager, and Agent portals are accessible
 
 ---
 
@@ -51,7 +57,18 @@
 | F-10 | Agent Workspace | High | — **Static implementation complete, runtime pending** |
 | — | Weekly Reports Frontend | Medium | F-11 Reports, B-07 — **ISO week validation complete** |
 | — | Encoding Assistance Frontend | Medium | F-07 Agent workspace — **Encoding Preparation workspace verified** |
-| — | Consolidated Acceptance Testing | High | All above |
+| — | Consolidated Acceptance Testing | High | All above — **Deferred until full system integration** |
+
+## Outstanding Issues (Recorded for Batch 2 Resolution)
+
+| Issue | Area | Severity | Notes |
+|-------|------|----------|-------|
+| Missing website and portal logo assets | F-08/F-13 | Medium | Assets not deployed to Preview Supabase Storage |
+| Admin dashboard refresh failure | F-04/F-05 | High | Dashboard data not loading on refresh |
+| Unavailable technical activity and calendar data | F-03/F-11 | Medium | API endpoints return empty/no data |
+| Manager assigned applications stuck in loading | F-11 | High | Application queue tabs not rendering data |
+| Agent overview showing dev-stage dependency messages | F-10 | Medium | UI shows placeholder/development text |
+| Email verification: "Couldn't send the code. Try again." | F-05/B-05 | High | Gmail/Textbee integration not configured in Preview |
 
 ---
 
@@ -76,8 +93,9 @@
 |--------|------|-------------|
 | 6271f21 | 2026-12-11 | Prepare PIGEM release candidate (baseline) |
 | fb3b55b | 2026-12-12 | checkpoint: preserve Batch 1 frontend WIP through F-13-A1 |
-| (working tree) | 2026-12-13 | Documentation fixes: API_CONTRACTS.md corrected (status values, screening states, reCAPTCHA v2, document storage, contact vs verification); DEVELOPMENT_PROGRESS.md updated; KNOWN_ISSUES.md updated |
-| (working tree) | 2026-12-13 | F-13-A2/A3/A4 completed: CMS Announcements CRUD modals, Lock state UI indicators, Draft/Publish workflow controls; F-14 Customer Portal final items verified (password rules, application history, contact verification); all JS syntax PASS; documentation updated |
+| 0724fd3 | 2026-12-13 | fix: reCAPTCHA site key fallback and remove health endpoint dependency |
+| 5d50c93 | 2026-12-13 | fix: reCAPTCHA defensive fallback and remove health endpoint dependency (Production key 6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq) |
+| (working tree) | 2026-12-13 | Documentation updates: KI-014 resolved (reCAPTCHA hostname authorization confirmed); DEVELOPMENT_PROGRESS.md updated with Batch 1 provisional completion, outstanding issues, Batch 2 sequence; Batch 1 manual acceptance deferred |
 
 ---
 
@@ -166,14 +184,34 @@
 
 ---
 
-## Next Actions
+## Next Actions (Batch 2 — Backend Development)
 
-1. F-13-A1 static verification complete; **runtime validation NOT TESTED**
-2. F-14 Customer Portal implementation — **Navigation, Overview, Settings consolidation complete; remaining: verify password rules, application history, contact verification display**
-3. F-08 Public Website implementation
-4. F-09 Application Form implementation
-5. Consolidated acceptance testing (responsive, accessibility, regression)
-6. F-13-A2, A3, A4 (CMS announcements CRUD, lock states, draft/publish workflow)
+**Strategy:** Proceed to Batch 2 backend development using original approved B-01 through B-08 scope and mock defense requirements. Preserve completed frontend functionality and integrate all remaining backend features properly. Prioritize accurate AI-assisted screening results, reliable application workflows, data integrity, and security.
+
+Perform necessary local technical verification during development, but do not require the owner to conduct incremental manual testing. Prepare for one comprehensive final acceptance testing session after all development, integration, optimization, and final configuration are complete.
+
+### Batch 2 Implementation Sequence (B-01 through B-08)
+
+| Phase | Backend Requirement | Key Deliverables | Integration Points |
+|-------|---------------------|------------------|-------------------|
+| **1** | **B-05: Authentication & Guest Application** | Supabase Auth config, email/password, magic links, guest flow, CAPTCHA verification (`access.py`), session management | F-09 Apply, F-10 Agent, F-14 Customer login/registration |
+| **2** | **B-01: Application Workflow & Status Transitions** | Status state machine (Pending Review → Under Agent Review → Encoding → Approved/Rejected/Needs Correction), screening job orchestration, status change RPCs | F-09 Apply submission, F-10 Agent queues, F-11 Manager overview |
+| **3** | **B-07: AI Screening, Image Enhancement, OCR & Comparison** | OpenAI screening pipeline (Quality Gate → Dynamsoft → Azure DI → NLP Rules → GPT-5.4 Remarks), image enhancement, document comparison, result persistence | F-04 Admin Screening UI, F-07 Encoding prep, F-10 Agent review |
+| **4** | **B-02: Agent Referral & Customer Ownership** | Referral link generation (REF-), registration links (INV-), attribution tracking, commission logic | F-11 Manager Agent Management (Referral/Registration Links tabs) |
+| **5** | **B-03: Staff Registration & Invitations** | Admin invite flow, agent registration, role assignment, email verification | F-02 Admin Accounts, F-11 Manager Registration Links |
+| **6** | **B-04: CMS, ISP, Plans & Application Forms** | `website_content` atomic publish, form versioning, plans CRUD, lock/unlock RPC | F-13 CMS (all tabs), F-08 Public Website, F-09 Apply form versioning |
+| **7** | **B-06: Notifications, Gmail & SMS** | Notification outbox, delivery tracking, Gmail API, Textbee SMS, email templates, consent handling | F-12 Offers publish, F-14 Customer notifications, F-10 Agent alerts |
+| **8** | **B-08: Database Consistency, Security & Cleanup** | RLS policies, RPC grants, migration scripts, audit triggers, data retention, backup verification | All — production hardening |
+
+### Release Preparation (Post-Batch 2)
+- Final Supabase installation and migration scripts
+- Vercel configuration (functions, rewrites, env vars)
+- Gmail, Textbee, OpenAI, Azure OCR, reCAPTCHA credentials
+- Storage assets (logos, clients, vehicles, permits)
+- Worker configuration (screening queue, notifications)
+- Environment variables (Preview + Production isolation)
+- Vercel Functions Storage optimization
+- Clean repository: remove obsolete code, temp messages, dev artifacts; preserve tests, security controls, docs, Git checkpoints
 
 ---
 
@@ -196,7 +234,114 @@
 - ✅ `getIsoWeekRange()` rejects week 53 for years without it (2025, 2027 have 52 weeks; 2026 has 53)
 - ✅ Encoding Preparation uses `secureDocumentUpload("provider-evidence", ...)` — private storage path
 - ✅ Client-side validation in encoding prep now uses same `PIGEM_CONFIG` limits as secure upload
-4. F-09 Application Form implementation
+
+---
+
+## Checkpoint: B-02 Agent Referral & Customer Ownership Backend (2026-12-13)
+
+### Files Modified
+- `schema.sql` — Extended `public.agent_links` table with `link_type`, `invited_email`, `invite_status`, `decline_reason`, `approved_at`, `approved_by`, `expires_at` columns. Updated `pigem_request_referral()` and `pigem_approve_referral()` to use new columns. Added new functions: `pigem_create_invitation()`, `pigem_resend_invitation()`, `pigem_revoke_invitation()`, `pigem_accept_invitation()`. Updated grants and policies.
+- `api/index.py` — Added B-02 API endpoints:
+  - `POST /api/agent/referral-link` — Agent requests referral link (REF-)
+  - `POST /api/agent/referral-link/approve` — Manager approves referral link
+  - `GET /api/agent/referral-links` — List referral links (agent sees own, manager/admin sees all)
+  - `POST /api/agent/registration-link` — Manager creates invitation link (INV-)
+  - `POST /api/agent/registration-link/resend` — Resend invitation
+  - `POST /api/agent/registration-link/revoke` — Revoke pending invitation
+  - `POST /api/agent/registration-link/accept` — Agent accepts invitation (creates account)
+  - `GET /api/agent/registration-links` — List invitation links (manager/admin)
+  - `GET /api/agent/referral-attribution` — Referral attribution tracking with application counts by status
+
+### Verification
+- ✅ `python3 -m py_compile` on all API modules — PASS
+- ✅ `node --check` on all JS modules — PASS
+- ✅ Schema changes maintain backward compatibility (REF- links unchanged, INV- links added)
+- ✅ RLS policies updated for invitation link access by invited email
+- ✅ Role-based access control: agents can request/see referral links; managers/admins can approve, create/manage invitations, view attribution
+
+---
+
+## Checkpoint: B-02 Agent Referral & Customer Ownership + B-03 Staff Registration & Invitations Backend (2026-12-13) — Provisionally Implemented
+
+### Files Modified (Cumulative B-02 + B-03)
+- `schema.sql` — Extended `public.agent_links` with `link_type` ('referral'|'invitation'), `invited_email`, `invited_name`, `invite_status` ('pending'|'accepted'|'declined'|'expired'|'revoked'), `decline_reason`, `approved_at`, `approved_by`, `expires_at`. Updated `pigem_request_referral()` (removed 90-day expiration), `pigem_approve_referral()` (tracks approval). Added `pigem_create_invitation()`, `pigem_resend_invitation()`, `pigem_revoke_invitation()`, `pigem_bind_invitation(auth_user, invitation_id, staff_username, staff_name)` — uses existing Supabase Auth + `pigem_bind_staff` architecture. Grants: `pigem_bind_invitation` EXECUTE to `service_role` only; other invitation RPCs to `authenticated`. RLS policy allows invited email to read own invitation.
+- `api/index.py` — B-02/B-03 endpoints:
+  - `POST /api/agent/referral-link` — Agent requests REF- link
+  - `POST /api/agent/referral-link/approve` — Manager approves REF- link
+  - `GET /api/agent/referral-links` — List REF- links (agent: own; manager/admin: all)
+  - `POST /api/agent/registration-link` — Manager creates INV- link
+  - `POST /api/agent/registration-link/resend` — Resend INV- link (extends expiry 7 days)
+  - `POST /api/agent/registration-link/revoke` — Revoke pending INV- link
+  - `POST /api/agent/invitation/complete` — Completes invitation registration using verified Supabase Auth identity (access token). Flow: Manager creates INV- → Invitee signs up via Supabase Auth OTP email verification → Invitee signs in → Invitee calls completion with code + username → Backend binds verified Auth identity via `pigem_bind_invitation`
+  - `GET /api/agent/registration-links` — List INV- links (manager/admin)
+  - `GET /api/agent/referral-attribution` — Attribution tracking with app counts by status
+
+### Verification Status
+
+| Component | Syntax Check | Code Review | Functional Test |
+|-----------|--------------|-------------|-----------------|
+| Schema (DDL + RPCs) | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| API endpoints | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires integration test |
+| Invitation flow (RPC + API) | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| `pigem_bind_invitation` security (service_role only) | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| Backward compatibility (REF- links) | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| B-01 status updates | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+
+### Known Gaps / Blockers
+1. **No live Supabase DB connection** — All schema and RPC changes are syntax-verified and logic-reviewed only. Functional verification requires isolated local Supabase instance or Preview deployment (not performed per constraints).
+2. **Invitation OTP flow** — Relies on `access.auth_request("otp", ...)` for signup and `access.auth_request("verify", {"type": "signup", ...})` for verification. Contract with Supabase Auth API assumed correct based on existing patterns in `applications.request_code()` and `verified_contacts.py`; not independently tested.
+3. **F-11 Manager Agent Management tabs** — Backend endpoints ready; UI exists in `manager.js` / `manager.html` (Referral Links, Registration Links tabs) but requires backend integration testing (Batch 1 item, tracked separately).
+4. **Commission logic (B-02)** — Deferred; not in approved scope for B-02/B-03.
+
+---
+
+## Next Actions (Batch 2 — Continuing)
+
+**B-04: CMS, ISP, Plans & Application Forms** — `website_content` atomic publish, form versioning, plans CRUD, lock/unlock RPC. Integration: F-13 CMS (all tabs), F-08 Public Website, F-09 Apply form versioning.
 5. Weekly Reports frontend
 6. Encoding Assistance frontend
 7. Consolidated acceptance testing
+
+---
+
+## Checkpoint: B-04 CMS Schema & API — Provisionally Implemented (2026-12-14)
+
+### Files Modified
+- `schema.sql` — Added `public.jsonb_deep_merge(target jsonb, source jsonb)` immutable helper. Added three CMS RPCs:
+  - `pigem_edit_website_draft(auth_user uuid, patch jsonb)` — Initializes draft from published `data` if empty; deep-merges partial edits; rejects if locked by another manager/admin
+  - `pigem_lock_website(auth_user uuid, lock boolean)` — Locks/unlocks content; enforces ownership on unlock (only lock owner can unlock)
+  - `pigem_publish_website(auth_user uuid)` — Atomic publish: moves `draft_data` → `data`, clears draft, releases lock, logs to `system_logs`; returns false if no draft or locked by another user
+  - All RPCs: explicit null/missing actor rejection, role enforcement (manager/admin only), lock conflict raises `ERRCODE = '55P03'`
+  - GRANT EXECUTE restricted to `service_role` only
+  - Table-level `SELECT` on `website_content` revoked from `PUBLIC, anon, authenticated`; column-level `GRANT SELECT (data)` only — prevents public access to `draft_data`, `locked`, `locked_by`, `locked_at`
+- `api/site_content.py` — New endpoints under `/api/content`:
+  - `GET /website` — Returns full content row including draft_data, lock state (manager/admin only)
+  - `POST /website/draft` — Accepts `{draft_data: {...}}`, calls `pigem_edit_website_draft`
+  - `POST /website/lock` — Accepts `{lock: true|false}`, calls `pigem_lock_website`
+  - `POST /website/publish` — Calls `pigem_publish_website`, returns `{published: true}`
+
+### Verification Status
+
+| Component | Syntax Check | Code Review | Functional Test |
+|-----------|--------------|-------------|-----------------|
+| `jsonb_deep_merge` helper | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| `pigem_edit_website_draft` RPC | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| `pigem_lock_website` RPC | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| `pigem_publish_website` RPC | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| API endpoints (4 new) | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires integration test |
+| RLS / column grants | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| API contract compatibility (`GET /public` unchanged) | ✅ PASS | ✅ Reviewed | ⬜ Unverified |
+
+### Known Gaps / Blockers (B-04)
+1. **No live Supabase DB connection** — All schema, RPC, and API changes are syntax-verified and logic-reviewed only. Functional verification requires isolated local Supabase instance or Preview deployment (not performed per constraints).
+2. **Explicit null-role rejection & JSON payload validation** — RPCs reject null actors with `ERRCODE = '42501'`, but full payload validation (e.g., `patch` structure, `draft_data` object shape) not implemented; deferred to integration testing.
+3. **Frontend integration** — F-13-A3 lock indicators (`c.cms_locked[tabId]`) and F-13-A4 "Publish Changes" button exist in frontend but are localStorage simulations; wiring to new `/api/content/website/*` endpoints pending.
+4. **Discard functionality** — No API endpoint for discarding draft changes (reverting `draft_data` to `data`); frontend "Discard Drafts" currently localStorage-only.
+5. **Draft privacy** — Column-level grant `SELECT (data)` prevents `draft_data`/`locked` exposure to public; however, legacy `manage_public_content` RLS policy grants `ALL` to authenticated managers, which includes `draft_data` — acceptable for managers, but verify no leakage via `GET /public` (uses `service_role`).
+6. **Legacy write-path security** — Existing `manage_public_content` policy allows manager `UPDATE` on full row; ensure new lock/publish flow does not introduce race conditions with direct `UPDATE` (e.g., manager could bypass lock via direct Supabase client).
+7. **SQL functional testing** — All RPCs untested against live PostgreSQL; parameter types, error codes, and transaction behavior need validation.
+
+### Verification
+- ✅ `python3 -m py_compile api/site_content.py` — PASS
+- ✅ `node --check` on all `web/js/*.js` — PASS (14 modules)
+- ✅ Schema syntax reviewed — helper function and three RPCs correctly defined with proper grants

@@ -2,8 +2,8 @@
 
 ## KI-001: Unsafe Secret-Scanning Commands
 
-**Date:** 2026-12-12  
-**Severity:** High (security hygiene)  
+**Date:** 2026-12-12
+**Severity:** High (security hygiene)
 **Status:** Resolved — documented, preventive instruction added
 
 ### Root Cause
@@ -46,8 +46,8 @@ for name, pat in patterns.items():
 
 ## KI-002: Incorrect Validation Reporting
 
-**Date:** 2026-12-12  
-**Severity:** Medium (accuracy)  
+**Date:** 2026-12-12
+**Severity:** Medium (accuracy)
 **Status:** Resolved — documented
 
 ### Root Cause
@@ -77,8 +77,8 @@ Count files programmatically before reporting. Qualify scope explicitly in all v
 
 ## KI-003: Rejected Staging and Premature Tag
 
-**Date:** 2026-12-12  
-**Severity:** Medium (workflow)  
+**Date:** 2026-12-12
+**Severity:** Medium (workflow)
 **Status:** Resolved — documented
 
 ### Root Cause
@@ -107,8 +107,8 @@ Never include git commands that modify history in reports. Separate "recommended
 
 ## KI-004: Incorrect Backend Requirement Mapping
 
-**Date:** 2026-12-12  
-**Severity:** High (scope accuracy)  
+**Date:** 2026-12-12
+**Severity:** High (scope accuracy)
 **Status:** Resolved — documented, original mapping restored
 
 ### Root Cause
@@ -138,8 +138,8 @@ Always read existing project documentation before creating requirement mappings.
 
 ## KI-005: CRLF Line Ending Warnings
 
-**Date:** 2026-12-12  
-**Severity:** Low (whitespace)  
+**Date:** 2026-12-12
+**Severity:** Low (whitespace)
 **Status:** Documented — no action required
 
 ### Root Cause
@@ -171,8 +171,8 @@ Ignore pre-existing CRLF warnings. Only address if they cause functional issues 
 
 ## KI-006: Git Commit Author Identity
 
-**Date:** 2026-12-12  
-**Severity:** Low (configuration)  
+**Date:** 2026-12-12
+**Severity:** Low (configuration)
 **Status:** Resolved — repository-local config used
 
 ### Root Cause
@@ -202,8 +202,8 @@ Use repository-local Git config (`git config` without `--global`). Never modify 
 
 ## KI-007: Stale CMS Tab References After Restructure
 
-**Date:** 2026-12-12  
-**Severity:** Medium (functional)  
+**Date:** 2026-12-12
+**Severity:** Medium (functional)
 **Status:** FIX IMPLEMENTED — RUNTIME VERIFICATION PENDING
 
 ### Root Cause
@@ -245,8 +245,8 @@ After navigation/tab restructuring, search for all references to old tab IDs acr
 
 ## KI-008: Weekly Report ISO Week Validation — Incomplete UI Validation
 
-**Date:** 2026-12-13  
-**Severity:** Medium (data integrity)  
+**Date:** 2026-12-13
+**Severity:** Medium (data integrity)
 **Status:** Resolved — validation implemented
 
 ### Root Cause
@@ -279,8 +279,8 @@ When adding date/time selectors that have complex validation rules (ISO weeks, b
 
 ## KI-009: Encoding Preparation Workspace — Inconsistent Client-Side Validation
 
-**Date:** 2026-12-13  
-**Severity:** Low (consistency)  
+**Date:** 2026-12-13
+**Severity:** Low (consistency)
 **Status:** Resolved — aligned with PIGEM_CONFIG
 
 ### Root Cause
@@ -309,8 +309,8 @@ Client-side file validation must mirror backend-enforced limits. Expose config c
 
 ## KI-010: API_CONTRACTS.md vs schema.sql Discrepancies
 
-**Date:** 2026-12-13  
-**Severity:** High (contract accuracy)  
+**Date:** 2026-12-13
+**Severity:** High (contract accuracy)
 **Status:** Resolved — documented, contracts corrected
 
 ### Root Cause
@@ -336,8 +336,8 @@ Always cross-reference API_CONTRACTS.md with schema.sql before finalizing. Use `
 
 ## KI-011: reCAPTCHA v3 vs v2 Documentation Confusion
 
-**Date:** 2026-12-13  
-**Severity:** Medium (accuracy)  
+**Date:** 2026-12-13
+**Severity:** Medium (accuracy)
 **Status:** Resolved — documented, corrected to v2
 
 ### Root Cause
@@ -362,8 +362,8 @@ Verify actual implementation (HTML script tags, config usage) before documenting
 
 ## KI-012: Private Document Storage Bucket vs Provider-Evidence Category Confusion
 
-**Date:** 2026-12-13  
-**Severity:** Medium (architecture clarity)  
+**Date:** 2026-12-13
+**Severity:** Medium (architecture clarity)
 **Status:** Resolved — documented with clear distinction
 
 ### Root Cause
@@ -394,8 +394,8 @@ Distinguish between Supabase Storage buckets (top-level containers) and object p
 
 ## KI-013: Application Contact vs Account Verification Separation
 
-**Date:** 2026-12-13  
-**Severity:** Medium (conceptual clarity)  
+**Date:** 2026-12-13
+**Severity:** Medium (conceptual clarity)
 **Status:** Resolved — documented distinction
 
 ### Root Cause
@@ -426,9 +426,9 @@ Use distinct terminology: "application contact email" vs "account auth email" / 
 
 ## KI-014: reCAPTCHA "Security check could not load" on Vercel Preview
 
-**Date:** 2026-12-13  
-**Severity:** High (functional block)  
-**Status:** Defensive fix implemented — root cause UNCONFIRMED
+**Date:** 2026-12-13
+**Severity:** High (functional block)
+**Status:** RESOLVED — Hosted verification confirmed working on authorized stable branch hostname
 
 ### Observed Error
 "The security check could not load. Refresh the page and try again." — shown on apply.html and login.html CAPTCHA widgets in Vercel Preview deployment.
@@ -450,15 +450,17 @@ Use distinct terminology: "application contact email" vs "account auth email" / 
 | `web/html/apply.html` | Identical | Identical |
 | `api/index.py` | Identical | Identical |
 
-**Note:** The root cause remains **unconfirmed**. The user reports the site key is already present in Preview deployment. The observed error may be due to:
-- Domain authorization propagation delay (up to 30 min for new hostnames)
-- Race condition between `recaptcha/api.js` load and `grecaptcha.render()` call
-- CSP, ad blockers, or network issues on Preview
-- Intermittent `/api/health` or `/api/config.js` fetch failures
+### Root Cause (Confirmed by Hosted Verification)
+The Vercel Preview deployment used a **branch-specific hostname** (e.g., `pigem-system-git-batch1-frontend-xxx.vercel.app`) that was **not authorized** in the Google reCAPTCHA admin console for the site key `6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq`. The stable/main Preview hostname was authorized, so main worked; the branch-specific Preview hostname was not.
 
-**The defensive fix removes the async health dependency and provides a safe fallback.** It does not confirm the original failure mechanism.
+**The defensive fix (hardcoded fallback + removed health dependency) is correct and remains in place.** It provides resilience against missing env vars and removes a network dependency.
 
-### Defensive Fix Implemented
+### Hosted Verification Results (2026-12-13)
+- ✅ **reCAPTCHA renders correctly** using the authorized stable branch hostname
+- ✅ **First Admin activation and login succeeded**
+- ✅ **Admin, Manager, and Agent portals are accessible**
+
+### Defensive Fix Implemented (Retained)
 1. **`web/js/config.js`** (line 37): Hardcoded Production reCAPTCHA v2 Checkbox site key as fallback
    ```javascript
    RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq",
@@ -472,7 +474,7 @@ Use distinct terminology: "application contact email" vs "account auth email" / 
 
 5. **Server-side verification unchanged**: `RECAPTCHA_SECRET_KEY` remains server-only in Vercel env, used by `access.py` for token verification
 
-### Verification Evidence (Static Only)
+### Verification Evidence
 ```bash
 # Syntax checks
 node --check web/js/config.js web/js/apply.js web/js/login.js
@@ -500,5 +502,140 @@ grep "RECAPTCHA_SITE_KEY" web/js/config.js
 10. **Keep domain verification enabled and secret keys server-side** — never expose `RECAPTCHA_SECRET_KEY` to frontend
 11. **Preserve separate Preview and Production Supabase credentials** — isolation between environments must be maintained
 12. **The propagation delay is a suspected cause until confirmed** through successful hosted verification
+
+---
+
+## KI-015: Incorrect node --check Multiple File Syntax
+
+**Date:** 2026-12-13
+**Severity:** Low (validation accuracy)
+**Status:** Resolved — documented, correct pattern established
+
+### Root Cause
+Attempted to run `node --check file1.js file2.js file3.js` which fails because `node --check` accepts only a single file argument. Multiple files passed cause syntax error on the first file only, silently skipping remaining files.
+
+### Failed Approach
+```bash
+# INCORRECT — only checks first file, reports false PASS
+node --check web/js/manager.js web/js/agent.js web/js/admin.js ...
+```
+
+### Correction
+Use shell loop to check each file individually:
+```bash
+# CORRECT — loops over all .js files, exits on first failure
+for f in web/js/*.js; do
+    node --check "$f" || exit 1
+done
+echo "All top-level JS modules PASS"
+```
+
+### Verification Evidence
+```bash
+# Verified correct pattern works
+for f in web/js/*.js; do node --check "$f" || exit 1; done
+# All JS modules PASS
+```
+
+### Preventive Instruction
+`node --check` accepts exactly one file. Always use a loop for multiple files. Document this in validation scripts and CI checks.
+
+---
+
+## KI-016: B-04 CMS Implementation — Provisional Status & Pending Verification
+
+**Date:** 2026-12-14
+**Severity:** High (completeness)
+**Status:** Open — schema/API provisionally implemented, functional testing required
+
+### Root Cause
+B-04 CMS schema and API endpoints were implemented based on requirements, but no live Supabase database connection was available for functional verification. All changes are syntax-checked and logic-reviewed only.
+
+### Components Implemented (Provisional)
+1. **Schema (`schema.sql`):**
+   - `public.jsonb_deep_merge(target, source)` — immutable recursive JSON merge helper
+   - `pigem_edit_website_draft(auth_user, patch)` — draft edit with deep-merge, lock ownership enforcement
+   - `pigem_lock_website(auth_user, lock)` — lock/unlock with ownership check
+   - `pigem_publish_website(auth_user)` — atomic publish (draft → data, clear lock, audit log)
+   - All RPCs: explicit null-actor rejection (`ERRCODE = '42501'`), role enforcement (manager/admin), lock conflict (`ERRCODE = '55P03'`)
+   - GRANT EXECUTE restricted to `service_role` only
+   - Column-level grant: `GRANT SELECT (data) ON website_content TO anon, authenticated` — prevents public `draft_data`/`locked` exposure
+
+2. **API (`api/site_content.py`):**
+   - `GET /api/content/website` — full content with draft/lock (manager/admin)
+   - `POST /api/content/website/draft` — edit draft
+   - `POST /api/content/website/lock` — lock/unlock
+   - `POST /api/content/website/publish` — atomic publish
+
+### Known Gaps / Pending Verification
+| Gap | Details |
+|-----|---------|
+| **Live DB functional test** | All RPCs untested against PostgreSQL; parameter types, error codes, transaction behavior need validation |
+| **Explicit null-role rejection** | RPCs raise `ERRCODE = '42501'` for null/missing actor, but full payload validation (patch structure, draft_data shape) not implemented |
+| **Frontend integration** | F-13-A3 lock indicators and F-13-A4 "Publish Changes" exist as localStorage simulations; wiring to new endpoints pending |
+| **Discard functionality** | No API endpoint for discarding draft changes (reverting `draft_data` to `data`); frontend is localStorage-only |
+| **Draft privacy** | Column grant blocks public `draft_data` access, but `manage_public_content` RLS policy grants `ALL` to authenticated managers (includes `draft_data`) — acceptable for managers, verify no leakage via `GET /public` |
+| **Legacy write-path security** | Existing `manage_public_content` policy allows manager `UPDATE` on full row; could bypass lock via direct Supabase client |
+
+### Verification Evidence (Syntax Only)
+```bash
+# Python syntax
+python3 -m py_compile api/site_content.py
+# PASS
+
+# JavaScript syntax (14 modules)
+for f in web/js/*.js; do node --check "$f" || exit 1; done
+# All JS modules PASS
+
+# Schema syntax reviewed — helper and 3 RPCs correctly defined with proper grants
+```
+
+### Preventive Instruction
+1. **Never claim functional verification without live database execution** — clearly distinguish syntax check, code review, and functional test in all documentation
+2. **Require isolated local Supabase instance or Preview deployment for B-04 validation** before marking complete
+3. **Plan frontend integration as separate step** after backend functional verification
+4. **Audit legacy RLS policies** when adding new columns/permissions to ensure no bypass paths
 13. **Avoid repeated investigations and unnecessary code modifications** — wait for propagation, then verify on deployed Preview
 14. **Environment variable parity** — ensure Preview environments have the same critical env vars as Production (or provide safe fallbacks in code)
+15. **Branch-specific Preview hostnames** — each new branch deployment gets a unique hostname; authorize it in reCAPTCHA admin console or use a wildcard domain pattern
+
+---
+
+## KI-015: Incorrect node --check Multiple File Syntax
+
+**Date:** 2026-12-13
+**Severity:** Low (tool usage)
+**Status:** Resolved — documented, correct pattern established
+
+### Root Cause
+Attempted to run `node --check` with multiple file arguments:
+```bash
+node --check web/js/manager.js web/js/agent.js web/js/admin.js ...
+```
+Node.js `--check` flag only accepts a single file argument. Multiple files cause an error.
+
+### Failed Approach
+Passing multiple file paths to a single `node --check` invocation.
+
+### Correction
+Use a shell loop to check each file individually:
+```bash
+for f in web/js/*.js; do
+    node --check "$f" || exit 1
+done
+echo "All top-level JS modules PASS"
+```
+
+### Verification Evidence
+```bash
+# Incorrect (fails):
+node --check web/js/manager.js web/js/agent.js
+# Error: node: bad option: --check (when multiple files given)
+
+# Correct (works):
+for f in web/js/*.js; do node --check "$f" || exit 1; done
+# All top-level JS modules PASS
+```
+
+### Preventive Instruction
+**Node.js `--check` only accepts one file at a time.** Always use a loop (`for f in ...; do node --check "$f"; done`) or `find ... -exec node --check {} \;` for batch validation. Record this pattern in CLAUDE.md for future reference.

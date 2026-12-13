@@ -19,6 +19,7 @@ CREATE TABLE public.users (
   phone               TEXT,
   active              BOOLEAN NOT NULL DEFAULT true,
   activated           BOOLEAN NOT NULL DEFAULT true,
+  agree_offers        BOOLEAN NOT NULL DEFAULT false,
   avatar_url          TEXT,
   intro               TEXT,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -51,22 +52,34 @@ CREATE TABLE public.system_settings (
 
 
 CREATE TABLE public.website_content (
-  id         TEXT PRIMARY KEY,
-  data       JSONB NOT NULL DEFAULT '{}'::jsonb,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  id            TEXT PRIMARY KEY,
+  data          JSONB NOT NULL DEFAULT '{}'::jsonb,
+  draft_data    JSONB NOT NULL DEFAULT '{}'::jsonb,
+  locked        BOOLEAN NOT NULL DEFAULT false,
+  locked_by     TEXT,
+  locked_at     TIMESTAMPTZ,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 
 CREATE TABLE public.agent_links (
-  id          BIGSERIAL PRIMARY KEY,
-  code        TEXT UNIQUE NOT NULL,
-  link_code   TEXT,
-  agent_id    TEXT,
-  agent_email TEXT,
-  agent_name  TEXT,
-  note        TEXT DEFAULT '',
-  active      BOOLEAN NOT NULL DEFAULT true,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  id              BIGSERIAL PRIMARY KEY,
+  code            TEXT UNIQUE NOT NULL,
+  link_type       TEXT NOT NULL CHECK (link_type IN ('referral', 'invitation')),
+  link_code       TEXT,
+  agent_id        TEXT,
+  agent_email     TEXT,
+  agent_name      TEXT,
+  invited_email   TEXT,
+  invited_name    TEXT,
+  invite_status   TEXT CHECK (invite_status IN ('pending', 'accepted', 'declined', 'expired', 'revoked')),
+  decline_reason  TEXT,
+  note            TEXT DEFAULT '',
+  active          BOOLEAN NOT NULL DEFAULT true,
+  approved_at     TIMESTAMPTZ,
+  approved_by     TEXT,
+  expires_at      TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 
@@ -342,6 +355,20 @@ INSERT INTO public.website_content (id, data) VALUES (
 
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+
+CREATE FUNCTION public.jsonb_deep_merge(target jsonb, source jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT jsonb_object_agg(
+    COALESCE(k1, k2),
+    CASE
+      WHEN jsonb_typeof(v1) = 'object' AND jsonb_typeof(v2) = 'object'
+      THEN public.jsonb_deep_merge(v1, v2)
+      ELSE COALESCE(v2, v1)
+    END
+  )
+  FROM jsonb_each(target) e1(k1, v1)
+  FULL JOIN jsonb_each(source) e2(k2, v2) ON e1.k1 = e2.k2
+$$;
 
 -- The private schema holds the worker queue and ownership bindings.
 CREATE SCHEMA IF NOT EXISTS pigem_private;
@@ -730,7 +757,9 @@ GRANT EXECUTE ON FUNCTION public.pigem_activate_admin(text,text,text) TO authent
 CREATE POLICY public_read ON public.plans FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY public_read ON public.website_content FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY public_system_settings ON public.system_settings FOR SELECT TO anon, authenticated USING (id = 'main');
-GRANT SELECT ON public.plans, public.website_content, public.system_settings TO anon, authenticated;
+GRANT SELECT ON public.plans, public.system_settings TO anon, authenticated;
+REVOKE SELECT ON public.website_content FROM PUBLIC, anon, authenticated;
+GRANT SELECT (data) ON public.website_content TO anon, authenticated;
 
 CREATE FUNCTION public.pigem_current_role()
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
@@ -1014,8 +1043,8 @@ DECLARE
   new_link public.agent_links;
 BEGIN
   IF actor->>'role' IS DISTINCT FROM 'agent' THEN RAISE EXCEPTION 'Agent sign-in required'; END IF;
-  INSERT INTO public.agent_links (code,agent_id,agent_email,agent_name,note,active)
-  VALUES ('REF-' || upper(replace(gen_random_uuid()::text,'-','')), actor->>'id',
+  INSERT INTO public.agent_links (code,link_type,agent_id,agent_email,agent_name,note,active)
+  VALUES ('REF-' || upper(replace(gen_random_uuid()::text,'-','')), 'referral', actor->>'id',
     '@' || (actor->>'username'), actor->>'full_name', 'Pending approval', false) RETURNING * INTO new_link;
   RETURN to_jsonb(new_link);
 END
@@ -1023,10 +1052,68 @@ $$;
 
 CREATE FUNCTION public.pigem_approve_referral(referral_code text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  actor jsonb := public.pigem_actor(auth.uid());
 BEGIN
   IF public.pigem_current_role() IS DISTINCT FROM 'manager' THEN RAISE EXCEPTION 'Manager sign-in required'; END IF;
-  UPDATE public.agent_links SET active=true,note='Approved' WHERE code=referral_code AND NOT active;
+  UPDATE public.agent_links SET active=true,note='Approved',approved_at=now(),approved_by=actor->>'id'
+  WHERE code=referral_code AND NOT active AND link_type='referral';
   RETURN FOUND;
+END
+$$;
+
+CREATE FUNCTION public.pigem_create_invitation(invited_email text, invited_name text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  actor jsonb := public.pigem_actor(auth.uid());
+  new_link public.agent_links;
+BEGIN
+  IF public.pigem_current_role() NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required'; END IF;
+  IF invited_email IS NULL OR invited_email !~* '^[A-Za-z0-9._%+-]+@gmail\.com$' THEN RAISE EXCEPTION 'Enter a valid Gmail address'; END IF;
+  IF invited_name IS NULL OR length(btrim(invited_name)) NOT BETWEEN 1 AND 200 THEN RAISE EXCEPTION 'Enter the invitee name (1-200 characters)'; END IF;
+  INSERT INTO public.agent_links (code,link_type,agent_id,agent_email,agent_name,invited_email,invited_name,invite_status,note,active,expires_at)
+  VALUES ('INV-' || upper(replace(gen_random_uuid()::text,'-','')), 'invitation', actor->>'id',
+    '@' || (actor->>'username'), actor->>'full_name', lower(trim(invited_email)), btrim(invited_name), 'pending', 'Invitation sent', true, now() + interval '7 days') RETURNING * INTO new_link;
+  RETURN to_jsonb(new_link);
+END
+$$;
+
+CREATE FUNCTION public.pigem_resend_invitation(invitation_code text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  IF public.pigem_current_role() NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required'; END IF;
+  UPDATE public.agent_links SET expires_at=now() + interval '7 days',note='Invitation resent'
+  WHERE code=invitation_code AND link_type='invitation' AND invite_status='pending';
+  RETURN FOUND;
+END
+$$;
+
+CREATE FUNCTION public.pigem_revoke_invitation(invitation_code text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  IF public.pigem_current_role() NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required'; END IF;
+  UPDATE public.agent_links SET invite_status='revoked',active=false,note='Revoked by manager'
+  WHERE code=invitation_code AND link_type='invitation' AND invite_status='pending';
+  RETURN FOUND;
+END
+$$;
+
+CREATE FUNCTION public.pigem_bind_invitation(auth_user uuid, invitation_id bigint, staff_username text, staff_name text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  inv public.agent_links;
+  profile_key text := gen_random_uuid()::text;
+BEGIN
+  SELECT * INTO inv FROM public.agent_links WHERE id=invitation_id AND link_type='invitation' AND invite_status='pending' AND expires_at > now() FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid or expired invitation'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id=auth_user AND email_confirmed_at IS NOT NULL AND is_anonymous IS NOT TRUE AND email=inv.invited_email) THEN RAISE EXCEPTION 'Email not verified or mismatch'; END IF;
+  IF staff_username IS NULL OR staff_username !~ '^[A-Za-z0-9_.]{3,30}$' THEN RAISE EXCEPTION 'Enter a valid username (3-30 characters, letters, numbers, underscore, dot)'; END IF;
+  IF EXISTS (SELECT 1 FROM public.users WHERE username=staff_username) THEN RAISE EXCEPTION 'That username is already in use'; END IF;
+  IF staff_name IS NULL OR length(btrim(staff_name)) NOT BETWEEN 1 AND 200 THEN RAISE EXCEPTION 'Enter a valid name (1-200 characters)'; END IF;
+  INSERT INTO public.users(id,username,full_name,role,email,active) VALUES (profile_key,staff_username,staff_name,'agent',inv.invited_email,true);
+  INSERT INTO pigem_private.account_bindings VALUES (auth_user,profile_key);
+  UPDATE public.agent_links SET invite_status='accepted',active=false,note='Accepted' WHERE id=inv.id;
+  RETURN jsonb_build_object('id',profile_key,'username',staff_username,'role','agent','email',inv.invited_email);
 END
 $$;
 
@@ -1044,11 +1131,17 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION public.pigem_request_referral(), public.pigem_approve_referral(text),
+  public.pigem_create_invitation(text,text), public.pigem_resend_invitation(text),
+  public.pigem_revoke_invitation(text), public.pigem_bind_invitation(uuid,bigint,text,text),
   public.pigem_release_claim(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_request_referral(), public.pigem_approve_referral(text),
-  public.pigem_release_claim(text) TO authenticated;
+  public.pigem_create_invitation(text,text), public.pigem_resend_invitation(text),
+  public.pigem_revoke_invitation(text), public.pigem_release_claim(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_bind_invitation(uuid,bigint,text,text) TO service_role;
 CREATE POLICY read_referral_links ON public.agent_links FOR SELECT TO authenticated
-USING (public.pigem_current_role() IN ('manager','admin') OR agent_id = public.pigem_current_profile_id());
+USING (public.pigem_current_role() IN ('manager','admin')
+  OR agent_id = public.pigem_current_profile_id()
+  OR (link_type = 'invitation' AND invited_email = (SELECT email FROM public.users WHERE id = public.pigem_current_profile_id())));
 GRANT SELECT ON public.agent_links TO authenticated;
 
 CREATE FUNCTION public.pigem_bind_staff(auth_user uuid, staff_username text, staff_name text, staff_role text)
@@ -1072,7 +1165,7 @@ CREATE POLICY read_profiles ON public.users FOR SELECT TO authenticated
 USING (id=public.pigem_current_profile_id() OR public.pigem_current_role()='admin'
   OR (public.pigem_current_role()='manager' AND role IN ('agent','manager')) OR
      (public.pigem_current_role()='agent' AND role IN ('agent','manager')));
-GRANT SELECT (id,username,full_name,role,email,phone,active,activated,avatar_url,intro,created_at)
+GRANT SELECT (id,username,full_name,role,email,phone,active,activated,agree_offers,avatar_url,intro,created_at)
   ON public.users TO authenticated;
 
 CREATE FUNCTION public.pigem_change_profile(profile_key text, changes jsonb)
@@ -1098,6 +1191,7 @@ BEGIN
     UPDATE public.users SET username=coalesce(changes->>'username',username),
       full_name=coalesce(nullif(left(btrim(changes->>'full_name'),200),''),full_name),
       phone=coalesce(left(changes->>'phone',30),phone),
+      agree_offers=coalesce((changes->>'agree_offers')::boolean,agree_offers),
       avatar_url=coalesce(changes->>'avatar_url',avatar_url), intro=coalesce(left(changes->>'intro',500),intro)
     WHERE id=profile_key RETURNING * INTO target;
   END IF;
@@ -1488,12 +1582,112 @@ BEGIN
   RETURN FOUND;
 END $$;
 
+CREATE FUNCTION public.pigem_edit_website_draft(auth_user uuid, patch jsonb) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  actor jsonb := public.pigem_actor(auth_user);
+  content_row public.website_content%ROWTYPE;
+  merged_draft jsonb;
+BEGIN
+  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  IF actor->>'role' NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
+
+  SELECT * INTO content_row FROM public.website_content WHERE id='main' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Website content not found' USING ERRCODE = 'P0001'; END IF;
+
+  IF content_row.locked AND content_row.locked_by IS DISTINCT FROM actor->>'id' THEN
+    RAISE EXCEPTION 'Content is locked by another user' USING ERRCODE = '55P03';
+  END IF;
+
+  merged_draft := COALESCE(content_row.draft_data, '{}'::jsonb);
+  IF merged_draft = '{}'::jsonb THEN
+    merged_draft := content_row.data;
+  END IF;
+
+  merged_draft := public.jsonb_deep_merge(merged_draft, patch->'draft_data');
+
+  UPDATE public.website_content
+  SET draft_data = merged_draft,
+      updated_at = now()
+  WHERE id='main';
+
+  RETURN true;
+END $$;
+
+CREATE FUNCTION public.pigem_lock_website(auth_user uuid, lock boolean) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE actor jsonb := public.pigem_actor(auth_user);
+BEGIN
+  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  IF actor->>'role' NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
+
+  IF lock THEN
+    UPDATE public.website_content SET
+      locked = true,
+      locked_by = actor->>'id',
+      locked_at = now()
+    WHERE id='main' AND locked IS DISTINCT FROM true;
+  ELSE
+    UPDATE public.website_content SET
+      locked = false,
+      locked_by = NULL,
+      locked_at = NULL
+    WHERE id='main' AND locked_by = actor->>'id';
+  END IF;
+
+  RETURN FOUND;
+END $$;
+
+CREATE FUNCTION public.pigem_publish_website(auth_user uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  actor jsonb := public.pigem_actor(auth_user);
+  content_row public.website_content%ROWTYPE;
+BEGIN
+  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
+  IF actor->>'role' NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
+
+  SELECT * INTO content_row FROM public.website_content WHERE id='main' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Website content not found' USING ERRCODE = 'P0001'; END IF;
+
+  IF content_row.draft_data IS NULL OR content_row.draft_data = '{}'::jsonb THEN
+    RETURN false;
+  END IF;
+
+  IF content_row.locked AND content_row.locked_by IS DISTINCT FROM actor->>'id' THEN
+    RAISE EXCEPTION 'Content is locked by another user' USING ERRCODE = '55P03';
+  END IF;
+
+  UPDATE public.website_content SET
+    data = content_row.draft_data,
+    draft_data = '{}'::jsonb,
+    locked = false,
+    locked_by = NULL,
+    locked_at = NULL,
+    updated_at = now()
+  WHERE id='main';
+
+  INSERT INTO public.system_logs(actor_username,actor_email,action,detail)
+    VALUES(actor->>'username',actor->>'email','publish website_content','main');
+
+  RETURN true;
+END $$;
+
 CREATE FUNCTION public.pigem_promotion_image_exists(asset_path text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id='website-assets' AND name=asset_path)
 $$;
 REVOKE ALL ON FUNCTION public.pigem_promotion_image_exists(text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_promotion_image_exists(text) TO service_role;
+
+REVOKE ALL ON FUNCTION public.pigem_edit_website_draft(uuid,jsonb),
+  public.pigem_lock_website(uuid,boolean),
+  public.pigem_publish_website(uuid)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_edit_website_draft(uuid,jsonb),
+  public.pigem_lock_website(uuid,boolean),
+  public.pigem_publish_website(uuid)
+  TO service_role;
 
 CREATE FUNCTION public.pigem_publish_due_announcements() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
