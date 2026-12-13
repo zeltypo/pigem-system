@@ -428,45 +428,49 @@ Use distinct terminology: "application contact email" vs "account auth email" / 
 
 **Date:** 2026-12-13  
 **Severity:** High (functional block)  
-**Status:** Fix implemented — pending hosted verification
+**Status:** Defensive fix implemented — root cause UNCONFIRMED
 
 ### Observed Error
 "The security check could not load. Refresh the page and try again." — shown on apply.html and login.html CAPTCHA widgets in Vercel Preview deployment.
 
-### Suspected Cause (Not Runtime-Verified)
-The frontend CAPTCHA rendering in `apply.js` and `login.js` depended on `/api/health` endpoint to fetch `recaptcha_site_key` at runtime. This introduced a potential race condition and network dependency:
-1. `apply.js` / `login.js` called `apiCheckHealth()` (8s timeout) before `grecaptcha.render()`
-2. If health fetch failed/timed out, `health?.recaptcha_site_key` was undefined
-3. Fallback to `CONFIG.RECAPTCHA_SITE_KEY` was empty because `window.PIGEM_CONFIG.RECAPTCHA_SITE_KEY` was not populated in Preview (Vercel env var may not have propagated to `/api/config.js` in Preview)
-4. Empty sitekey passed to `grecaptcha.render()` → Google rejected it → `error-callback` triggered → generic fallback shown
+### Configuration State (User-Reported)
+- `RECAPTCHA_SITE_KEY` IS configured in Vercel Preview Environment Variables
+- `RECAPTCHA_SECRET_KEY` IS configured (server-side verification works)
+- Both keys from Google reCAPTCHA v2 Checkbox admin console
+- Preview site key already present in deployed `/api/config.js` response
 
-**Note:** This cause is inferred from code inspection and user-reported Preview configuration. It has NOT been confirmed by runtime logs or network traces from the failing Preview deployment.
+### Code Comparison (main vs batch1-frontend)
 
-### Fix Implemented (Defensive)
-1. **`web/js/config.js`** (line 37): Added hardcoded reCAPTCHA v2 Checkbox site key as fallback
+| Component | main (working) | batch1-frontend (defensive fix) |
+|-----------|----------------|---------------------------------|
+| `web/js/config.js` | `RECAPTCHA_SITE_KEY: ... || ""` (empty fallback) | `RECAPTCHA_SITE_KEY: ... || "6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq"` (Production key fallback) |
+| `web/js/apply.js` | Uses `apiCheckHealth()` → `health?.recaptcha_site_key` | Uses `CONFIG.RECAPTCHA_SITE_KEY` directly (no health fetch) |
+| `web/js/login.js` | Uses `apiCheckHealth()` → `health?.recaptcha_site_key` | Uses `CONFIG.RECAPTCHA_SITE_KEY` directly (no health fetch) |
+| `web/html/login.html` | Identical | Identical |
+| `web/html/apply.html` | Identical | Identical |
+| `api/index.py` | Identical | Identical |
+
+**Note:** The root cause remains **unconfirmed**. The user reports the site key is already present in Preview deployment. The observed error may be due to:
+- Domain authorization propagation delay (up to 30 min for new hostnames)
+- Race condition between `recaptcha/api.js` load and `grecaptcha.render()` call
+- CSP, ad blockers, or network issues on Preview
+- Intermittent `/api/health` or `/api/config.js` fetch failures
+
+**The defensive fix removes the async health dependency and provides a safe fallback.** It does not confirm the original failure mechanism.
+
+### Defensive Fix Implemented
+1. **`web/js/config.js`** (line 37): Hardcoded Production reCAPTCHA v2 Checkbox site key as fallback
    ```javascript
-   RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6Lc2cUYuAAAAAAHFM1rUP8cmcbPezYl8TGBQQMxi",
+   RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq",
    ```
 
 2. **`web/js/apply.js`** (renderApplyCaptchaBox): Removed `apiCheckHealth()` dependency, uses `CONFIG.RECAPTCHA_SITE_KEY` directly
-   ```javascript
-   var siteKey = CONFIG.RECAPTCHA_SITE_KEY;
-   ```
 
 3. **`web/js/login.js`** (renderLoginCaptchaBox): Same change — removed health fetch, uses config directly
-   ```javascript
-   var siteKey = CONFIG.RECAPTCHA_SITE_KEY;
-   ```
 
 4. **Defensive empty-key guards retained** in both files for safety
 
 5. **Server-side verification unchanged**: `RECAPTCHA_SECRET_KEY` remains server-only in Vercel env, used by `access.py` for token verification
-
-### Why This Should Work
-- Site key is **public** (safe to embed in frontend code)
-- No async dependency on `/api/health` or `/api/config.js` for CAPTCHA rendering
-- Works immediately on page load, no network round-trip
-- Vercel Preview domain authorization still required in Google reCAPTCHA admin console
 
 ### Verification Evidence (Static Only)
 ```bash
@@ -478,9 +482,9 @@ node --check web/js/config.js web/js/apply.js web/js/login.js
 grep -n "apiCheckHealth" web/js/apply.js web/js/login.js
 # (no matches in renderApplyCaptchaBox / renderLoginCaptchaBox)
 
-# Config has hardcoded fallback
+# Config has hardcoded fallback (Production public site key)
 grep "RECAPTCHA_SITE_KEY" web/js/config.js
-# RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6Lc2cUYuAAAAAAHFM1rUP8cmcbPezYl8TGBQQMxi",
+# RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq",
 ```
 
 ### Preventive Instruction
@@ -490,3 +494,11 @@ grep "RECAPTCHA_SITE_KEY" web/js/config.js
 4. **Domain authorization still required** — add each Vercel Preview domain to Google reCAPTCHA admin console
 5. **Test CAPTCHA on actual Preview deployment** — local testing cannot verify domain authorization
 6. **Do not claim confirmed root cause without runtime evidence** — distinguish code inspection from production verification
+7. **Newly registered reCAPTCHA domains may require up to 30 minutes** for configuration changes to propagate — do not immediately assume CAPTCHA loading errors are caused by missing site keys or defective source code
+8. **Verify domain authorization, matching site and secret keys, key type, deployment environment, and propagation** before modifying code
+9. **Existing Production reCAPTCHA keys may be reused in Preview** if the Preview hostname is explicitly authorized in the Google reCAPTCHA admin console
+10. **Keep domain verification enabled and secret keys server-side** — never expose `RECAPTCHA_SECRET_KEY` to frontend
+11. **Preserve separate Preview and Production Supabase credentials** — isolation between environments must be maintained
+12. **The propagation delay is a suspected cause until confirmed** through successful hosted verification
+13. **Avoid repeated investigations and unnecessary code modifications** — wait for propagation, then verify on deployed Preview
+14. **Environment variable parity** — ensure Preview environments have the same critical env vars as Production (or provide safe fallbacks in code)

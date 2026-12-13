@@ -34,7 +34,7 @@ var CONFIG = {
 
   LOCATIONIQ_API_KEY: (window.PIGEM_CONFIG || {}).LOCATIONIQ_API_KEY || "",
 
-  RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6Lc2cUYuAAAAAAHFM1rUP8cmcbPezYl8TGBQQMxi",
+  RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq",
 
   PLANS: [
     { id: "1000", name: "Plan 1000", speed: 100, price: 1000, tag: "Fiber for your home", featured: false },
