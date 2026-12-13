@@ -44,3 +44,37 @@
 .ui-pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; }
 .overview-panel-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; font-size: inherit; cursor: pointer; text-decoration: none; }
 .overview-panel-link:hover { text-decoration: underline; }
+
+.validation-error { color: var(--danger); font-size: 12px; margin-top: 4px; }
+.validation-error.hidden { display: none; }
+input:invalid { border-color: var(--danger); }
+
+/* CMS Lock Indicators */
+.cms-lock-indicator {
+  font-size: 14px;
+  line-height: 1;
+  vertical-align: middle;
+  opacity: 0.85;
+  transition: opacity 0.2s;
+}
+.cms-lock-indicator:hover {
+  opacity: 1;
+}
+[data-theme="dark"] .cms-lock-indicator {
+  filter: brightness(1.2);
+}
+
+/* CMS Publish Controls */
+#cms-publish-controls .ui-toolbar {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+#cms-publish-controls .badge {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+/* Announcement Editor Modal */
+#cms-ann-editor-msg { margin-bottom: 8px; }
+.cms-ann-record { border-left: 3px solid var(--accent); padding-left: 12px; margin-bottom: 8px; }
+[data-theme="dark"] .validation-error { color: #fca5a5; }

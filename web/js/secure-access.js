@@ -50,6 +50,10 @@ const documentUploadLimit = window.PIGEM_CONFIG.DOCUMENT_LIMIT;
 const phoneTransferLimit = window.PIGEM_CONFIG.PHONE_TRANSFER_LIMIT;
 const documentFormats = window.PIGEM_CONFIG.IMAGE_MIME;
 
+window.PIGEM_DOCUMENT_LIMIT = documentUploadLimit;
+window.PIGEM_PHONE_TRANSFER_LIMIT = phoneTransferLimit;
+window.PIGEM_IMAGE_MIME = documentFormats;
+
 function documentPhotoError(file) {
   if (!file?.size) return "Choose a photo that opens on your device.";
   if (!Object.values(documentFormats).includes(file.type)) return "Choose a JPG, PNG or WebP photo.";

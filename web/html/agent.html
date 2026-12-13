@@ -188,6 +188,7 @@
               <select id="rep-timeframe" onchange="onAgentReportTimeframeChange()">
                 <option value="all">All Time</option>
                 <option value="daily">Daily Report</option>
+                <option value="weekly">Weekly Report</option>
                 <option value="monthly">Monthly Report</option>
                 <option value="yearly">Yearly Report</option>
               </select>
@@ -195,6 +196,11 @@
             <div class="field hidden" id="rep-date-wrap">
               <label for="rep-date">Select Date</label>
               <input id="rep-date" type="date" max="" onchange="renderAgentReport()" />
+            </div>
+            <div class="field hidden" id="rep-week-wrap">
+              <label for="rep-week">Select Week</label>
+              <input id="rep-week" type="week" max="" onchange="onWeekInputChange('rep-week', 'rep-week-error', renderAgentReport)" />
+              <p id="rep-week-error" class="validation-error hidden" aria-live="polite"></p>
             </div>
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>

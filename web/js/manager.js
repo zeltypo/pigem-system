@@ -258,6 +258,12 @@ function showTab(tab) {
     }
   }
 
+  // CMS-specific: update lock indicators and publish controls
+  if (isCmsView) {
+    updateAllCmsLockIndicators();
+    renderCmsPublishControls();
+  }
+
   if (isAppView) {
     var headings = {
       "app-all": "All Customer Applications",
@@ -1045,11 +1051,18 @@ function refreshBannerPreviews() {
 }
 
 function cancelBannerEdits() {
-  const editor = document.getElementById("tab-cms-banners");
-  const selections = editor.querySelectorAll("[data-published-image]");
+  const homeEditor = document.getElementById("cms-home-slides");
+  const aboutEditor = document.getElementById("cms-about-slides");
+  const editors = [homeEditor, aboutEditor].filter(Boolean);
+  if (editors.length === 0) return;
+  const selections = editors[0].querySelectorAll("[data-published-image]");
   if (!selections.length) return;
   document.getElementById("cms-hero-slide-count").value = selections[0].dataset.publishedCount;
-  selections.forEach(select => { select.value = select.dataset.publishedImage; });
+  editors.forEach(editor => {
+    editor.querySelectorAll("[data-published-image]").forEach(select => {
+      select.value = select.dataset.publishedImage;
+    });
+  });
   const input = document.getElementById("cms-upload-banner-file");
   input.value = "";
   renderLocalBannerPreviews(input);
@@ -1254,7 +1267,7 @@ async function saveBannersCms() {
   const slides = prefix => Array.from({length: 4}, (_, index) => ({
     image: document.getElementById(prefix + "-img-" + index).value.trim()
   }));
-  await saveCmsEditor("tab-cms-banners", "cms-banners-msg", "Banner settings saved.", async () => {
+  await saveCmsEditor("tab-cms-home", "cms-banners-msg", "Banner settings saved.", async () => {
     const content = getWebsiteContent();
     const heroSlides = slides("home");
     const aboutSlides = slides("about");
@@ -1264,7 +1277,7 @@ async function saveBannersCms() {
       about_slides: mergeSlides(content.about_slides, aboutSlides)});
     dbAddLog(getStaffIdentifier(currentManager), "Updated homepage and About banner settings");
   }, () => {
-    document.querySelectorAll("#tab-cms-banners [data-published-image]").forEach(select => {
+    document.querySelectorAll("#cms-home-slides [data-published-image], #cms-about-slides [data-published-image]").forEach(select => {
       select.dataset.publishedImage = select.value;
       select.dataset.publishedCount = String(count);
     });
@@ -1559,20 +1572,49 @@ function onMgrReportTimeframeChange() {
   var tfEl = document.getElementById("rep-timeframe");
   var tf = tfEl ? tfEl.value : "all";
   var dw = document.getElementById("rep-date-wrap");
+  var ww = document.getElementById("rep-week-wrap");
   var mw = document.getElementById("rep-month-wrap");
   if (dw) dw.classList.toggle("hidden", tf !== "daily");
+  if (ww) ww.classList.toggle("hidden", tf !== "weekly");
   if (mw) mw.classList.toggle("hidden", tf !== "monthly");
   document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
   var today = getLocalTodayIso();
   var currentMonth = today.slice(0, 7);
+  var currentWeek = getLocalWeekIso();
   var dateEl = document.getElementById("rep-date");
+  var weekEl = document.getElementById("rep-week");
   var monthEl = document.getElementById("rep-month");
   if (dateEl) dateEl.max = today;
+  if (weekEl) weekEl.max = currentWeek;
   if (monthEl) monthEl.max = currentMonth;
   if (tf === "yearly" && !document.getElementById("rep-year").value) {
     document.getElementById("rep-year").value = today.slice(0, 4);
   }
   renderMgrReport();
+}
+
+function onWeekInputChange(inputId, errorId, renderCallback) {
+  var inputEl = document.getElementById(inputId);
+  var errorEl = document.getElementById(errorId);
+  if (!inputEl || !errorEl) return;
+  var value = inputEl.value;
+  if (!value) {
+    errorEl.classList.add("hidden");
+    errorEl.textContent = "";
+    if (renderCallback) renderCallback();
+    return;
+  }
+  var validation = validateIsoWeek(value);
+  if (!validation.valid) {
+    errorEl.textContent = validation.message;
+    errorEl.classList.remove("hidden");
+    inputEl.setCustomValidity("Invalid week");
+  } else {
+    errorEl.classList.add("hidden");
+    errorEl.textContent = "";
+    inputEl.setCustomValidity("");
+  }
+  if (renderCallback) renderCallback();
 }
 
 function getMgrReportData() {
@@ -1584,9 +1626,10 @@ function getMgrReportData() {
   var tfMode = tfEl ? tfEl.value : "all";
   var exactDate = dEl ? dEl.value : "";
   var monthStr = mEl ? mEl.value : "";
+  var weekStr = document.getElementById("rep-week") ? document.getElementById("rep-week").value : "";
   var filterVal = fEl ? fEl.value : "all";
   var searchQuery = sEl ? sEl.value.trim().toLowerCase() : "";
-  var tfLabel = getReportTimeframeLabel(tfMode, exactDate, monthStr);
+  var tfLabel = getReportTimeframeLabel(tfMode, exactDate, monthStr, weekStr);
 
   if (activeMgrReportTab === "agents") {
     var agents = (mgrUsers || []).filter(function (u) {
@@ -1596,7 +1639,7 @@ function getMgrReportData() {
       return true;
     });
     var scopedApps = mgrApps.filter(function (a) {
-      return matchesReportTimeframeValue(a.created_at, tfMode, exactDate, monthStr);
+      return matchesReportTimeframeValue(a.created_at, tfMode, exactDate, monthStr, weekStr);
     });
     var agentSlices = agents.map(function (ag, idx) {
       var palette = ["#2563eb", "#15803d", "#d97706", "#c8102e", "#0284c7", "#7c3aed"];
@@ -2680,10 +2723,268 @@ function validateCmsContent(c) {
 }
 
 function openCmsAnnouncementEditor(id) {
-  // Navigate to the content editor (Admin) or show a modal for editing
-  showAlert("Edit Announcement", "Full editing is available in the Admin Content Editor. This Manager view shows published/draft status only.", "info");
+  var c = getSiteContent();
+  var announcements = c.announcements || [];
+  var a = announcements.find(function(item) { return item.id === id; });
+  if (!a) {
+    showAlert("Not Found", "Announcement #" + id + " not found.", "bad");
+    return;
+  }
+  var content = a.content || a.definition || {};
+  var state = a.state || "draft";
+  var stateLabel = state.charAt(0).toUpperCase() + state.slice(1);
+  var isDraft = state === "draft" || state === "scheduled";
+
+  var typeOptions = ["general", "maintenance_scheduled", "maintenance_urgent", "promotion", "system_update"];
+  var typeHtml = typeOptions.map(function(t) {
+    return '<option value="' + t + '"' + (content.type === t ? ' selected' : '') + '>' + t.replace(/_/g, ' ') + '</option>';
+  }).join("");
+
+  var html = '<h2>' + (isDraft ? 'Edit' : 'View') + ' Announcement <span class="badge badge-' + (state === "published" ? "green" : state === "scheduled" ? "blue" : state === "ended" ? "yellow" : "gray") + '">' + stateLabel + '</span></h2>' +
+    '<p class="small muted">ID: #' + a.id + (a.created_at ? ' · Created ' + formatDate(a.created_at) : '') + '</p>' +
+    '<div id="cms-ann-editor-msg" class="msg"></div>' +
+    '<div class="field"><label>Title</label><input id="cms-ann-title" type="text" value="' + escapeHtml(content.title || "") + '"' + (isDraft ? '' : ' readonly') + ' /></div>' +
+    '<div class="field"><label>Type</label><select id="cms-ann-type"' + (isDraft ? '' : ' disabled') + '>' + typeHtml + '</select></div>' +
+    '<div class="field"><label>Description</label><textarea id="cms-ann-desc" rows="4"' + (isDraft ? '' : ' readonly') + '>' + escapeHtml(content.description || "") + '</textarea></div>' +
+    '<div class="field"><label>Link URL (optional)</label><input id="cms-ann-link" type="url" value="' + escapeHtml(content.link || "") + '"' + (isDraft ? '' : ' readonly') + ' placeholder="https://example.com" /></div>' +
+    '<div class="field"><label>Publish Date (for scheduled)</label><input id="cms-ann-publish-date" type="datetime-local" value="' + (content.publish_at ? content.publish_at.replace('Z', '').replace(' ', 'T') : '') + '"' + (isDraft ? '' : ' disabled') + ' /></div>' +
+    '<div class="field"><label>End Date (optional)</label><input id="cms-ann-end-date" type="datetime-local" value="' + (content.end_at ? content.end_at.replace('Z', '').replace(' ', 'T') : '') + '"' + (isDraft ? '' : ' disabled') + ' /></div>' +
+    '<div class="row mt" style="justify-content:flex-end; gap:8px; flex-wrap:wrap">';
+
+  if (isDraft) {
+    html += '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Cancel</button>' +
+      '<button type="button" class="btn btn-primary btn-sm" onclick="saveCmsAnnouncementDraft(' + id + ')">Save Draft</button>';
+    if (state === "draft") {
+      html += '<button type="button" class="btn btn-primary btn-sm" onclick="cmsAnnouncementAction(\'publish\', ' + id + ')">Publish Now</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'schedule\', ' + id + ')">Schedule</button>';
+    }
+  } else {
+    if (state === "published") {
+      html += '<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'end\', ' + id + ')">End</button>';
+    }
+    if (state === "published" || state === "scheduled") {
+      html += '<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'preview\', ' + id + ')">Preview</button>';
+    }
+    if (state === "ended" || state === "draft") {
+      html += '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="cmsAnnouncementAction(\'archive\', ' + id + ')">Archive</button>';
+    }
+    html += '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Close</button>';
+  }
+  html += '</div>';
+
+  openPopup(html, { wide: true, showCloseX: true, closeOnBackdrop: true, closeOnEscape: true });
+}
+
+function saveCmsAnnouncementDraft(id) {
+  var c = getSiteContent();
+  var announcements = c.announcements || [];
+  var idx = announcements.findIndex(function(item) { return item.id === id; });
+  if (idx === -1) {
+    showMsg("cms-ann-editor-msg", "error", "Announcement not found.");
+    return;
+  }
+  var content = announcements[idx].content || announcements[idx].definition || {};
+  content.title = document.getElementById("cms-ann-title").value.trim();
+  content.description = document.getElementById("cms-ann-desc").value.trim();
+  content.type = document.getElementById("cms-ann-type").value;
+  content.link = document.getElementById("cms-ann-link").value.trim();
+  var pubDate = document.getElementById("cms-ann-publish-date").value;
+  var endDate = document.getElementById("cms-ann-end-date").value;
+  if (pubDate) content.publish_at = pubDate + ":00";
+  if (endDate) content.end_at = endDate + ":00";
+  announcements[idx].content = content;
+  announcements[idx].definition = content;
+  c.announcements = announcements;
+  try {
+    saveSiteContent(c);
+    closePopup();
+    renderCmsAnnouncementsTab();
+    showMsg("cms-announcements-msg", "ok", "Announcement draft saved (localStorage). Backend sync requires Batch 2.");
+  } catch (e) {
+    showMsg("cms-ann-editor-msg", "error", "Save failed: " + e.message);
+  }
+}
+
+function createNewAnnouncement() {
+  var c = getSiteContent();
+  var announcements = c.announcements || [];
+  var newId = announcements.length > 0 ? Math.max.apply(Math, announcements.map(function(a) { return a.id; })) + 1 : 1;
+  var newAnn = {
+    id: newId,
+    state: "draft",
+    content: { title: "", description: "", type: "general", link: "" },
+    definition: { title: "", description: "", type: "general", link: "" },
+    created_at: new Date().toISOString()
+  };
+  announcements.push(newAnn);
+  c.announcements = announcements;
+  saveSiteContent(c);
+  renderCmsAnnouncementsTab();
+  openCmsAnnouncementEditor(newId);
 }
 
 function cmsAnnouncementAction(action, id) {
-  showAlert("Action Required", action.charAt(0).toUpperCase() + action.slice(1) + " announcement #" + id + " requires the Admin Content Editor (Batch 2 backend).", "info");
+  var c = getSiteContent();
+  var announcements = c.announcements || [];
+  var idx = announcements.findIndex(function(item) { return item.id === id; });
+  if (idx === -1) {
+    showAlert("Not Found", "Announcement #" + id + " not found.", "bad");
+    return;
+  }
+  var a = announcements[idx];
+  var content = a.content || a.definition || {};
+
+  // All state transitions below are localStorage-only simulations.
+  // Actual publishing, scheduling, and atomic operations require Batch 2 backend (B-04).
+  var backendNotice = " (localStorage simulation — requires Batch 2 backend for production)";
+
+  if (action === "publish") {
+    if (a.state === "draft" || a.state === "scheduled") {
+      a.state = "published";
+      if (!content.publish_at) content.publish_at = new Date().toISOString();
+      try {
+        saveSiteContent(c);
+        renderCmsAnnouncementsTab();
+        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " marked published" + backendNotice);
+      } catch (e) {
+        showMsg("cms-announcements-msg", "error", "Publish failed: " + e.message);
+      }
+    }
+  } else if (action === "schedule") {
+    if (a.state === "draft") {
+      var pubDate = document.getElementById("cms-ann-publish-date")?.value;
+      if (!pubDate) {
+        showAlert("Schedule", "Please set a publish date first in the editor.", "warn");
+        return;
+      }
+      a.state = "scheduled";
+      content.publish_at = pubDate + ":00";
+      try {
+        saveSiteContent(c);
+        renderCmsAnnouncementsTab();
+        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " scheduled" + backendNotice);
+      } catch (e) {
+        showMsg("cms-announcements-msg", "error", "Schedule failed: " + e.message);
+      }
+    }
+  } else if (action === "end") {
+    if (a.state === "published" || a.state === "scheduled") {
+      a.state = "ended";
+      content.end_at = new Date().toISOString();
+      try {
+        saveSiteContent(c);
+        renderCmsAnnouncementsTab();
+        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " ended" + backendNotice);
+      } catch (e) {
+        showMsg("cms-announcements-msg", "error", "End failed: " + e.message);
+      }
+    }
+  } else if (action === "archive") {
+    if (a.state === "ended" || a.state === "draft") {
+      a.state = "archived";
+      try {
+        saveSiteContent(c);
+        renderCmsAnnouncementsTab();
+        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " archived" + backendNotice);
+      } catch (e) {
+        showMsg("cms-announcements-msg", "error", "Archive failed: " + e.message);
+      }
+    }
+  } else if (action === "preview") {
+    showAlert("Preview", "Preview requires Batch 2 backend integration. Current state: " + a.state + ".", "info");
+  } else if (action === "start_maintenance") {
+    showAlert("Maintenance Mode", "Starting maintenance mode requires Batch 2 backend (atomic publish/lock).", "info");
+  }
+}
+
+function renderCmsLockIndicator(tabId, label) {
+  var tabBtn = document.getElementById("nav-" + tabId);
+  if (!tabBtn) return;
+  var existingLock = tabBtn.querySelector(".cms-lock-indicator");
+  var c = getSiteContent();
+  var isLocked = c.cms_locked && c.cms_locked[tabId];
+  if (isLocked) {
+    if (!existingLock) {
+      var lockHtml = '<span class="cms-lock-indicator" title="Content locked for atomic publication (Batch 2)" style="margin-left:6px; cursor:help;">🔒</span>';
+      tabBtn.insertAdjacentHTML("beforeend", lockHtml);
+    }
+  } else if (existingLock) {
+    existingLock.remove();
+  }
+}
+
+function updateAllCmsLockIndicators() {
+  ["cms-announcements", "cms-home", "cms-about", "cms-footer", "cms-forms", "cms-plans", "cms-preview"].forEach(function(tabId) {
+    renderCmsLockIndicator(tabId);
+  });
+}
+
+function renderCmsPublishControls() {
+  var container = document.getElementById("cms-publish-controls");
+  if (!container) return;
+  var c = getSiteContent();
+  var hasDraftChanges = c.cms_draft_version && c.cms_draft_version !== c.cms_live_version;
+  var isLocked = c.cms_locked && Object.values(c.cms_locked).some(Boolean);
+
+  var html = '<div class="ui-toolbar" style="margin-bottom:16px; padding:12px; background:var(--soft); border-radius:8px;">' +
+    '<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">' +
+    '<span class="small muted">Draft version: <b>' + (c.cms_draft_version || 1) + '</b> · Live version: <b>' + (c.cms_live_version || 1) + '</b></span>' +
+    '<button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveAllCmsDrafts()"' + (isLocked ? ' disabled' : '') + '>Save All Drafts</button>' +
+    '<button type="button" class="btn btn-success btn-sm" onclick="publishAllCmsChanges()"' + (isLocked || !hasDraftChanges ? ' disabled' : '') + '>Publish Changes</button>' +
+    '<button type="button" class="btn btn-outline btn-sm" onclick="discardAllCmsDrafts()"' + (isLocked ? ' disabled' : '') + '>Discard Drafts</button>' +
+    (isLocked ? '<span class="badge badge-yellow" style="font-size:11px;">🔒 Locked for atomic publication</span>' : '') +
+    '</div>' +
+    (hasDraftChanges ? '<div class="small muted mt">You have unpublished draft changes. Use Preview Website tab to review before publishing.</div>' : '') +
+    '</div>';
+  container.innerHTML = html;
+}
+
+function saveAllCmsDrafts() {
+  var results = [];
+  try { saveCmsHomeDraft(); results.push("Home"); } catch (e) { results.push("Home (failed: " + e.message + ")"); }
+  try { saveCmsAboutDraft(); results.push("About"); } catch (e) { results.push("About (failed: " + e.message + ")"); }
+  try { saveCmsFooterDraft(); results.push("Footer"); } catch (e) { results.push("Footer (failed: " + e.message + ")"); }
+  try { saveCmsFormsDraft(); results.push("Forms"); } catch (e) { results.push("Forms (failed: " + e.message + ")"); }
+  try { savePlansCms(); results.push("Plans"); } catch (e) { results.push("Plans (failed: " + e.message + ")"); }
+
+  var c = getSiteContent();
+  try {
+    c.cms_draft_version = (c.cms_draft_version || 1) + 1;
+    saveSiteContent(c);
+    renderCmsPublishControls();
+    showMsg("cms-home-msg", "ok", "Save All Drafts completed: " + results.join(", ") + " — Version " + c.cms_draft_version + " (localStorage). Backend sync requires Batch 2.");
+  } catch (e) {
+    showMsg("cms-home-msg", "error", "Version increment failed: " + e.message);
+  }
+}
+
+function publishAllCmsChanges() {
+  var c = getSiteContent();
+  if (c.cms_locked && Object.values(c.cms_locked).some(Boolean)) {
+    showAlert("Locked", "Cannot publish while content is locked for atomic publication. Unlock in Batch 2 backend.", "warn");
+    return;
+  }
+  try {
+    c.cms_live_version = c.cms_draft_version;
+    c.cms_last_published = new Date().toISOString();
+    saveSiteContent(c);
+    renderCmsPublishControls();
+    showMsg("cms-home-msg", "ok", "Publish Changes simulated (version " + c.cms_live_version + "). This is a localStorage version bump — atomic publication requires Batch 2 backend (B-04).");
+  } catch (e) {
+    showMsg("cms-home-msg", "error", "Publish simulation failed: " + e.message);
+  }
+}
+
+function discardAllCmsDrafts() {
+  if (!confirm("Discard all unsaved draft changes across all CMS tabs?")) return;
+  var c = getSiteContent();
+  try {
+    c.cms_draft_version = c.cms_live_version || 1;
+    saveSiteContent(c);
+    loadAllCmsEditors(true);
+    renderCmsPublishControls();
+    showMsg("cms-home-msg", "info", "All drafts discarded. Reverted to live version (localStorage simulation).");
+  } catch (e) {
+    showMsg("cms-home-msg", "error", "Discard failed: " + e.message);
+  }
 }

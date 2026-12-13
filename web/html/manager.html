@@ -324,7 +324,9 @@
               <h2 style="font-size:20px; margin-bottom:4px">Announcements &amp; Maintenance</h2>
               <p class="muted" style="font-size:13px; margin:0">Manage website announcements and promotions.</p>
             </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="createNewAnnouncement()">+ Create Announcement</button>
           </div>
+          <div id="cms-publish-controls"></div>
           <div class="ui-toolbar" id="cms-announcements-toolbar"></div>
           <div id="cms-announcements-list" class="application-record-list"><p class="muted" role="status">Loading announcements...</p></div>
         </div>
@@ -692,6 +694,7 @@
               <select id="rep-timeframe" onchange="onMgrReportTimeframeChange()">
                 <option value="all">All Time</option>
                 <option value="daily">Daily Report</option>
+                <option value="weekly">Weekly Report</option>
                 <option value="monthly">Monthly Report</option>
                 <option value="yearly">Yearly Report</option>
               </select>
@@ -699,6 +702,11 @@
             <div class="field hidden" id="rep-date-wrap">
               <label for="rep-date">Select Date</label>
               <input id="rep-date" type="date" max="" onchange="renderMgrReport()" />
+            </div>
+            <div class="field hidden" id="rep-week-wrap">
+              <label for="rep-week">Select Week</label>
+              <input id="rep-week" type="week" max="" onchange="onWeekInputChange('rep-week', 'rep-week-error', renderMgrReport)" />
+              <p id="rep-week-error" class="validation-error hidden" aria-live="polite"></p>
             </div>
             <div class="field hidden" id="rep-month-wrap">
               <label for="rep-month">Select Month</label>

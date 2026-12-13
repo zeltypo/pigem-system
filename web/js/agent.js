@@ -716,6 +716,10 @@ function renderAgentCards() {
       ? '<span class="badge workflow-badge workflow-red" title="' + escapeHtml(review.finding) + '">ID photo needs correction</span>' : "";
 
     var control = "";
+    var isEncodingBranch = activeBranch === "encoding";
+    var encodingAssistBtn = isEncodingBranch
+      ? '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openEncodingPreparation(this.dataset.id)" title="Open encoding preparation workspace">🛠️ Encoding Prep</button>'
+      : "";
     if (running) {
       control = '<span class="badge workflow-badge workflow-gray" role="status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 10px">' +
         '<span class="inline-spinner" style="width:12px; height:12px"></span> ' + escapeHtml(getScreeningEtaLabel(app)) + '</span>';
@@ -726,6 +730,7 @@ function renderAgentCards() {
     } else {
       control = '<div class="row" style="gap:6px; align-items:center">' +
         '<select class="agent-queue-action" aria-label="Application action" data-id="' + id + '" onchange="runAgentQueueAction(this)">' + actions + '</select>' +
+        encodingAssistBtn +
       '</div>';
     }
 
@@ -1761,6 +1766,10 @@ async function renderDetailModalContent(updateResultsOnly) {
           '<input id="det-provider-ref" type="text" placeholder="e.g. RF-10492" value="' + escapeHtml(app.provider_ref || "") + '" />' +
         '</div>' +
         '<div class="field" style="margin-bottom:0">' +
+          (selectedReqStatus === "Encoding" ? '<button type="button" class="btn btn-outline" style="margin-top:24px; width:100%" onclick="openEncodingPreparation(\'' + escapeHtml(app.id) + '\')">🛠️ Open Encoding Preparation</button>' : '') +
+        '</div>' +
+        '</div>' +
+        '<div class="field" style="margin-bottom:0">' +
           '<label>Encoding Proof Screenshot (Optional)</label>' +
           '<input type="file" accept="image/*" onchange="onEncodingProofPick(this)" />' +
           (app.encoding_proof_url ? '<div style="margin-top:4px"><span class="badge badge-green">Proof Attached</span>' +
@@ -1942,6 +1951,200 @@ function onEncodingProofPick(inputEl) {
     pendingProofDataUrl = reader.result;
   };
   reader.readAsDataURL(file);
+}
+
+// Encoding Preparation Workspace — practical application data review for encoding
+function renderEncodingPreparationModal(app) {
+  var copy = getAgentPreviewCopy(app);
+  var location = [copy.house_no || app.house_no, copy.street || app.street, copy.subdivision || app.subdivision,
+    copy.barangay || app.barangay, copy.city || app.city, copy.province || app.province].filter(Boolean).join(", ");
+  var landmark = copy.landmark || app.landmark || "—";
+  var provider = (app.provider_name || "").trim();
+  var providerRef = app.provider_ref || "—";
+  var encodingProofUrl = app.encoding_proof_url || "";
+  var hasEncodingProof = Boolean(encodingProofUrl);
+  var providerProofUrl = "";
+  if (secureAccountSessions && encodingProofUrl) {
+    dbGetDocumentLink(encodingProofUrl).then(function(url) { providerProofUrl = url || ""; });
+  }
+
+  var status = app.status || "—";
+  var canEncode = ["Encoding", "Under Agent Review", "Approved"].includes(status);
+
+  var fields = [
+    { label: "Reference No.", value: app.reference_no, copyKey: "reference_no" },
+    { label: "Full Name", value: copy.full_name || app.full_name, copyKey: "full_name" },
+    { label: "Date of Birth", value: copy.birth_date || app.birth_date, copyKey: "birth_date" },
+    { label: "Valid ID Type", value: copy.id_type || app.id_type, copyKey: "id_type" },
+    { label: "ID Number", value: copy.id_number || app.id_number, copyKey: "id_number" },
+    { label: "Email", value: copy.contact_email || copy.email || app.email, copyKey: "email" },
+    { label: "Mobile Number", value: copy.phone || app.phone, copyKey: "phone" },
+    { label: "Plan", value: app.plan_name, copyKey: "plan_name" },
+    { label: "Installation Address", value: location, copyKey: "address" },
+    { label: "Nearest Landmark", value: landmark, copyKey: "landmark" },
+    { label: "Provider", value: provider || "Not specified", copyKey: "provider_name" },
+    { label: "Provider Reference #", value: providerRef, copyKey: "provider_ref" }
+  ];
+
+  var rowsHtml = fields.map(function(f) {
+    var val = f.value === "—" || f.value === "" ? '<span class="muted">—</span>' : escapeHtml(String(f.value));
+    return '<tr>' +
+      '<td style="font-weight:600; width:220px">' + escapeHtml(f.label) + '</td>' +
+      '<td style="font-family:monospace; font-size:13px">' + val + '</td>' +
+      '<td style="width:80px"><button type="button" class="btn btn-outline btn-sm" onclick="copyToClipboard(\'' + escapeHtml(String(f.value || "")) + '\')" title="Copy value" ' + (f.value === "—" || f.value === "" ? 'disabled' : '') + '>Copy</button></td>' +
+    '</tr>';
+  }).join("");
+
+  var docStatus = app.screening || {};
+  var hasFrontId = Boolean(copy.id_image_url || copy.id_front_path || app.id_image_url || app.id_front_path);
+  var hasBackId = Boolean(copy.id_back_image_url || copy.id_back_path || app.id_back_image_url || app.id_back_path);
+  var frontEnhanced = Boolean(agentEnhancedPhoto(app, "front"));
+  var backEnhanced = Boolean(agentEnhancedPhoto(app, "back"));
+  var screeningTriage = docStatus.triage || "unknown";
+  var screeningUnavailable = !agentScreeningAvailable() || docStatus.manual_fallback || docStatus.background_state === "failed" || docStatus.fallback_original_only;
+
+  var encodingProofHtml = hasEncodingProof
+    ? '<div class="field"><label>Encoding Proof Screenshot</label><div style="margin-top:8px"><img src="' + escapeHtml(encodingProofUrl) + '" alt="Encoding Proof" style="max-width:100%; max-height:300px; border:1px solid var(--line); border-radius:6px; cursor:pointer" onclick="window.open(this.src)">' + (providerProofUrl ? ' <a target="_blank" rel="noopener noreferrer" href="' + escapeHtml(providerProofUrl) + '" class="btn btn-outline btn-sm">Open via Authorized Link</a>' : '') + '</div></div>'
+    : '<div class="field"><label>Encoding Proof Screenshot</label><div class="muted small">No encoding proof uploaded. Attach after provider portal entry.</div></div>';
+
+  var missingFields = fields.filter(function(f) { return f.value === "—" || f.value === ""; }).map(function(f) { return f.label; });
+
+  return '<div class="encoding-preparation-modal">' +
+    '<h3 style="margin-bottom:12px">🛠️ Encoding Preparation — ' + escapeHtml(app.reference_no) + ' <span class="badge badge-' + (canEncode ? 'blue' : 'gray') + '">' + escapeHtml(status) + '</span></h3>' +
+
+    (missingFields.length > 0
+      ? '<div class="card" style="margin-bottom:16px; border-left:3px solid var(--bad); background:#fff5f5">' +
+        '<strong>⚠️ Missing information:</strong> ' + escapeHtml(missingFields.join(", ")) +
+        '<div class="muted small mt">Complete these fields before encoding to avoid provider rejection.</div>' +
+        '</div>'
+      : '<div class="card" style="margin-bottom:16px; border-left:3px solid var(--ok); background:#f0fdf4">' +
+        '<strong>✅ All required fields present.</strong> Agent review recommended before provider encoding.' +
+        '</div>') +
+
+    '<div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px">' +
+      '<div class="card">' +
+        '<h4 style="margin-bottom:8px">📋 Applicant Details (Quick-Copy)</h4>' +
+        '<table style="width:100%; font-size:13px; border-collapse:collapse">' + rowsHtml + '</table>' +
+      '</div>' +
+      '<div class="card">' +
+        '<h4 style="margin-bottom:8px">📄 Documents & Screening</h4>' +
+        '<div class="field"><label>Front ID Photo</label>' +
+        (hasFrontId
+          ? '<span class="badge badge-' + (frontEnhanced ? 'green' : 'blue') + '">' + (frontEnhanced ? "Enhanced available" : "Original only") + '</span>'
+          : '<span class="badge badge-red">Missing</span>') + '</div>' +
+        '<div class="field"><label>Back ID Photo</label>' +
+        (hasBackId
+          ? '<span class="badge badge-' + (backEnhanced ? 'green' : 'blue') + '">' + (backEnhanced ? "Enhanced available" : "Original only") + '</span>'
+          : '<span class="badge badge-red">Missing</span>') + '</div>' +
+        '<div class="field"><label>AI Screening</label>' +
+        (screeningUnavailable
+          ? '<span class="badge badge-gray">Unavailable — Manual review required</span>'
+          : '<span class="badge badge-' + (screeningTriage === "green" ? 'green' : screeningTriage === "yellow" ? 'yellow' : 'red') + '">' + escapeHtml(screeningTriage) + '</span>') + '</div>' +
+        '<div class="field"><label>Application PDF</label>' +
+        '<button type="button" class="btn btn-primary btn-sm" onclick="downloadApplicantCopy()">📥 Download PDF</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="printApplicantCopy()">🖨️ Print</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="card" style="margin-top:16px">' +
+      '<h4 style="margin-bottom:8px">📎 Encoding Proof & Provider Reference</h4>' +
+      encodingProofHtml +
+      '<div class="field" style="margin-top:12px">' +
+        '<label for="encoding-prep-proof">Attach Encoding Proof Screenshot</label>' +
+        '<input type="file" id="encoding-prep-proof" accept="image/*" onchange="onEncodingPrepProofPick(this)" />' +
+        '<div class="muted small">Upload screenshot from provider portal showing validator reference number. Uses existing authorized document storage.</div>' +
+        '<div id="encoding-prep-proof-preview"></div>' +
+      '</div>' +
+      '<div class="field" style="margin-top:12px">' +
+        '<label for="encoding-provider-ref">Provider Reference #</label>' +
+        '<input type="text" id="encoding-provider-ref" value="' + escapeHtml(providerRef) + '" placeholder="e.g. RF-10492, GRN-12345, CAR-67890" onchange="saveEncodingProviderRef(this.value, \'' + escapeHtml(app.id) + '\')" />' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="card" style="margin-top:16px">' +
+      '<h4 style="margin-bottom:8px">🔗 Quick Actions</h4>' +
+      '<div class="row" style="gap:8px; flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-primary" onclick="openAppDetail(\'' + escapeHtml(app.id) + '\', \'documents\')">📄 Review Documents</button>' +
+        '<button type="button" class="btn btn-success" onclick="saveEncodingPrepProof(\'' + escapeHtml(app.id) + '\')">💾 Save Encoding Proof</button>' +
+        '<button type="button" class="btn btn-outline" onclick="downloadApplicantCopy()">📥 Download Application PDF</button>' +
+        '<button type="button" class="btn btn-outline" onclick="openAppDetail(\'' + escapeHtml(app.id) + '\', \'status\', \'Encoding\')">✅ Set Status: Encoding</button>' +
+      '</div>' +
+      '<div class="muted small mt" style="margin-top:8px">Note: Provider-specific procedures and portal URLs are managed by your team lead. This workspace consolidates application data for efficient encoding.</div>' +
+    '</div>' +
+  '</div>';
+}
+
+var pendingEncodingPrepProof = null;
+var pendingEncodingPrepDataUrl = null;
+
+function onEncodingPrepProofPick(inputEl) {
+  var file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+  var limit = window.PIGEM_DOCUMENT_LIMIT || 10 * 1024 * 1024;
+  if (file.size && file.size > limit) {
+    showAlert("File too large", "Encoding proof screenshot must not exceed " + (limit / 1000000) + " MB.");
+    inputEl.value = "";
+    return;
+  }
+  var formats = window.PIGEM_IMAGE_MIME || {"image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp"};
+  if (!Object.values(formats).includes(file.type)) {
+    showAlert("Invalid file type", "Please upload JPG, PNG, or WebP.");
+    inputEl.value = "";
+    return;
+  }
+  pendingEncodingPrepProof = file;
+  var reader = new FileReader();
+  reader.onload = function () {
+    pendingEncodingPrepDataUrl = reader.result;
+    var preview = document.getElementById("encoding-prep-proof-preview");
+    if (preview) {
+      preview.innerHTML = '<img src="' + escapeHtml(reader.result) + '" alt="Preview" style="max-width:100%; max-height:200px; border:1px solid var(--line); border-radius:6px; margin-top:8px">';
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function saveEncodingPrepProof(appId) {
+  var file = pendingEncodingPrepProof;
+  if (!file) {
+    showAlert("No file selected", "Please select an encoding proof screenshot first.");
+    return;
+  }
+  var btn = event?.target;
+  if (btn) { btn.disabled = true; btn.textContent = "Uploading..."; }
+
+  try {
+    var path = await secureDocumentUpload("provider-evidence", file, appId);
+    if (!path) throw new Error("Upload returned empty path");
+    var app = findAppById(appId);
+    if (app) {
+      app.encoding_proof_url = path;
+      await dbUpdateApplication(appId, { encoding_proof_url: path });
+      if (typeof dbAddAiLog === "function") {
+        await dbAddAiLog(appId, app.reference_no, "Agent (" + currentAgent.full_name + ")", "Uploaded encoding proof screenshot");
+      }
+      showAlert("Proof Saved", "Encoding proof uploaded successfully. You can now record the validator reference in the application details.");
+      closePopup();
+      await refreshAgentData();
+    }
+  } catch (e) {
+    showAlert("Upload Failed", "Could not upload encoding proof: " + (e.message || e));
+    if (btn) { btn.disabled = false; btn.textContent = "💾 Save Encoding Proof"; }
+  }
+}
+
+async function saveEncodingProviderRef(ref, appId) {
+  var app = findAppById(appId);
+  if (!app) return;
+  app.provider_ref = ref;
+  await dbUpdateApplication(appId, { provider_ref: ref });
+}
+
+function openEncodingPreparation(appId) {
+  var app = findAppById(appId);
+  if (!app) return;
+  openPopup(renderEncodingPreparationModal(app), { wide: true, title: "Encoding Preparation" });
 }
 
 async function saveAgentDecision(newStatus) {
@@ -2261,14 +2464,44 @@ function onAgentReportTimeframeChange() {
   var tfEl = document.getElementById("rep-timeframe");
   var tf = tfEl ? tfEl.value : "all";
   var dw = document.getElementById("rep-date-wrap");
+  var ww = document.getElementById("rep-week-wrap");
   var mw = document.getElementById("rep-month-wrap");
   if (dw) dw.classList.toggle("hidden", tf !== "daily");
+  if (ww) ww.classList.toggle("hidden", tf !== "weekly");
   if (mw) mw.classList.toggle("hidden", tf !== "monthly");
   document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
+  var today = getLocalTodayIso();
+  var currentWeek = getLocalWeekIso();
+  var weekEl = document.getElementById("rep-week");
+  if (weekEl) weekEl.max = currentWeek;
   if (tf === "yearly" && !document.getElementById("rep-year").value) {
-    document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
+    document.getElementById("rep-year").value = today.slice(0, 4);
   }
   renderAgentReport();
+}
+
+function onWeekInputChange(inputId, errorId, renderCallback) {
+  var inputEl = document.getElementById(inputId);
+  var errorEl = document.getElementById(errorId);
+  if (!inputEl || !errorEl) return;
+  var value = inputEl.value;
+  if (!value) {
+    errorEl.classList.add("hidden");
+    errorEl.textContent = "";
+    if (renderCallback) renderCallback();
+    return;
+  }
+  var validation = validateIsoWeek(value);
+  if (!validation.valid) {
+    errorEl.textContent = validation.message;
+    errorEl.classList.remove("hidden");
+    inputEl.setCustomValidity("Invalid week");
+  } else {
+    errorEl.classList.add("hidden");
+    errorEl.textContent = "";
+    inputEl.setCustomValidity("");
+  }
+  if (renderCallback) renderCallback();
 }
 
 function getAgentReportData() {
@@ -2279,12 +2512,13 @@ function getAgentReportData() {
   var tfMode = tfEl ? tfEl.value : "all";
   var exactDate = dEl ? dEl.value : "";
   var monthStr = mEl ? mEl.value : "";
+  var weekStr = document.getElementById("rep-week") ? document.getElementById("rep-week").value : "";
   var filterVal = fEl ? fEl.value : "all";
-  var tfLabel = getReportTimeframeLabel(tfMode, exactDate, monthStr);
+  var tfLabel = getReportTimeframeLabel(tfMode, exactDate, monthStr, weekStr);
 
   if (activeAgentReportTab === "links") {
     var referralOnly = (agentLinks || []).filter(function (l) {
-      return agentOwnsLink(l, currentAgent) && l.active !== false && matchesReportTimeframeValue(l.created_at, tfMode, exactDate, monthStr);
+      return agentOwnsLink(l, currentAgent) && l.active !== false && matchesReportTimeframeValue(l.created_at, tfMode, exactDate, monthStr, weekStr);
     });
     var codeAppCounts = {};
     for (var ai = 0; ai < allApps.length; ai++) {
@@ -2326,7 +2560,7 @@ function getAgentReportData() {
     : allApps.slice();
 
   var appRows = baseList.filter(function (a) {
-    if (!matchesReportTimeframeValue(a.created_at, tfMode, exactDate, monthStr)) return false;
+    if (!matchesReportTimeframeValue(a.created_at, tfMode, exactDate, monthStr, weekStr)) return false;
     if (filterVal === "all") return true;
     return String(a.status || "") === filterVal;
   });

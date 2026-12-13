@@ -10,6 +10,29 @@ var _dashIdleTimer = null;
 var DASH_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 var _dashSessionRedirecting = false;
 
+function copyToClipboard(text) {
+  if (!text) return Promise.resolve();
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise(function(resolve, reject) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      resolve();
+    } catch (e) {
+      reject(e);
+    } finally {
+      document.body.removeChild(ta);
+    }
+  });
+}
+
 function confirmDashboardSignOut() {
   if (dashCurrentUser?.role !== "customer") {
     openConfirmPopup("Sign out?", "Are you sure you want to sign out?", "Sign Out",
@@ -464,7 +487,7 @@ function onNotificationItemClick(index, navigateOut, opener) {
       else targetTab = "tab-overview";
     } else if (titleLow.indexOf("maintenance") !== -1 || titleLow.indexOf("website") !== -1) {
       if (role === "admin") targetTab = "tab-maintenance";
-      else if (role === "manager") targetTab = "tab-cms-banners";
+      else if (role === "manager") targetTab = "cms-announcements";
       else targetTab = "tab-overview";
     } else if (targetId || titleLow.indexOf("application") !== -1 || titleLow.indexOf("correction") !== -1 || titleLow.indexOf("update") !== -1) {
       if (role === "agent") targetTab = "tab-queue";
@@ -534,6 +557,7 @@ function toggleProfileDrawer(trigger, section = "settings") {
     renderProfileDrawer(dashCurrentUser);
   }
   if (workspace.dataset.section === "password" && section !== "password") clearAccountPasswordInputs(workspace);
+  // Consolidated section: "settings" now includes contact verification, notifications & appearance
   workspace.dataset.section = section;
   workspace.classList.remove("hidden");
   workspace.parentElement.classList.add("account-workspace-open");
@@ -542,7 +566,8 @@ function toggleProfileDrawer(trigger, section = "settings") {
     else button.removeAttribute("aria-current");
   });
   reflectAccountSection();
-  if (section === "communication") loadCustomerChannels();
+  // Load customer channels when settings section opens (includes contact verification)
+  if (section === "settings" && dashCurrentUser.role === "customer") loadCustomerChannels();
   portalShell.sync();
   const panel = workspace.querySelector("[data-account-panel]:not([hidden]), #account-notifications:not([hidden])");
   panel?.querySelector("h2, h3")?.focus();
@@ -600,6 +625,25 @@ function renderProfileDrawer(user) {
         '<button id="prof-pw-save" type="button" class="btn btn-primary btn-sm" onclick="confirmDirectProfilePassword()">Update Password</button>' +
       '</div>';
 
+  // Consolidated settings panel for customers: Contact Verification, Notifications & Appearance
+  var settingsPanel = "";
+  if (user.role === "customer" && typeof customerChannelSettings === "function") {
+    var channelSettings = customerChannelSettings();
+    // Extract the inner content from the communication panel and merge with appearance
+    var channelContent = channelSettings.replace(/^<section[^>]*>/, "").replace(/<\/section>$/, "");
+    settingsPanel = '<section class="card account-panel" data-account-panel="settings">' +
+      '<h3 tabindex="-1">Contact Verification, Notifications &amp; Appearance</h3>' +
+      channelContent +
+      '<h3 id="profile-appearance" tabindex="-1" style="margin-top:24px">Appearance</h3>' +
+      '<div class="profile-themes" role="group" aria-labelledby="profile-appearance">' + themeButtons + '</div>' +
+    '</section>';
+  } else {
+    settingsPanel = '<section class="card account-panel" data-account-panel="settings">' +
+      '<h3 id="profile-appearance" tabindex="-1">Appearance</h3>' +
+      '<div class="profile-themes" role="group" aria-labelledby="profile-appearance">' + themeButtons + '</div>' +
+    '</section>';
+  }
+
   box.innerHTML =
     '<section class="card account-panel" data-account-panel="summary"><h2 tabindex="-1">My Profile</h2><div class="profile-summary">' + avatarHtml +
       '<div class="profile-identity">' +
@@ -611,10 +655,7 @@ function renderProfileDrawer(user) {
       '</div>' +
     '</div></section>' +
 
-    '<section class="card account-panel" data-account-panel="settings">' +
-      '<h3 id="profile-appearance" tabindex="-1">Appearance</h3>' +
-      '<div class="profile-themes" role="group" aria-labelledby="profile-appearance">' + themeButtons + '</div>' +
-    '</section>' +
+    settingsPanel +
 
     '<section class="card account-panel" data-account-panel="personal">' +
       '<h3 tabindex="-1">Personal Information</h3><p class="muted small">Your account role and sign-in email are shown in My Profile.</p>' +
@@ -626,7 +667,7 @@ function renderProfileDrawer(user) {
       '<button type="button" class="btn btn-primary btn-sm" onclick="saveProfileChanges()">Save Profile</button>' +
     '</section>' +
 
-    pwSection + (user.role === "customer" && typeof customerChannelSettings === "function" ? customerChannelSettings() : "");
+    pwSection;
   if (typeof initPasswordEyeToggles === "function") initPasswordEyeToggles(box);
   box.querySelectorAll(".pw-eye").forEach(button => {
     const input = button.parentElement.querySelector("input");
@@ -1110,22 +1151,93 @@ function getLocalMonthIso() {
   return getLocalTodayIso().slice(0, 7);
 }
 
+function getLocalWeekIso() {
+  return getIsoWeekString(getLocalTodayIso());
+}
+
+function getIsoWeekString(dateKey) {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    return getIsoWeekString(getLocalTodayIso());
+  }
+  const d = new Date(dateKey + "T00:00:00Z");
+  const day = d.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  var diff = 4 - day;
+  if (diff > 3) diff -= 7; // Sun: 4->-3, Mon: 3, Tue: 2, Wed: 1, Thu: 0, Fri: -1, Sat: -2
+  const thursday = new Date(d);
+  thursday.setUTCDate(d.getUTCDate() + diff);
+  const year = thursday.getUTCFullYear();
+  const firstThursday = new Date(Date.UTC(year, 0, 1));
+  const firstDay = firstThursday.getUTCDay();
+  const firstDiff = (4 - firstDay + 7) % 7; // First Thursday ON OR AFTER Jan 1
+  firstThursday.setUTCDate(1 + firstDiff);
+  const weekNum = Math.ceil((thursday - firstThursday) / 604800000) + 1;
+  return year + "-W" + String(weekNum).padStart(2, "0");
+}
+
+function hasIsoWeek53(year) {
+  const jan1 = new Date(Date.UTC(year, 0, 1));
+  const day = jan1.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+  return day === 4 || (day === 3 && isLeap); // Jan 1 is Thursday, or Wednesday in leap year
+}
+
+function getIsoWeekRange(weekString) {
+  if (!weekString || !/^\d{4}-W\d{2}$/.test(weekString)) return null;
+  const year = parseInt(weekString.slice(0, 4), 10);
+  const week = parseInt(weekString.slice(6), 10);
+  if (week < 1 || week > 53) return null;
+  if (week === 53 && !hasIsoWeek53(year)) return null;
+  const firstThursday = new Date(Date.UTC(year, 0, 1));
+  firstThursday.setUTCDate(1 + ((4 - firstThursday.getUTCDay() + 7) % 7));
+  const targetThursday = new Date(firstThursday);
+  targetThursday.setUTCDate(firstThursday.getUTCDate() + (week - 1) * 7);
+  const monday = new Date(targetThursday);
+  monday.setUTCDate(targetThursday.getUTCDate() - 3);
+  const sunday = new Date(targetThursday);
+  sunday.setUTCDate(targetThursday.getUTCDate() + 3);
+  const toIso = d => d.toISOString().slice(0, 10);
+  return { start: toIso(monday), end: toIso(sunday), year: year };
+}
+
+function validateIsoWeek(weekString) {
+  const range = getIsoWeekRange(weekString);
+  if (!range) return { valid: false, message: "Invalid week. Year " + (weekString ? weekString.slice(0, 4) : "—") + " does not have week 53." };
+  return { valid: true, range: range };
+}
+
+function getMaxWeekString() {
+  return getLocalWeekIso();
+}
+
 function reportYear() {
   const year = document.getElementById("rep-year");
   return year?.validity.valid && /^\d{4}$/.test(year.value) ? year.value : getLocalTodayIso().slice(0, 4);
 }
 
-function getReportTimeframeLabel(mode, day, month) {
+function getReportTimeframeLabel(mode, day, month, week) {
   if (mode === "daily") return "Daily (" + (day || getLocalTodayIso()) + ") · Asia/Manila";
+  if (mode === "weekly") {
+    const weekStr = week || day || getLocalWeekIso();
+    const range = getIsoWeekRange(weekStr);
+    if (range) return "Weekly (" + range.start + " to " + range.end + ") · Asia/Manila";
+    return "Weekly (" + weekStr + ") · Asia/Manila";
+  }
   if (mode === "monthly") return "Monthly (" + (month || getLocalMonthIso()) + ") · Asia/Manila";
   if (mode === "yearly") return "Yearly (" + reportYear() + ") · Asia/Manila";
   return "All dates · Asia/Manila";
 }
 
-function matchesReportTimeframeValue(value, mode, day, month) {
+function matchesReportTimeframeValue(value, mode, day, month, week) {
   if (mode === "all") return true;
   const key = overviewDateKey(value);
+  if (!key) return false;
   if (mode === "daily") return key === (day || getLocalTodayIso());
+  if (mode === "weekly") {
+    const weekStr = week || day || getLocalWeekIso();
+    const range = getIsoWeekRange(weekStr);
+    if (!range) return false;
+    return key >= range.start && key <= range.end;
+  }
   if (mode === "monthly") return key.startsWith(month || getLocalMonthIso());
   if (mode === "yearly") return key.startsWith(reportYear());
   return true;

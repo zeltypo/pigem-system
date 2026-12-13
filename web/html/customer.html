@@ -28,12 +28,6 @@
       <button type="button" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this, 'notifications')">
         <span class="portal-nav-label" data-icon="bell">Notifications</span>
       </button>
-      <button type="button" data-nav-target="calendar" aria-controls="tab-calendar" onclick="overviewCalendar.open()">
-        <span class="portal-nav-label" data-icon="calendar">Calendar</span>
-      </button>
-      <button type="button" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this, 'summary')">
-        <span class="portal-nav-label" data-icon="users">My Account</span>
-      </button>
       <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this)">
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
@@ -51,9 +45,15 @@
         </section>
         <p class="overview-state" data-overview-state role="status">Loading your applications…</p>
         <div id="customer-progress-summary"></div>
-        <section class="card overview-panel" aria-label="Application calendar"><div data-calendar-compact></div></section>
+        <section id="customer-quick-actions" class="card overview-panel" aria-label="Quick actions" hidden>
+          <h3>Quick Actions</h3>
+          <div class="row" style="gap:8px; flex-wrap:wrap;">
+            <a href="apply.html?customer=1" class="btn btn-primary" data-nav-target="new-application">New Application</a>
+            <button type="button" class="btn btn-outline" onclick="document.querySelector('[data-nav-target=\"applications\"]').click()">View All Applications</button>
+            <a href="index.html#faq" target="_blank" rel="noopener" class="btn btn-outline">Help &amp; Support</a>
+          </div>
+        </section>
       </section>
-      <section id="tab-calendar" class="hidden" aria-label="Calendar"><div data-calendar-workspace></div></section>
       <section id="my-applications" class="card hidden" aria-labelledby="customer-applications-title">
         <h2 id="customer-applications-title">My Applications</h2>
         <button type="button" class="btn btn-outline" id="link-application" hidden>Link an Application</button>
@@ -64,8 +64,7 @@
           <button type="button" data-account-section="summary">My Profile</button>
           <button type="button" data-account-section="personal">Edit Profile</button>
           <button type="button" data-account-section="password">Change Password</button>
-          <button type="button" data-account-section="communication">Contact Verification and Notifications</button>
-          <button type="button" data-account-section="settings">Appearance</button>
+          <button type="button" data-account-section="settings">Contact Verification, Notifications &amp; Appearance</button>
           <button type="button" data-account-section="notifications">Notification Center</button>
           <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
         </nav>

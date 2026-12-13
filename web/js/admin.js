@@ -1093,27 +1093,58 @@ function openAdminApplicationReport(id) {
 function onReportTimeframeChange() {
   var tf = document.getElementById("rep-timeframe").value;
   var dWrap = document.getElementById("rep-date-wrap");
+  var wWrap = document.getElementById("rep-week-wrap");
   var mWrap = document.getElementById("rep-month-wrap");
   if (dWrap) dWrap.classList.toggle("hidden", tf !== "daily");
+  if (wWrap) wWrap.classList.toggle("hidden", tf !== "weekly");
   if (mWrap) mWrap.classList.toggle("hidden", tf !== "monthly");
   document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
+  var today = getLocalTodayIso();
+  var currentWeek = getLocalWeekIso();
+  var weekEl = document.getElementById("rep-week");
+  if (weekEl) weekEl.max = currentWeek;
   if (tf === "yearly" && !document.getElementById("rep-year").value) {
-    document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
+    document.getElementById("rep-year").value = today.slice(0, 4);
   }
   renderAdminReport();
+}
+
+function onWeekInputChange(inputId, errorId, renderCallback) {
+  var inputEl = document.getElementById(inputId);
+  var errorEl = document.getElementById(errorId);
+  if (!inputEl || !errorEl) return;
+  var value = inputEl.value;
+  if (!value) {
+    errorEl.classList.add("hidden");
+    errorEl.textContent = "";
+    if (renderCallback) renderCallback();
+    return;
+  }
+  var validation = validateIsoWeek(value);
+  if (!validation.valid) {
+    errorEl.textContent = validation.message;
+    errorEl.classList.remove("hidden");
+    inputEl.setCustomValidity("Invalid week");
+  } else {
+    errorEl.classList.add("hidden");
+    errorEl.textContent = "";
+    inputEl.setCustomValidity("");
+  }
+  if (renderCallback) renderCallback();
 }
 
 function matchesReportTimeframe(isoDateStr) {
   var tf = document.getElementById("rep-timeframe") ? document.getElementById("rep-timeframe").value : "all";
   var pickedDate = document.getElementById("rep-date") ? document.getElementById("rep-date").value : "";
   var pickedMonth = document.getElementById("rep-month") ? document.getElementById("rep-month").value : "";
-  return matchesReportTimeframeValue(isoDateStr, tf, pickedDate, pickedMonth);
+  var pickedWeek = document.getElementById("rep-week") ? document.getElementById("rep-week").value : "";
+  return matchesReportTimeframeValue(isoDateStr, tf, pickedDate, pickedMonth, pickedWeek);
 }
 
 function getActiveReportData() {
   var filterVal = document.getElementById("rep-filter-status") ? document.getElementById("rep-filter-status").value : "all";
   var tf = document.getElementById("rep-timeframe") ? document.getElementById("rep-timeframe").value : "all";
-  var tfLabel = getReportTimeframeLabel(tf, document.getElementById("rep-date").value, document.getElementById("rep-month").value);
+  var tfLabel = getReportTimeframeLabel(tf, document.getElementById("rep-date").value, document.getElementById("rep-month").value, document.getElementById("rep-week").value);
 
   if (activeReportSubTab === "api") {
     var apiRows = lastApiReportRows.filter(function (item) {
