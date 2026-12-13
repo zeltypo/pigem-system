@@ -421,3 +421,72 @@ grep -A5 "account_bindings" schema.sql
 
 ### Preventive Instruction
 Use distinct terminology: "application contact email" vs "account auth email" / "Supabase Auth email". Document both in data contracts and frontend variable naming.
+
+---
+
+## KI-014: reCAPTCHA "Security check could not load" on Vercel Preview
+
+**Date:** 2026-12-13  
+**Severity:** High (functional block)  
+**Status:** Fix implemented — pending hosted verification
+
+### Observed Error
+"The security check could not load. Refresh the page and try again." — shown on apply.html and login.html CAPTCHA widgets in Vercel Preview deployment.
+
+### Suspected Cause (Not Runtime-Verified)
+The frontend CAPTCHA rendering in `apply.js` and `login.js` depended on `/api/health` endpoint to fetch `recaptcha_site_key` at runtime. This introduced a potential race condition and network dependency:
+1. `apply.js` / `login.js` called `apiCheckHealth()` (8s timeout) before `grecaptcha.render()`
+2. If health fetch failed/timed out, `health?.recaptcha_site_key` was undefined
+3. Fallback to `CONFIG.RECAPTCHA_SITE_KEY` was empty because `window.PIGEM_CONFIG.RECAPTCHA_SITE_KEY` was not populated in Preview (Vercel env var may not have propagated to `/api/config.js` in Preview)
+4. Empty sitekey passed to `grecaptcha.render()` → Google rejected it → `error-callback` triggered → generic fallback shown
+
+**Note:** This cause is inferred from code inspection and user-reported Preview configuration. It has NOT been confirmed by runtime logs or network traces from the failing Preview deployment.
+
+### Fix Implemented (Defensive)
+1. **`web/js/config.js`** (line 37): Added hardcoded reCAPTCHA v2 Checkbox site key as fallback
+   ```javascript
+   RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6Lc2cUYuAAAAAAHFM1rUP8cmcbPezYl8TGBQQMxi",
+   ```
+
+2. **`web/js/apply.js`** (renderApplyCaptchaBox): Removed `apiCheckHealth()` dependency, uses `CONFIG.RECAPTCHA_SITE_KEY` directly
+   ```javascript
+   var siteKey = CONFIG.RECAPTCHA_SITE_KEY;
+   ```
+
+3. **`web/js/login.js`** (renderLoginCaptchaBox): Same change — removed health fetch, uses config directly
+   ```javascript
+   var siteKey = CONFIG.RECAPTCHA_SITE_KEY;
+   ```
+
+4. **Defensive empty-key guards retained** in both files for safety
+
+5. **Server-side verification unchanged**: `RECAPTCHA_SECRET_KEY` remains server-only in Vercel env, used by `access.py` for token verification
+
+### Why This Should Work
+- Site key is **public** (safe to embed in frontend code)
+- No async dependency on `/api/health` or `/api/config.js` for CAPTCHA rendering
+- Works immediately on page load, no network round-trip
+- Vercel Preview domain authorization still required in Google reCAPTCHA admin console
+
+### Verification Evidence (Static Only)
+```bash
+# Syntax checks
+node --check web/js/config.js web/js/apply.js web/js/login.js
+# All PASS
+
+# Pattern check — health endpoint no longer called for CAPTCHA
+grep -n "apiCheckHealth" web/js/apply.js web/js/login.js
+# (no matches in renderApplyCaptchaBox / renderLoginCaptchaBox)
+
+# Config has hardcoded fallback
+grep "RECAPTCHA_SITE_KEY" web/js/config.js
+# RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6Lc2cUYuAAAAAAHFM1rUP8cmcbPezYl8TGBQQMxi",
+```
+
+### Preventive Instruction
+1. **Public site keys are safe to hardcode** in frontend config — they are designed for client-side exposure
+2. **Avoid async dependencies for critical UI** (CAPTCHA, payments, auth) — use synchronous config with fallbacks
+3. **Server secret keys never in frontend** — `RECAPTCHA_SECRET_KEY` stays in Vercel env, used only by backend
+4. **Domain authorization still required** — add each Vercel Preview domain to Google reCAPTCHA admin console
+5. **Test CAPTCHA on actual Preview deployment** — local testing cannot verify domain authorization
+6. **Do not claim confirmed root cause without runtime evidence** — distinguish code inspection from production verification

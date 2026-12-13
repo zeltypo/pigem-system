@@ -78,9 +78,11 @@ async function renderLoginCaptchaBox() {
   var box = document.getElementById("login-captcha-box");
   if (!box) return;
   loginCaptchaVerified = false;
-  var health = await apiCheckHealth();
-  if (!box.isConnected) return;
-  var siteKey = health?.recaptcha_site_key || CONFIG.RECAPTCHA_SITE_KEY;
+  var siteKey = CONFIG.RECAPTCHA_SITE_KEY;
+  if (!siteKey) {
+    renderLoginCaptchaFallback(box, "reCAPTCHA site key not configured. Contact support.");
+    return;
+  }
   box.innerHTML = '<div id="g-login-recaptcha"></div>';
 
   function tryRenderGoogle() {
@@ -117,9 +119,9 @@ async function renderLoginCaptchaBox() {
   }
 }
 
-function renderLoginCaptchaFallback(box) {
+function renderLoginCaptchaFallback(box, message) {
   if (!box) return;
-  box.textContent = "The security check could not load. Refresh the page and try again.";
+  box.textContent = message || "The security check could not load. Refresh the page and try again.";
 }
 
 function resetLoginFieldsAndCaptcha() {
