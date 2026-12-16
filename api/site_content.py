@@ -198,6 +198,8 @@ def website_content(request: Request):
 @router.post("/website/draft")
 def edit_website_draft(payload: dict, request: Request):
     user, actor = staff(request)
+    if not isinstance(payload, dict) or "draft_data" not in payload or not isinstance(payload.get("draft_data"), dict):
+        raise HTTPException(422, "Payload must be an object with a 'draft_data' object field.")
     if not rpc("pigem_edit_website_draft", auth_user=user["id"], patch=payload):
         raise HTTPException(409, "Cannot edit draft: content may be locked by another user.")
     return {"saved": True}
@@ -218,6 +220,14 @@ def publish_website(request: Request):
     if not rpc("pigem_publish_website", auth_user=user["id"]):
         raise HTTPException(409, "No draft to publish or content is locked by another user.")
     return {"published": True}
+
+
+@router.post("/website/discard")
+def discard_website_draft(request: Request):
+    user, actor = staff(request)
+    if not rpc("pigem_discard_website_draft", auth_user=user["id"]):
+        raise HTTPException(409, "No draft to discard or content is locked by another user.")
+    return {"discarded": True}
 
 
 def staff(request):

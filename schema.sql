@@ -769,16 +769,25 @@ $$;
 REVOKE ALL ON FUNCTION public.pigem_current_role() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_current_role() TO authenticated;
 
+DROP POLICY manage_public_content ON public.website_content;
 CREATE POLICY manage_public_content ON public.website_content FOR ALL TO authenticated
-USING (id = 'main' AND (SELECT public.pigem_current_role()) = 'manager')
-WITH CHECK (id = 'main' AND (SELECT public.pigem_current_role()) = 'manager');
+USING (
+  id = 'main'
+  AND (SELECT public.pigem_current_role()) = 'manager'
+  AND (locked IS NOT TRUE OR locked_by = (SELECT public.pigem_current_profile_id()))
+)
+WITH CHECK (
+  id = 'main'
+  AND (SELECT public.pigem_current_role()) = 'manager'
+  AND (locked IS NOT TRUE OR locked_by = (SELECT public.pigem_current_profile_id()))
+);
 CREATE POLICY manage_public_plans ON public.plans FOR ALL TO authenticated
 USING ((SELECT public.pigem_current_role()) = 'manager')
 WITH CHECK ((SELECT public.pigem_current_role()) = 'manager');
 CREATE POLICY manage_system_settings ON public.system_settings FOR ALL TO authenticated
 USING (id = 'main' AND (SELECT public.pigem_current_role()) = 'admin')
 WITH CHECK (id = 'main' AND (SELECT public.pigem_current_role()) = 'admin');
-GRANT INSERT, UPDATE ON public.website_content, public.plans, public.system_settings TO authenticated;
+GRANT INSERT, UPDATE ON public.plans, public.system_settings TO authenticated;
 
 CREATE FUNCTION public.pigem_can_read_application(owner_id text, referral_id text, assignment text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
@@ -1590,7 +1599,7 @@ DECLARE
   merged_draft jsonb;
 BEGIN
   IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
-  IF actor->>'role' NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
+  IF COALESCE(actor->>'role', '') NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
 
   SELECT * INTO content_row FROM public.website_content WHERE id='main' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Website content not found' USING ERRCODE = 'P0001'; END IF;
@@ -1619,7 +1628,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE actor jsonb := public.pigem_actor(auth_user);
 BEGIN
   IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
-  IF actor->>'role' NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
+  IF COALESCE(actor->>'role', '') NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
 
   IF lock THEN
     UPDATE public.website_content SET
@@ -1645,7 +1654,7 @@ DECLARE
   content_row public.website_content%ROWTYPE;
 BEGIN
   IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
-  IF actor->>'role' NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
+  IF COALESCE(actor->>'role', '') NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
 
   SELECT * INTO content_row FROM public.website_content WHERE id='main' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Website content not found' USING ERRCODE = 'P0001'; END IF;
@@ -1673,6 +1682,98 @@ BEGIN
   RETURN true;
 END $$;
 
+
+CREATE FUNCTION public.pigem_discard_website_draft(auth_user uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  actor jsonb := public.pigem_actor(auth_user);
+  content_row public.website_content%ROWTYPE;
+BEGIN
+  -- Null-safe authentication
+  IF actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  -- Null-safe role authorization
+  IF COALESCE(actor->>'role', '') NOT IN ('manager','admin') THEN
+    RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501';
+  END IF;
+
+  -- Acquire row lock for concurrency safety
+  SELECT * INTO content_row
+  FROM public.website_content
+  WHERE id = 'main'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Website content not found' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- Lock ownership enforcement: if locked by another user, reject
+  IF content_row.locked
+     AND content_row.locked_by IS DISTINCT FROM actor->>'id' THEN
+    RAISE EXCEPTION 'Content is locked by another user'
+      USING ERRCODE = '55P03';
+  END IF;
+
+  -- Case 1: No draft to discard (empty or NULL draft_data)
+  IF content_row.draft_data IS NULL
+     OR content_row.draft_data = '{}'::jsonb THEN
+
+    -- If locked by current user, release the lock
+    IF content_row.locked
+       AND content_row.locked_by = actor->>'id' THEN
+
+      UPDATE public.website_content
+      SET locked = false,
+          locked_by = NULL,
+          locked_at = NULL
+      WHERE id = 'main';
+
+      INSERT INTO public.system_logs(
+        actor_username,
+        actor_email,
+        action,
+        detail
+      )
+      VALUES(
+        actor->>'username',
+        actor->>'email',
+        'discard website_content draft (lock release)',
+        'main'
+      );
+
+      RETURN true;
+    END IF;
+
+    -- No draft, no lock owned by caller -- nothing to do
+    RETURN false;
+  END IF;
+
+  -- Case 2: Draft exists -- discard it and release lock
+  UPDATE public.website_content
+  SET draft_data = '{}'::jsonb,
+      locked = false,
+      locked_by = NULL,
+      locked_at = NULL
+  WHERE id = 'main';
+
+  INSERT INTO public.system_logs(
+    actor_username,
+    actor_email,
+    action,
+    detail
+  )
+  VALUES(
+    actor->>'username',
+    actor->>'email',
+    'discard website_content draft',
+    'main'
+  );
+
+  RETURN true;
+END $$;
+
 CREATE FUNCTION public.pigem_promotion_image_exists(asset_path text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id='website-assets' AND name=asset_path)
@@ -1682,11 +1783,13 @@ GRANT EXECUTE ON FUNCTION public.pigem_promotion_image_exists(text) TO service_r
 
 REVOKE ALL ON FUNCTION public.pigem_edit_website_draft(uuid,jsonb),
   public.pigem_lock_website(uuid,boolean),
-  public.pigem_publish_website(uuid)
+  public.pigem_publish_website(uuid),
+  public.pigem_discard_website_draft(uuid)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_edit_website_draft(uuid,jsonb),
   public.pigem_lock_website(uuid,boolean),
-  public.pigem_publish_website(uuid)
+  public.pigem_publish_website(uuid),
+  public.pigem_discard_website_draft(uuid)
   TO service_role;
 
 CREATE FUNCTION public.pigem_publish_due_announcements() RETURNS integer

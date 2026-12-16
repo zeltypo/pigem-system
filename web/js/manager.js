@@ -2939,13 +2939,13 @@ function renderCmsPublishControls() {
   container.innerHTML = html;
 }
 
-function saveAllCmsDrafts() {
+async function saveAllCmsDrafts() {
   var results = [];
   try { saveCmsHomeDraft(); results.push("Home"); } catch (e) { results.push("Home (failed: " + e.message + ")"); }
   try { saveCmsAboutDraft(); results.push("About"); } catch (e) { results.push("About (failed: " + e.message + ")"); }
   try { saveCmsFooterDraft(); results.push("Footer"); } catch (e) { results.push("Footer (failed: " + e.message + ")"); }
   try { saveCmsFormsDraft(); results.push("Forms"); } catch (e) { results.push("Forms (failed: " + e.message + ")"); }
-  try { savePlansCms(); results.push("Plans"); } catch (e) { results.push("Plans (failed: " + e.message + ")"); }
+  try { await savePlansCms(); results.push("Plans"); } catch (e) { results.push("Plans (failed: " + e.message + ")"); }
 
   var c = getSiteContent();
   try {
@@ -2956,9 +2956,35 @@ function saveAllCmsDrafts() {
   } catch (e) {
     showMsg("cms-home-msg", "error", "Version increment failed: " + e.message);
   }
+  
+  // Now sync to backend via API
+  try {
+    var token = await dbGetToken();
+    if (!token) {
+      showMsg("cms-home-msg", "warn", "Drafts saved locally. Sign in to sync with backend.");
+      return;
+    }
+    var response = await fetch("/api/content/website/draft", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token,
+        "Cache-Control": "no-store"
+      },
+      cache: "no-store",
+      body: JSON.stringify({ draft_data: c })
+    });
+    if (!response.ok) {
+      var data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || ("Server error: " + response.status));
+    }
+    showMsg("cms-home-msg", "ok", "Drafts saved locally and synced to backend.");
+  } catch (e) {
+    showMsg("cms-home-msg", "warn", "Drafts saved locally. Backend sync failed: " + e.message);
+  }
 }
 
-function publishAllCmsChanges() {
+async function publishAllCmsChanges() {
   var c = getSiteContent();
   if (c.cms_locked && Object.values(c.cms_locked).some(Boolean)) {
     showAlert("Locked", "Cannot publish while content is locked for atomic publication. Unlock in Batch 2 backend.", "warn");
@@ -2973,17 +2999,61 @@ function publishAllCmsChanges() {
   } catch (e) {
     showMsg("cms-home-msg", "error", "Publish simulation failed: " + e.message);
   }
+  
+  // Now publish via API
+  try {
+    var token = await dbGetToken();
+    if (!token) {
+      showMsg("cms-home-msg", "warn", "Local version bumped. Sign in to publish to backend.");
+      return;
+    }
+    var response = await fetch("/api/content/website/publish", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token,
+        "Cache-Control": "no-store"
+      },
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      var data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || ("Server error: " + response.status));
+    }
+    showMsg("cms-home-msg", "ok", "Published successfully to backend!");
+  } catch (e) {
+    showMsg("cms-home-msg", "warn", "Local version bumped. Backend publish failed: " + e.message);
+  }
 }
 
-function discardAllCmsDrafts() {
+async function discardAllCmsDrafts() {
   if (!confirm("Discard all unsaved draft changes across all CMS tabs?")) return;
-  var c = getSiteContent();
   try {
+    var token = await dbGetToken();
+    if (!token) {
+      showMsg("cms-home-msg", "error", "Authentication required. Please sign in again.");
+      return;
+    }
+    var response = await fetch("/api/content/website/discard", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + token,
+        "Cache-Control": "no-store"
+      },
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      var data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || ("Server error: " + response.status));
+    }
+    // API succeeded - update localStorage to reflect discarded state
+    var c = getSiteContent();
     c.cms_draft_version = c.cms_live_version || 1;
     saveSiteContent(c);
     loadAllCmsEditors(true);
     renderCmsPublishControls();
-    showMsg("cms-home-msg", "info", "All drafts discarded. Reverted to live version (localStorage simulation).");
+    showMsg("cms-home-msg", "ok", "All drafts discarded successfully.");
   } catch (e) {
     showMsg("cms-home-msg", "error", "Discard failed: " + e.message);
   }

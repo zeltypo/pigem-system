@@ -546,7 +546,7 @@ for f in web/js/*.js; do node --check "$f" || exit 1; done
 
 **Date:** 2026-12-14
 **Severity:** High (completeness)
-**Status:** Open — schema/API provisionally implemented, functional testing required
+**Status:** Partial — security fixes implemented & syntax-verified; live DB functional testing still required
 
 ### Root Cause
 B-04 CMS schema and API endpoints were implemented based on requirements, but no live Supabase database connection was available for functional verification. All changes are syntax-checked and logic-reviewed only.
@@ -571,11 +571,17 @@ B-04 CMS schema and API endpoints were implemented based on requirements, but no
 | Gap | Details |
 |-----|---------|
 | **Live DB functional test** | All RPCs untested against PostgreSQL; parameter types, error codes, transaction behavior need validation |
-| **Explicit null-role rejection** | RPCs raise `ERRCODE = '42501'` for null/missing actor, but full payload validation (patch structure, draft_data shape) not implemented |
-| **Frontend integration** | F-13-A3 lock indicators and F-13-A4 "Publish Changes" exist as localStorage simulations; wiring to new endpoints pending |
-| **Discard functionality** | No API endpoint for discarding draft changes (reverting `draft_data` to `data`); frontend is localStorage-only |
-| **Draft privacy** | Column grant blocks public `draft_data` access, but `manage_public_content` RLS policy grants `ALL` to authenticated managers (includes `draft_data`) — acceptable for managers, verify no leakage via `GET /public` |
-| **Legacy write-path security** | Existing `manage_public_content` policy allows manager `UPDATE` on full row; could bypass lock via direct Supabase client |
+| **Explicit null-role rejection** | **FIXED (2026-12-17):** Changed `actor->>'role' NOT IN (...)` to `COALESCE(actor->>'role', '') NOT IN (...)` in all 3 CMS RPCs + discard RPC — null/missing role now properly rejected |
+| **Frontend integration** | F-13-A3 lock indicators and F-13-A4 "Save All Drafts"/"Publish Changes" still use localStorage simulation; wiring to `/api/content/website/draft`, `/lock`, `/publish` pending. **Discard wired** to new `POST /api/content/website/discard` endpoint. |
+| **Discard functionality** | **IMPLEMENTED (2026-12-17):** Added `pigem_discard_website_draft` RPC + API endpoint + frontend wiring. Handles: no draft + lock owned (releases lock), draft exists (clears draft + lock), no draft/no lock (returns false). Audit logging included. |
+| **Draft privacy** | Column grant blocks public `draft_data` access. **FIXED (2026-12-17):** `manage_public_content` RLS policy strengthened — now enforces lock ownership in USING/WITH CHECK: `(locked IS NOT TRUE OR locked_by = pigem_current_profile_id())`. Direct UPDATE bypass blocked. |
+| **Legacy write-path security** | **MITIGATED (2026-12-17):** Strengthened RLS policy enforces lock ownership. Direct Supabase client UPDATE now blocked if content locked by another user. |
+
+### Resolution Summary (2026-12-17)
+- **Null-role bypass** → Fixed in `pigem_edit_website_draft`, `pigem_lock_website`, `pigem_publish_website`, `pigem_discard_website_draft`
+- **RLS direct-write bypass** → Fixed by strengthening `manage_public_content` policy with lock ownership check
+- **Missing discard function** → Implemented: RPC + API endpoint + frontend wiring
+- **All changes** → Syntax-verified (Python, JS, SQL), logic-reviewed, **not functionally tested against live DB**
 
 ### Verification Evidence (Syntax Only)
 ```bash

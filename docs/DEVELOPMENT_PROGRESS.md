@@ -345,3 +345,53 @@ Perform necessary local technical verification during development, but do not re
 - ✅ `python3 -m py_compile api/site_content.py` — PASS
 - ✅ `node --check` on all `web/js/*.js` — PASS (14 modules)
 - ✅ Schema syntax reviewed — helper function and three RPCs correctly defined with proper grants
+
+---
+
+## Checkpoint: B-04 CMS Security Corrections — Implemented (2026-12-17)
+
+### Files Modified
+- `schema.sql`:
+  - Fixed null-role authorization bypass in three RPCs (`pigem_edit_website_draft`, `pigem_lock_website`, `pigem_publish_website`) — changed `actor->>'role' NOT IN (...)` to `COALESCE(actor->>'role', '') NOT IN (...)` at lines 1602, 1631, 1657
+  - Strengthened `manage_public_content` RLS policy — added lock ownership enforcement to USING/WITH CHECK clauses: `(locked IS NOT TRUE OR locked_by = (SELECT public.pigem_current_profile_id()))`
+  - Removed `website_content` from line 781 GRANT (now only `plans, system_settings`)
+  - Added `pigem_discard_website_draft(auth_user uuid)` RPC with:
+    - Null-safe authentication and role authorization
+    - FOR UPDATE row lock for concurrency
+    - Lock ownership enforcement (rejects if locked by another user, ERRCODE 55P03)
+    - Case 1: No draft + lock owned by caller → releases lock, logs, returns true
+    - Case 2: Draft exists → clears draft_data, releases lock, logs, returns true
+    - Case 3: No draft, no lock owned → returns false
+    - Audit logging to `system_logs` for both discard and lock-release actions
+  - GRANT EXECUTE on `pigem_discard_website_draft` to `service_role` only
+- `api/site_content.py`:
+  - Added `POST /api/content/website/discard` endpoint — calls `pigem_discard_website_draft`, returns `{discarded: true}` or 409
+- `web/js/manager.js`:
+  - Rewired `discardAllCmsDrafts()` to call new API endpoint instead of localStorage simulation
+  - On success: syncs localStorage draft version to live version, reloads editors, shows success message
+  - On error: shows error message, does not modify localStorage
+
+### Verification Status
+
+| Component | Syntax Check | Code Review | Functional Test |
+|-----------|--------------|-------------|-----------------|
+| Null-role fixes (3 RPCs) | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| Strengthened RLS policy | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| `pigem_discard_website_draft` RPC | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires live DB |
+| Discard API endpoint | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires integration test |
+| Frontend discard wiring | ✅ PASS | ✅ Reviewed | ⬜ Unverified — requires integration test |
+
+### Remaining Gaps / Blockers (B-04)
+1. **No live Supabase DB connection** — All schema, RPC, and API changes are syntax-verified and logic-reviewed only. Functional verification requires isolated local Supabase instance or Preview deployment (not performed per constraints).
+2. **Frontend integration (other CMS tabs)** — F-13-A3 lock indicators and F-13-A4 "Save All Drafts"/"Publish Changes" still use localStorage simulation; wiring to `/api/content/website/draft`, `/lock`, `/publish` pending.
+3. **SQL functional testing** — All RPCs untested against live PostgreSQL; parameter types, error codes, and transaction behavior need validation.
+4. **Concurrent edit semantics** — Deep-merge is last-write-wins; no optimistic locking (no `draft_version` column). Documented as known behavior.
+
+### Verification
+- ✅ `python3 -m py_compile api/site_content.py` — PASS
+- ✅ `node --check web/js/manager.js` — PASS
+- ✅ `grep -n "COALESCE(actor->>'role'" schema.sql` — 4 matches (3 CMS RPCs + discard RPC)
+- ✅ `grep -A 12 "CREATE POLICY manage_public_content" schema.sql` — lock ownership in USING/WITH CHECK
+- ✅ `grep -n "pigem_discard_website_draft" schema.sql` — 3 matches (CREATE, REVOKE, GRANT)
+- ✅ `grep -n "discard_website_draft" api/site_content.py` — 1 match (endpoint)
+- ✅ `git diff schema.sql api/site_content.py web/js/manager.js` — only intended changes
