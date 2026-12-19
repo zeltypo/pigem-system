@@ -1,18 +1,33 @@
-.venv/
-__pycache__/
-*.py[cod]
+# Secrets (never push)
 .env
 .env.*
 !.env.example
-.DS_Store
-Thumbs.db
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Editors and OS
 .vscode/
 .idea/
+.claude/
+.DS_Store
+Thumbs.db
+
+# Vercel CLI link
+.vercel/
+
+# Old files kept only on this laptop
+/archive/
+
+# Temporary and duplicate folders
 /tmp/
 /node_modules/
+/duplicate/
 /pigem-system/
 /pigem-system-duplicate/
 /pigem-duplicate/
-/.vercel/
 *.log
-/duplicate/
+
+# /docs is NOT ignored on purpose: study guides are pushed so you can read them on any device

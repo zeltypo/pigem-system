@@ -1,6 +1,7 @@
 from hmac import compare_digest
 from uuid import UUID, uuid4
 from os import getenv
+from datetime import datetime, timezone
 import json
 import re
 from urllib.parse import quote, unquote
@@ -26,6 +27,7 @@ import enhancement
 import mailer
 import openai_client
 import screening_queue
+import notifications_worker
 import phone_transfer
 import access
 import applications
@@ -34,6 +36,8 @@ import communications
 import site_content
 import sms_admin
 import verified_contacts
+import auth
+import offers
 
 app = FastAPI(title="PIGEM Cloud IDP Screening & Notification API")
 app.include_router(phone_transfer.router)
@@ -42,6 +46,8 @@ app.include_router(communications.router)
 app.include_router(sms_admin.router)
 app.include_router(guest_intake.router)
 app.include_router(verified_contacts.router)
+app.include_router(auth.router)
+app.include_router(offers.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -100,6 +106,187 @@ def create_staff(data: StaffAccount, request: Request):
         if not access.identity_for(data.username, "staff"):
             raise
         raise HTTPException(409, "That username is already in use.") from None
+
+
+class ReferralLinkRequest(BaseModel):
+    pass
+
+
+class ReferralApproveRequest(BaseModel):
+    code: str = Field(pattern=r"^REF-[A-Z0-9]{10,}$")
+
+
+class InvitationCreateRequest(BaseModel):
+    email: str = Field(max_length=254)
+    name: str = Field(max_length=200)
+
+
+class InvitationActionRequest(BaseModel):
+    code: str = Field(pattern=r"^INV-[A-Z0-9]{10,}$")
+
+
+class InvitationCompleteRequest(BaseModel):
+    code: str = Field(pattern=r"^INV-[A-Z0-9]{10,}$")
+    username: str = Field(pattern=r"^[A-Za-z0-9_.]{3,30}$")
+
+
+@app.post("/api/agent/referral-link", status_code=201)
+def create_referral_link(data: ReferralLinkRequest, request: Request):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role != "agent":
+        raise HTTPException(403, "Agent sign-in required.")
+    result = access.service_json("POST", "/rest/v1/rpc/pigem_request_referral", json={})
+    if not result:
+        raise HTTPException(409, "Could not create referral link.")
+    return result
+
+
+@app.post("/api/agent/referral-link/approve")
+def approve_referral_link(data: ReferralApproveRequest, request: Request):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"manager", "admin"}:
+        raise HTTPException(403, "Manager or Admin sign-in required.")
+    approved = access.service_json("POST", "/rest/v1/rpc/pigem_approve_referral", json={"referral_code": data.code})
+    if not approved:
+        raise HTTPException(404, "Referral link not found or already approved.")
+    return {"approved": True}
+
+
+@app.get("/api/agent/referral-links")
+def list_referral_links(request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"agent", "manager", "admin"}:
+        raise HTTPException(403, "Staff sign-in required.")
+    response.headers["Cache-Control"] = "no-store"
+    if actor.role == "agent":
+        params = {"link_type": "eq.referral", "agent_id": f"eq.{actor.profile_id}", "order": "created_at.desc"}
+    else:
+        params = {"link_type": "eq.referral", "order": "created_at.desc"}
+    rows = access.service_json("GET", "/rest/v1/agent_links", params=params)
+    return {"data": rows or []}
+
+
+@app.post("/api/agent/registration-link", status_code=201)
+def create_invitation_link(data: InvitationCreateRequest, request: Request):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"manager", "admin"}:
+        raise HTTPException(403, "Manager or Admin sign-in required.")
+    email = data.email.strip().lower()
+    if not re.fullmatch(r"[a-z0-9.]+@gmail\.com", email):
+        raise HTTPException(422, "Enter a valid Gmail address.")
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(422, "Enter the invitee's name.")
+    result = access.service_json("POST", "/rest/v1/rpc/pigem_create_invitation", json={
+        "invited_email": email, "invited_name": name,
+    })
+    if not result:
+        raise HTTPException(409, "Could not create invitation link.")
+    return result
+
+
+@app.post("/api/agent/registration-link/resend")
+def resend_invitation_link(data: InvitationActionRequest, request: Request):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"manager", "admin"}:
+        raise HTTPException(403, "Manager or Admin sign-in required.")
+    resent = access.service_json("POST", "/rest/v1/rpc/pigem_resend_invitation", json={"invitation_code": data.code})
+    if not resent:
+        raise HTTPException(404, "Invitation link not found or not pending.")
+    return {"resent": True}
+
+
+@app.post("/api/agent/registration-link/revoke")
+def revoke_invitation_link(data: InvitationActionRequest, request: Request):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"manager", "admin"}:
+        raise HTTPException(403, "Manager or Admin sign-in required.")
+    revoked = access.service_json("POST", "/rest/v1/rpc/pigem_revoke_invitation", json={"invitation_code": data.code})
+    if not revoked:
+        raise HTTPException(404, "Invitation link not found or not pending.")
+    return {"revoked": True}
+
+
+@app.post("/api/agent/invitation/complete")
+def complete_invitation_registration(data: InvitationCompleteRequest, request: Request):
+    user = access.verified_auth_user(request.headers.get("authorization"))
+    auth_user_id = user.get("id")
+    email = user.get("email")
+    if not auth_user_id or not email:
+        raise HTTPException(401, "Valid sign-in required.")
+    referral_links = access.service_json("GET", "/rest/v1/agent_links", params={
+        "code": f"eq.{data.code}", "link_type": "eq.invitation", "limit": 1
+    })
+    if not referral_links:
+        raise HTTPException(404, "Invitation not found.")
+    inv = referral_links[0]
+    if inv.get("invite_status") != "pending":
+        raise HTTPException(409, "Invitation is no longer pending.")
+    if inv.get("invited_email") != email.lower():
+        raise HTTPException(403, "This invitation is not for your email address.")
+    if inv.get("expires_at"):
+        from datetime import datetime, timezone
+        expires = datetime.fromisoformat(inv["expires_at"].replace("Z", "+00:00"))
+        if datetime.now(timezone.utc) > expires:
+            raise HTTPException(409, "Invitation has expired.")
+    result = access.service_json("POST", "/rest/v1/rpc/pigem_bind_invitation", json={
+        "auth_user": auth_user_id, "invitation_id": inv["id"],
+        "staff_username": data.username, "staff_name": inv.get("invited_name") or "",
+    })
+    if not result:
+        raise HTTPException(409, "Registration could not be completed.")
+    return result
+
+
+@app.get("/api/agent/registration-links")
+def list_invitation_links(request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"manager", "admin"}:
+        raise HTTPException(403, "Manager or Admin sign-in required.")
+    response.headers["Cache-Control"] = "no-store"
+    params = {"link_type": "eq.invitation", "order": "created_at.desc"}
+    rows = access.service_json("GET", "/rest/v1/agent_links", params=params)
+    return {"data": rows or []}
+
+
+@app.get("/api/agent/referral-attribution")
+def get_referral_attribution(request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"agent", "manager", "admin"}:
+        raise HTTPException(403, "Staff sign-in required.")
+    response.headers["Cache-Control"] = "no-store"
+    if actor.role == "agent":
+        agent_filter = f"agent_id=eq.{actor.profile_id}"
+    else:
+        agent_filter = ""
+    referral_links = access.service_json("GET", "/rest/v1/agent_links", params={
+        "link_type": "eq.referral",
+        "order": "created_at.desc",
+        **({"agent_id": f"eq.{actor.profile_id}"} if actor.role == "agent" else {})
+    })
+    applications_by_ref = access.service_json("GET", "/rest/v1/applications", params={
+        "agent_link_code": "not.is.null",
+        "agent_link_code": "like.REF-%",
+        "select": "id,ref_no,agent_link_code,status,created_at,plan_name",
+        "order": "created_at.desc",
+        **({"agent_link_code": f"in.({','.join([l['code'] for l in referral_links])})"} if referral_links else {})
+    }) if referral_links else []
+    attribution = []
+    for link in referral_links or []:
+        link_apps = [a for a in applications_by_ref if a.get("agent_link_code") == link["code"]]
+        attribution.append({
+            "code": link["code"],
+            "created_at": link["created_at"],
+            "active": link["active"],
+            "approved_at": link.get("approved_at"),
+            "total_applications": len(link_apps),
+            "by_status": {
+                status: len([a for a in link_apps if a.get("status") == status])
+                for status in ["Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected", "Needs Correction"]
+            },
+            "applications": link_apps[:20],
+        })
+    return {"attribution": attribution}
 
 
 class ApplicationCodeRequest(BaseModel):
@@ -181,6 +368,329 @@ def customer_association(application_id: str, request: Request, response: Respon
     return site_content.rpc("pigem_staff_customer_association", app_key=application_id) or {
         "status": "Account association unavailable",
     }
+
+
+class ApplicationStatusUpdate(BaseModel):
+    status: str
+    assigned_agent: Optional[str] = None
+    agent_remarks: Optional[str] = ""
+    correction_note: Optional[str] = ""
+    customer_instruction: Optional[str] = ""
+    encoded: Optional[bool] = None
+    provider_ref: Optional[str] = ""
+    provider_remarks: Optional[str] = ""
+    expected_updated_at: str
+
+
+class StartEncodingRequest(BaseModel):
+    pass
+
+
+class ApproveApplicationRequest(BaseModel):
+    provider_ref: str = Field(default="", max_length=200)
+    provider_remarks: str = Field(default="", max_length=1000)
+
+
+class RejectApplicationRequest(BaseModel):
+    agent_remarks: str = Field(min_length=1, max_length=1000)
+
+
+class RequestCorrectionRequest(BaseModel):
+    correction_note: str = Field(min_length=1, max_length=1000)
+    correction_fields: list = Field(default_factory=list)
+
+
+@app.get("/api/applications")
+def list_applications(
+    request: Request,
+    response: Response,
+    status: Optional[str] = None,
+    search: Optional[str] = None,
+    assigned_agent: Optional[str] = None,
+    agent_id: Optional[str] = None,
+    agent_link_code: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    page: int = 1,
+    limit: int = 20,
+):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    response.headers["Cache-Control"] = "no-store"
+
+    if limit < 1 or limit > 100:
+        limit = 20
+    if page < 1:
+        page = 1
+    offset = (page - 1) * limit
+
+    select_fields = "id,ref_no,reference_no,customer_id,agent_id,agent_link_code,assigned_agent,plan,plan_id,plan_name,full_name,customer_name,first_name,middle_name,last_name,birth_date,phone,phone_alt,email,status,created_at,updated_at,screening,correction_fields,correction_note,agent_remarks,provider_ref,provider_remarks,customer_instruction,encoded,encoding_proof_url,form_version_id,agree_tu,has_correction"
+
+    params = {
+        "select": select_fields,
+        "limit": str(limit),
+        "offset": str(offset),
+        "order": "created_at.desc",
+    }
+
+    if status:
+        params["status"] = f"eq.{status}"
+    if assigned_agent:
+        params["assigned_agent"] = f"eq.{assigned_agent}"
+    if agent_id:
+        params["agent_id"] = f"eq.{agent_id}"
+    if agent_link_code:
+        params["agent_link_code"] = f"eq.{agent_link_code}"
+    if search:
+        params["or"] = f"(full_name.ilike.%{search}%,email.ilike.%{search}%,ref_no.ilike.%{search}%,id_number.ilike.%{search}%)"
+    if date_from:
+        params["created_at"] = f"gte.{date_from}"
+    if date_to:
+        if "created_at" in params:
+            params["created_at"] += f",lte.{date_to}"
+        else:
+            params["created_at"] = f"lte.{date_to}"
+
+    if actor.role == "customer":
+        params["customer_id"] = f"eq.{actor.profile_id}"
+    elif actor.role == "agent":
+        if not assigned_agent and not agent_id:
+            params["status"] = "eq.Pending Review"
+            params["assigned_agent"] = "is.null"
+    elif actor.role in {"manager", "admin"}:
+        pass
+    else:
+        raise HTTPException(403, "Application access is unavailable.")
+
+    rows = site_content.table("applications", **params)
+    total_params = {k: v for k, v in params.items() if k not in ("limit", "offset", "order", "select")}
+    total_params["select"] = "id"
+    total_rows = site_content.table("applications", **total_params)
+    total = len(total_rows) if total_rows else 0
+
+    return {"data": rows or [], "total": total, "page": page, "limit": limit}
+
+
+@app.get("/api/applications/{application_id}")
+def get_application(application_id: str, request: Request, response: Response, by_public_reference: bool = False):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    response.headers["Cache-Control"] = "no-store"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id, by_public_reference=by_public_reference)
+    return application
+
+
+@app.post("/api/applications/{application_id}/claim")
+def claim_application(application_id: str, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role != "agent":
+        raise HTTPException(403, "Agent sign-in required.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+    result = site_content.rpc("pigem_claim_application", application_key=application_id)
+    response.headers["Cache-Control"] = "no-store"
+    if not result:
+        raise HTTPException(409, "Could not claim this application.")
+    return {"claimed": True, "application": result}
+
+
+@app.post("/api/applications/{application_id}/release")
+def release_application(application_id: str, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role != "agent":
+        raise HTTPException(403, "Agent sign-in required.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+    result = site_content.rpc("pigem_release_claim", app_id=application_id)
+    response.headers["Cache-Control"] = "no-store"
+    if not result:
+        raise HTTPException(409, "Could not release this application.")
+    return {"released": True}
+
+
+@app.post("/api/applications/{application_id}/status")
+def update_application_status(application_id: str, data: ApplicationStatusUpdate, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role not in {"manager", "admin"}:
+        raise HTTPException(403, "Manager or Admin sign-in required.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+
+    allowed_statuses = {"Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected", "Needs Correction"}
+    if data.status not in allowed_statuses:
+        raise HTTPException(422, "Invalid status.")
+
+    if data.status == "Needs Correction" and application["status"] != "Needs Correction":
+        if not data.correction_note:
+            raise HTTPException(422, "Correction note is required when requesting correction.")
+    if data.status == "Rejected" and application["status"] != "Rejected":
+        if not data.agent_remarks:
+            raise HTTPException(422, "Remarks are required when rejecting an application.")
+
+    # Use appropriate RPC based on target status
+    try:
+        if data.status == "Encoding" and application["status"] == "Under Agent Review":
+            result = site_content.rpc("pigem_start_encoding", auth_user=actor.auth_user_id, application_key=application_id)
+        elif data.status == "Approved" and application["status"] == "Encoding":
+            result = site_content.rpc("pigem_approve_application", auth_user=actor.auth_user_id, application_key=application_id,
+                                       provider_ref=data.provider_ref or "", provider_remarks=data.provider_remarks or "")
+        elif data.status == "Rejected" and application["status"] == "Encoding":
+            result = site_content.rpc("pigem_reject_application", auth_user=actor.auth_user_id, application_key=application_id,
+                                       agent_remarks=data.agent_remarks or "")
+        elif data.status == "Needs Correction" and application["status"] in ("Under Agent Review", "Encoding"):
+            result = site_content.rpc("pigem_request_correction", auth_user=actor.auth_user_id, application_key=application_id,
+                                       correction_note=data.correction_note, correction_fields=data.correction_fields or [])
+        else:
+            # For other transitions (e.g., manager assigning agent, reopening), fall back to direct update
+            # but still use optimistic locking
+            updates = {
+                "status": data.status,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            if data.assigned_agent is not None:
+                updates["assigned_agent"] = data.assigned_agent
+            if data.agent_remarks is not None:
+                updates["agent_remarks"] = data.agent_remarks
+            if data.correction_note is not None:
+                updates["correction_note"] = data.correction_note
+            if data.customer_instruction is not None:
+                updates["customer_instruction"] = data.customer_instruction
+            if data.encoded is not None:
+                updates["encoded"] = data.encoded
+            if data.provider_ref is not None:
+                updates["provider_ref"] = data.provider_ref
+            if data.provider_remarks is not None:
+                updates["provider_remarks"] = data.provider_remarks
+
+            try:
+                expected_ts = datetime.fromisoformat(data.expected_updated_at.replace("Z", "+00:00"))
+            except ValueError:
+                raise HTTPException(422, "Invalid expected_updated_at format.")
+
+            res = site_content.table("applications", select="*", id=f"eq.{application_id}", updated_at=f"eq.{expected_ts.isoformat()}")
+            if not res:
+                raise HTTPException(409, "This application changed while you were editing. Reopen it and try again.")
+
+            update_res = access.service_json("PATCH", "/rest/v1/applications", params={"id": f"eq.{application_id}", "updated_at": f"eq.{expected_ts.isoformat()}"}, json=updates)
+            if not update_res:
+                raise HTTPException(409, "Could not update application status or application was modified concurrently.")
+
+            updated_app = access.application_for(actor, application_id)
+            response.headers["Cache-Control"] = "no-store"
+            return updated_app
+
+        if not result:
+            raise HTTPException(409, "Could not update application status.")
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(409, f"Could not update application status: {str(e)}")
+
+    updated_app = access.application_for(actor, application_id)
+    response.headers["Cache-Control"] = "no-store"
+    return updated_app
+
+
+@app.get("/api/applications/{application_id}/history")
+def get_application_history(application_id: str, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+    response.headers["Cache-Control"] = "no-store"
+
+    history = []
+    if application.get("original_submission"):
+        history.append({"type": "submission", "at": application["created_at"], "data": application["original_submission"]})
+    if application.get("corrected_copy"):
+        history.append({"type": "correction", "at": application["updated_at"], "data": application["corrected_copy"]})
+    if application.get("original_copy"):
+        history.append({"type": "original", "at": application["created_at"], "data": application["original_copy"]})
+
+    ai_log = application.get("ai_log") or []
+    for entry in ai_log:
+        history.append({"type": "ai_log", "at": entry.get("at"), "who": entry.get("who"), "text": entry.get("text")})
+
+    provider_updates = site_content.table("provider_updates", select="*", application_id=f"eq.{application_id}", order="created_at.desc")
+    if provider_updates:
+        for pu in provider_updates:
+            history.append({"type": "provider_update", "at": pu["created_at"], "provider_ref": pu.get("provider_ref"), "provider_status": pu.get("provider_status"), "provider_remark": pu.get("provider_remark"), "customer_instruction": pu.get("customer_instruction")})
+
+    history.sort(key=lambda x: x.get("at") or "", reverse=True)
+    return {"history": history}
+
+
+class ResubmitRequest(BaseModel):
+    changes: dict
+    expected_updated_at: str
+
+
+class DeclineCorrectionRequest(BaseModel):
+    explanation: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/applications/{application_id}/resubmit")
+def resubmit_application(application_id: str, data: ResubmitRequest, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role != "customer":
+        raise HTTPException(403, "Customer sign-in required.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+    if application["status"] != "Needs Correction":
+        raise HTTPException(409, "Application is not awaiting correction.")
+    if application["customer_id"] != actor.profile_id:
+        raise HTTPException(403, "Not your application.")
+
+    try:
+        expected_ts = datetime.fromisoformat(data.expected_updated_at.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(422, "Invalid expected_updated_at format.")
+
+    result = site_content.rpc("pigem_resubmit", application_key=application_id, changes=data.changes, expected_update=expected_ts.isoformat())
+    if not result:
+        raise HTTPException(409, "Could not resubmit application.")
+
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@app.post("/api/applications/{application_id}/decline-correction")
+def decline_correction(application_id: str, data: DeclineCorrectionRequest, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if actor.role != "customer":
+        raise HTTPException(403, "Customer sign-in required.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+    if application["status"] != "Needs Correction":
+        raise HTTPException(409, "Application is not awaiting correction.")
+    if application["customer_id"] != actor.profile_id:
+        raise HTTPException(403, "Not your application.")
+
+    declined = site_content.rpc("pigem_decline_correction", application_key=application_id, explanation=data.explanation)
+    if not declined:
+        raise HTTPException(409, "Could not decline correction.")
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"declined": True}
+
+
+@app.get("/api/applications/{application_id}/workflow")
+def get_application_workflow(application_id: str, request: Request, response: Response):
+    actor = access.verified_actor(request.headers.get("authorization"))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    application = access.application_for(actor, application_id)
+    response.headers["Cache-Control"] = "no-store"
+
+    result = site_content.rpc("pigem_get_application_workflow", auth_user=actor.auth_user_id, application_key=application_id)
+    return {"transitions": result or []}
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -378,20 +888,13 @@ def record_worker_run(name, run):
 
 @app.post("/api/notifications/worker")
 def run_notification_worker(request: Request):
+    if not notifications_worker.enabled():
+        raise HTTPException(status_code=503, detail="Notification worker is not configured.")
     secret = getenv("SCREENING_WORKER_SECRET", "")
     if not secret or not compare_digest(request.headers.get("authorization", "").encode(),
                                          ("Bearer " + secret).encode()):
         raise HTTPException(status_code=401, detail="Worker authorization required.")
-    return {"processed": record_worker_run("notifications", run_notification_cycle)}
-
-
-def run_notification_cycle():
-    processed = communications.process_next_notification()
-    if guest_intake.enabled():
-        guest_intake.cleanup_expired_uploads()
-        guest_intake.cleanup_abandoned_registrations()
-        phone_transfer.cleanup_expired_files()
-    return processed
+    return {"processed": record_worker_run("notifications", notifications_worker.run_one)}
 
 
 @app.get("/api/admin/workers")
