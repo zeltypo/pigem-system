@@ -4,7 +4,6 @@ var agentLinks = [];
 var activeBranch = "overview";
 var activeAgentReportTab = "apps";
 var activeDetailAppId = null;
-var expandedSummaryCards = {};
 
 window.openDashTabById = function (tabId, targetId) {
   var cleanTab = String(tabId || "").replace(/^tab-/, "");
@@ -63,11 +62,6 @@ async function checkAgentScreeningService() {
   if (lastScreeningAvailability !== available) {
     lastScreeningAvailability = available;
     refreshScreeningVisibility();
-    if (available) {
-      Object.keys(expandedSummaryCards).forEach(function (id) {
-        if (expandedSummaryCards[id]) checkAgentQueueDocument(id);
-      });
-    }
   }
   var banner = document.getElementById("agent-screening-banner");
   if (banner) banner.classList.remove("hidden");
@@ -255,6 +249,7 @@ window.addEventListener("DOMContentLoaded", async function () {
   populateAgentReportFilters();
   await checkAgentScreeningService();
   await refreshAgentData().catch(showOverviewLoadError);
+  bindOverviewSectionLinks(openAgentOverviewQueue);
   initDashUI(currentAgent, allApps, openAppDetail);
 
   setInterval(function () {
@@ -342,13 +337,8 @@ async function refreshAgentData(silent) {
     ["Approved", approvedCount, "Approved"], ["Rejected", rejectedCount, "Rejected"]
   ];
   overviewChart("chart-agent-bars", rows.map(([label, value, status]) => ({label, value, color: "var(--status-" + applicationStatusTone(status) + ")"})), "No applications in your queues.");
-  var intakeBox = document.getElementById("chart-agent-intake");
-  if (intakeBox) {
-    intakeBox.innerHTML = '<p class="muted small">Assignment dates are not available in the current data schema (Batch 2 dependency). Chart shows submission dates for reference only.</p>' +
-      '<details style="margin-top:8px"><summary>Show submission trend (not assignment dates)</summary>' +
-      '<div id="chart-agent-intake-sub" style="margin-top:8px"></div></details>';
-    overviewTrend("chart-agent-intake-sub", assigned, "No assigned submissions in the past 7 days.");
-  }
+  // No assignment timestamp is stored, so assigned applications are shown by the date they were submitted.
+  overviewDailyLine("chart-agent-intake", assigned, 14, "No applications assigned to you were submitted in the past 14 days.");
   overviewList("agent-recent", visibleApps.slice(0, 6).map(app => ({
     title: app.reference_no || app.ref_no || "Application", status: app.status || "Pending Review",
     action: () => openAppDetail(app.id)
@@ -363,7 +353,23 @@ async function refreshAgentData(silent) {
   if (activeBranch === "reports") renderAgentReport();
 }
 
+// Refresh button in the queue toolbar: shows progress, then when the list was last updated.
+async function refreshAgentQueueNow(button) {
+  var note = document.getElementById("q-refresh-note");
+  if (button) { button.disabled = true; button.textContent = "Refreshing…"; }
+  try {
+    await refreshAgentData();
+    if (note) note.textContent = "Updated " + new Date().toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" });
+  } catch (error) {
+    showOverviewLoadError(error);
+    if (note) note.textContent = "Could not refresh. Try again.";
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Refresh"; }
+  }
+}
+
 function openAgentOverviewQueue(branch) {
+  if (branch === "calendar") return showTab("calendar");
   document.getElementById("q-filter").value = "";
   resetApplicationList("agent-cards-box");
   showTab(branch);
@@ -415,7 +421,7 @@ function showTab(branch) {
     var titles = {
       queue: ["Public Queue", "Unassigned applications available to any agent."],
       myqueue: ["My Queue", "Applications received through your personal link or assigned to you."],
-      claimed: ["My Claimed Applications", "Applications claimed by you for Valid ID review and provider encoding."],
+      claimed: ["Claimed", "Applications you claimed. Check the documents, then send them to the provider."],
       encoding: ["Encoding Queue", "Verified applications forwarded to the provider portal and awaiting validator decision."],
       approved: ["Approved Applications", "Applications approved by the provider validator and scheduled for installation."],
       rejected: ["Rejected Applications", "Rejected by screening, by you, or by the provider. Minor rejections can be corrected by the customer."]
@@ -511,23 +517,6 @@ function getScreeningQuickSummary(app) {
   return app.id_image_url || app.id_front_path ? "Click Check documents to run quality assessment & verification." : "No front ID photo is available.";
 }
 
-async function checkAgentQueueDocument(appId, button) {
-  var app = findAppById(appId);
-  if (!app) return;
-  var check = getAgentAppIdCheck(app);
-  if (!check) return;
-  if (button) button.disabled = true;
-  var node = document.getElementById("check-note-" + appId);
-  if (node) node.textContent = getScreeningEtaLabel(app) + "…";
-  renderAgentCards();
-  var result = await check.pending;
-  var summary = result.queueSummary || summarizeAgentIdFindings(result);
-  node = document.getElementById("check-note-" + appId);
-  if (node) node.textContent = summary;
-  if (button) button.disabled = false;
-  renderAgentCards();
-}
-
 function isAgentClaimable(app) {
   return app.status === "Pending Review" && !isScreeningActiveOnApp(app);
 }
@@ -574,7 +563,7 @@ function openTriageQuestionPopup(appId) {
       '<div class="row mt" style="gap:8px; justify-content:flex-end; flex-wrap:wrap">' +
         '<button type="button" class="btn btn-outline" data-id="' + id + '" onclick="closePopup(); openAppDetail(this.dataset.id, \'documents\')">Check documents</button>' +
         ((!app.assigned_agent || isAssignedToStaff(app.assigned_agent, currentAgent)) && isAgentClaimable(app)
-          ? '<button type="button" class="btn btn-red" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Claim anyway</button>'
+          ? '<button type="button" class="btn btn-success" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Claim anyway</button>'
           : '') +
       '</div>'
     );
@@ -593,7 +582,7 @@ function openTriageQuestionPopup(appId) {
       '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
       '<button type="button" class="btn btn-outline" data-id="' + id + '" onclick="closePopup(); openAppDetail(this.dataset.id, \'documents\')">Check documents first</button>' +
       ((!app.assigned_agent || isAssignedToStaff(app.assigned_agent, currentAgent)) && isAgentClaimable(app)
-        ? '<button type="button" class="btn btn-red" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Proceed &amp; Claim</button>'
+        ? '<button type="button" class="btn btn-success" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Proceed &amp; Claim</button>'
         : '') +
     '</div>'
   );
@@ -623,7 +612,7 @@ function showQueueGuide() {
       ["Rejected · Major", "red", "Rejected and cannot be corrected (for example an outstanding balance or a duplicate account)."]
     ]) + '</section><div class="queue-guide-actions">' +
     '<button type="button" class="btn btn-primary" onclick="closePopup()">Got it</button></div></div>',
-    {wide: true, closeOnEscape: true}
+    {wide: true, closeOnEscape: true, showCloseX: false}
   );
 }
 
@@ -745,25 +734,18 @@ function renderAgentCards() {
 
     var corrTrackBadge = app.status === "Rejected" ? workflowBadge(rejectionLabel(app), "red") : "";
 
-    return '<div class="q-card agent-queue-item workflow-' + cardTone + '"><div class="agent-queue-header"><details class="agent-queue-toggle" data-id="' + id + '"' + (expandedSummaryCards[app.id] ? " open" : "") +
-      ' ontoggle="expandedSummaryCards[this.dataset.id] = this.open; if(this.open && !getAgentAppIdCheck(findAppById(this.dataset.id), true)) checkAgentQueueDocument(this.dataset.id)">' +
-      '<summary aria-controls="queue-details-' + id + '"><strong>' + escapeHtml(app.full_name) + '</strong><span>' + escapeHtml(app.reference_no) + '</span></summary></details>' +
-       '<div class="agent-queue-header-action">' + (screenedQueue ? workflowBadge(screeningLabel, screeningTone) : statusBadge(app.status)) + correctionBadge + yourCustomer + '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openAppDetail(this.dataset.id)">View details</button>' + control + publish + '</div></div>' +
-      '<div class="agent-queue-details" id="queue-details-' + id + '">' +
-        '<div class="agent-screening-note">' +
-          '<div class="row between" style="align-items:center; gap:8px; flex-wrap:wrap">' +
-            '<b>' + (agentScreeningAvailable() ? 'Check summary' : 'Manual review needed') + '</b>' +
-            '<button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11.5px; font-weight:700" data-id="' + id + '" onclick="openAppDetail(this.dataset.id, \'documents\')">Check documents &rarr;</button>' +
-          '</div>' +
-          '<div role="status" id="check-note-' + id + '" style="margin-top:4px">' + getScreeningQuickSummary(app) + '</div>' +
-        '</div>' +
-        '<p class="small muted">' + escapeHtml(app.plan_name || "Red Fiber Plan") + (place ? ' &bull; ' + escapeHtml(place) : '') +
-          ' &bull; Submitted ' + escapeHtml(formatDate(app.created_at)) + (age ? ' &bull; ' + age : '') +
-          (app.assigned_agent ? ' &bull; Assigned Agent: ' + escapeHtml(app.assigned_agent) : '') + '</p>' +
-        '<div class="agent-queue-controls">' + (screenedQueue ? statusBadge(app.status) : '') + corrTrackBadge +
+    // The whole row opens the application; buttons and the action menu sit above that click area.
+    return '<div class="q-card agent-queue-item workflow-' + cardTone + '"><div class="agent-queue-header">' +
+      '<div class="agent-queue-title"><button type="button" class="q-row-open" data-id="' + id + '" onclick="openAppDetail(this.dataset.id)"' +
+      ' aria-label="Open application ' + escapeHtml(app.reference_no) + ' for ' + escapeHtml(app.full_name) + '">' +
+      '<strong>' + escapeHtml(app.full_name) + '</strong><span>' + escapeHtml(app.reference_no) + '</span></button>' +
+      '<p class="small muted agent-queue-meta">' + escapeHtml(app.plan_name || "Red Fiber Plan") + (place ? ' &bull; ' + escapeHtml(place) : '') +
+        ' &bull; Submitted ' + escapeHtml(formatDate(app.created_at)) + (age ? ' &bull; ' + age : '') +
+        (app.assigned_agent && !owned ? ' &bull; Agent: ' + escapeHtml(app.assigned_agent) : '') + '</p></div>' +
+      '<div class="agent-queue-header-action">' + (screenedQueue ? workflowBadge(screeningLabel, screeningTone) : statusBadge(app.status)) +
+        corrTrackBadge + correctionBadge + yourCustomer +
         (app.agent_link_code ? '<span class="badge badge-blue">Referral · ' + escapeHtml(app.agent_link_code) + '</span>' : '') +
-        '</div>' +
-      '</div></div>';
+        control + publish + '</div></div></div>';
   }).join("");
   box.innerHTML = html;
 
@@ -804,7 +786,7 @@ function confirmAgentClaim(appId) {
     '<div class="row mt" style="gap:8px;justify-content:flex-end;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
       '<button type="button" class="btn btn-outline" data-id="' + id + '" onclick="closePopup(); openAppDetail(this.dataset.id)">Check documents first</button>' +
-      '<button type="button" class="btn btn-red" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Yes, claim</button>' +
+      '<button type="button" class="btn btn-success" data-id="' + id + '" onclick="closePopup(); claimApplication(this.dataset.id)">Yes, claim</button>' +
     '</div>');
 }
 
@@ -821,7 +803,6 @@ async function claimApplication(appId) {
     }
     await dbAddLog(staffId, "Claimed application " + app.reference_no);
     await refreshAgentData();
-    expandedSummaryCards[appId] = true;
     showTab("claimed");
   } catch (error) {
     showAlert("Could not claim", "Refresh the queue and try again.");
@@ -1340,9 +1321,6 @@ window.addEventListener("online", async function () {
     if (check.result?.failed || check.result?.unavailableSides?.length || check.result?.failedReads?.length) {
       agentDocumentChecks.delete(key);
     }
-  });
-  Object.keys(expandedSummaryCards).forEach(function (id) {
-    if (expandedSummaryCards[id]) checkAgentQueueDocument(id);
   });
   if (activeDetailAppId && !document.getElementById("app-detail-modal")?.classList.contains("hidden")) {
     renderDetailModalContent(true);
@@ -2345,7 +2323,6 @@ async function saveAgentDecision(newStatus, rejectionLevel, dialogReason) {
   await refreshAgentData();
   var statusTab = { "Under Agent Review": "claimed", "Encoding": "encoding", "Approved": "approved", "Rejected": "rejected" };
   if (statusTab[newStatus]) {
-    expandedSummaryCards[app.id] = true;
     showTab(statusTab[newStatus]);
   }
   var statusName = newStatus === "Rejected" ? rejectionLabel({ status: newStatus, rejection_source: rejectionSourceFor(app), rejection_level: rejectionLevel }) : newStatus;

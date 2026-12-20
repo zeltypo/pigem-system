@@ -28,6 +28,7 @@ function applicationListPage(box, records, render, settings = {}) {
       input = input || toolbar.querySelector("input[type=search]");
       statusSelect = statusSelect || toolbar.querySelector("select[aria-label*='status' i], select[id*='status' i]");
       sizeSelect = sizeSelect || toolbar.querySelector("select[aria-label*='row' i], select[id*='size' i]");
+      sortSelect = toolbar.querySelector("[data-app-sort]");
     }
 
     if (!pager) {

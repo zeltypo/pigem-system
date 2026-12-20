@@ -3,11 +3,11 @@
 @import "./public.css?v=queue-legend";
 @import "./forms.css";
 @import "./shared-portal.css?v=a3b-1220";
-@import "./agent.css?v=queue-legend";
+@import "./agent.css?v=b2-1220";
 @import "./navigation.css";
 @import "./customer.css";
 @import "./portal-layout.css?v=b1-1220";
-@import "./manager.css";
+@import "./manager.css?v=b2-1220";
 @import "./agent-referrals.css";
 @import "./customer-notifications.css";
 @import "./admin.css?v=b1-1220";

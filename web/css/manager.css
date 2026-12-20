@@ -1,3 +1,33 @@
 .manager-overview-feed .overview-record { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; padding: 8px 3px; }
 .manager-overview-feed .overview-record:last-child { border-bottom: 0; }
 .manager-overview-feed button.overview-record:hover { background: var(--accent-soft); }
+
+/* B2: in-page sub-tabs (Agents, Website content, Offers) */
+.agents-sub-nav, .offers-sub-nav { margin-bottom: 14px; }
+.cms-sub-nav { margin-top: 12px; flex-wrap: wrap; }
+.cms-sub-nav .sub-nav-btn.is-locked, .dash-side .nav-sub button.is-locked { opacity: .55; cursor: not-allowed; }
+.cms-lock-indicator { margin-inline-start: 6px; }
+#cms-publish-controls { align-items: center; }
+
+/* Overview: paged recent activity */
+.manager-overview-feed + .ui-pager { margin-top: 8px; }
+.mgr-activity-popup h2 { margin: 0 0 4px; }
+
+/* Tables stay inside the card and scroll sideways on phones */
+#tab-agent-perf .table-wrap, #tab-agent-referral-links .table-wrap, #tab-agent-registration-links .table-wrap { overflow-x: auto; }
+#tab-agent-perf td .btn, #tab-agent-registration-links td .btn { white-space: nowrap; }
+.section-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 12px; }
+.section-toolbar .section-search-input { flex: 1 1 220px; min-width: 0; }
+
+/* Content editor limited to the application form */
+.content-section-single { font-weight: 700; margin-inline-end: auto; }
+
+@media (max-width: 640px) {
+  :is(.agents-sub-nav, .cms-sub-nav, .offers-sub-nav) { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
+  :is(.agents-sub-nav, .cms-sub-nav, .offers-sub-nav) .sub-nav-btn { flex: none; }
+  #cms-publish-controls { width: 100%; }
+  #cms-publish-controls .btn { flex: 1 1 auto; }
+  #offers-draft-toolbar .ui-toolbar-end { flex-wrap: wrap; margin-inline-start: 0; }
+  #tab-agent-registration-links form .field { min-width: 0 !important; flex-basis: 100%; }
+  #tab-cms-preview iframe { height: 520px !important; }
+}

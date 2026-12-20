@@ -1,12 +1,16 @@
 const editor = document.getElementById("site-content-editor");
-const contentKinds = {announcements: "Announcements", promotions: "Promotions", forms: "Application Forms"};
+const allContentKinds = {announcements: "Announcements", promotions: "Promotions", forms: "Application Forms"};
+// A page can limit the editor to some sections, e.g. Manager: data-content-kinds="forms".
+const editorKindList = (editor?.dataset.contentKinds || "").split(",").map(kind => kind.trim()).filter(kind => allContentKinds[kind]);
+const contentKinds = editorKindList.length ? Object.fromEntries(editorKindList.map(kind => [kind, allContentKinds[kind]])) : allContentKinds;
+const CONTENT_LOCK_TEXT = "Publish an announcement first to unlock website editing.";
 const contentFields = {
   announcements: [["title","Title"],["description","Description","textarea"],["type","Announcement type","select",["general","scheduled_maintenance","emergency_maintenance","service_advisory"]],["services","Affected services"],["instructions","Customer instructions","textarea"]],
   promotions: [["title","Title"],["description","Description","textarea"],["image","Website Assets image path"],["plan_id","Related plan"],["display_order","Display order","number"],["cta","Call to action"]],
   forms: [["title","Form title"],["description","Form description","textarea"],["document_help","Document upload instructions","textarea"]]
 };
 let contentRecords = {};
-let contentKind = "announcements";
+let contentKind = Object.keys(contentKinds)[0];
 let selectedContent = null;
 
 function editorInput([key, label, type, options], value = "") {
@@ -56,12 +60,14 @@ function renderContentEditor() {
     if (row?.state === "published" && row.content.type.endsWith("maintenance") && !contentRecords.maintenance) actions += action("start_maintenance", "Pause new applications");
     if (contentRecords.maintenance) actions += action("end_maintenance", "Reopen new applications");
   }
+  const kindButtons = Object.keys(contentKinds).length > 1;
   editor.innerHTML = '<div class="content-section-bar" role="group" aria-label="Website content sections">' +
-    Object.entries(contentKinds).map(([key, label]) => '<button type="button" class="btn btn-outline btn-sm" data-content-kind="' + key +
+    (kindButtons ? '' : '<span class="content-section-single">' + escapeHtml(contentKinds[contentKind]) + '</span>') +
+    Object.entries(kindButtons ? contentKinds : {}).map(([key, label]) => '<button type="button" class="btn btn-outline btn-sm" data-content-kind="' + key +
       '" aria-pressed="' + (key === contentKind) + '">' + label + '</button>').join("") +
     '<button type="button" class="btn btn-primary btn-sm content-save-draft" data-content-action="save"' + (editable ? '' : ' disabled title="Only drafts and scheduled items can be edited."') + '>Save draft</button></div>' +
-    '<p class="small content-intake">New applications: ' + (contentRecords.maintenance ?
-      '<span class="state-pill is-off">Paused</span>' : '<span class="state-pill is-on">Open</span>') + '</p>' +
+    (contentKinds.announcements ? '<p class="small content-intake">New applications: ' + (contentRecords.maintenance ?
+      '<span class="state-pill is-off">Paused</span>' : '<span class="state-pill is-on">Open</span>') + '</p>' : '') +
     '<div class="content-editor-grid"><label>Record<select data-content-record><option value="">New draft</option>' + records.map(record =>
       '<option value="' + record.id + '"' + (record.id === row?.id ? ' selected' : '') + '>#' + record.id +
       ' ' + escapeHtml((record.content || record.definition).title) + ' (' + escapeHtml(record.state) + ')</option>').join("") +
@@ -164,15 +170,21 @@ const contentConfirmations = {
 
 async function runContentAction(action, target) {
   const data = action === "save" ? editorValues() : {};
+  const isNew = action === "save" && !selectedContent;
   target.disabled = true;
   try {
     await securedContent("content/manage", {kind:contentKind, action, id:selectedContent, data:action === "save" ? data : {}});
-    await loadContentEditor();
+    contentRecords = await securedContent("content/manage");
+    // A new draft gets selected so its Publish button shows straight away (records come newest first).
+    if (isNew) selectedContent = (contentRecords[contentKind] || [])[0]?.id || null;
+    renderContentEditor();
     const message = editor.querySelector("[data-content-message]");
-    if (message) message.textContent = "Change saved.";
+    if (message) message.textContent = action === "save" ? "Draft saved. Press Publish when you are ready." :
+      action === "publish" ? "Published." : "Change saved.";
   } catch (error) {
     const message = editor.querySelector("[data-content-message]");
-    if (message) message.textContent = error.message;
+    if (message) message.textContent = error.status === 423 ? CONTENT_LOCK_TEXT : error.message;
+    if (error.status === 423 && typeof loadCmsState === "function") loadCmsState();
   } finally {
     if (target.isConnected) target.disabled = false;
   }

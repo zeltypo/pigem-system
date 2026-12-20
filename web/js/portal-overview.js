@@ -101,6 +101,39 @@ function overviewTrend(id, records, empty) {
 
 const overviewShortDay = new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", month: "short", day: "numeric" });
 
+// Daily up-and-down line for the past `count` days, counted by submission date (Philippine time).
+function overviewDailyLine(target, records, count, empty) {
+  const today = overviewDateKey(Date.now());
+  const days = new Map(Array.from({length: count}, (_, i) => [shiftOverviewDate(today, i - count + 1), 0]));
+  records.forEach(record => {
+    const day = overviewDateKey(record.created_at);
+    if (days.has(day)) days.set(day, days.get(day) + 1);
+  });
+  overviewLineChart(target, Array.from(days, ([date, value]) => ({
+    label: overviewShortDay.format(overviewDate(date)), value
+  })), empty, {xLabel: "Date submitted (Philippine time)", yLabel: "Applications", showEmpty: true});
+}
+
+// Overview panels marked data-open-section open that section when clicked or activated by keyboard.
+function bindOverviewSectionLinks(open) {
+  document.querySelectorAll("[data-open-section]").forEach(panel => {
+    if (panel.dataset.openBound) return;
+    panel.dataset.openBound = "1";
+    const go = event => {
+      const control = event.target.closest("button, a, input, select, textarea");
+      if (control && control !== panel) return;
+      open(panel.dataset.openSection);
+    };
+    panel.addEventListener("click", go);
+    panel.addEventListener("keydown", event => {
+      if ((event.key === "Enter" || event.key === " ") && event.target === panel) {
+        event.preventDefault();
+        open(panel.dataset.openSection);
+      }
+    });
+  });
+}
+
 // Up-and-down line chart with a labelled y-axis (counts) and x-axis (dates).
 function overviewLineChart(target, points, empty, options = {}) {
   const node = typeof target === "string" ? document.getElementById(target) : target;

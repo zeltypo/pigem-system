@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css?v=b1-1220" />
+  <link rel="stylesheet" href="../css/main.css?v=b2-1220" />
 </head>
 <body class="portal-page">
 
@@ -46,7 +46,7 @@
       </div>
 
       <button type="button" aria-controls="nav-group-agent-management" aria-expanded="false">
-        <span class="portal-nav-label" data-icon="users">Agent Management</span>
+        <span class="portal-nav-label" data-icon="users">Agents</span>
         <span class="chev" aria-hidden="true"></span>
       </button>
       <div id="nav-group-agent-management" class="nav-sub hidden">
@@ -70,8 +70,8 @@
         <button id="nav-cms-home" data-nav-target="cms-home" onclick="showTab('cms-home')"><span>Home Page</span></button>
         <button id="nav-cms-about" data-nav-target="cms-about" onclick="showTab('cms-about')"><span>About Us</span></button>
         <button id="nav-cms-footer" data-nav-target="cms-footer" onclick="showTab('cms-footer')"><span>Footer</span></button>
-        <button id="nav-cms-forms" data-nav-target="cms-forms" onclick="showTab('cms-forms')"><span>Application Forms</span></button>
-        <button id="nav-cms-plans" data-nav-target="cms-plans" onclick="showTab('cms-plans')"><span>Marketing Plans</span></button>
+        <button id="nav-cms-forms" data-nav-target="cms-forms" onclick="showTab('cms-forms')"><span>Application form</span></button>
+        <button id="nav-cms-plans" data-nav-target="cms-plans" onclick="showTab('cms-plans')"><span>Plan marketing</span></button>
         <button id="nav-cms-preview" data-nav-target="cms-preview" onclick="showTab('cms-preview')"><span>Preview Website</span></button>
       </div>
 
@@ -123,31 +123,35 @@
               <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-rejected')"><span>Rejected</span><strong id="st-rejected">—</strong></button>
               <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-approved')"><span>Approved / submitted</span><strong id="st-approved">—</strong></button>
             </div>
-            <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
-              <div class="overview-panel-head"><div><h2>Application intake</h2><p class="muted small">Past 7 days · submissions by Manila date</p></div></div>
+            <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart" data-open-section="app-all" role="button" tabindex="0" aria-label="Application intake. Open All Applications">
+              <div class="overview-panel-head"><div><h2>Application intake</h2><p class="muted small">Past 7 days · submissions by Philippine date</p></div><span class="overview-open-hint" aria-hidden="true">View ›</span></div>
               <div id="chart-mgr-intake"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
-            <section class="card overview-panel">
-              <div class="overview-panel-head"><div><h2>Status distribution</h2><p class="muted small">Current application counts</p></div></div>
+            <section class="card overview-panel" data-open-section="app-all" role="button" tabindex="0" aria-label="Status distribution. Open All Applications">
+              <div class="overview-panel-head"><div><h2>Status distribution</h2><p class="muted small">Current application counts</p></div><span class="overview-open-hint" aria-hidden="true">View ›</span></div>
               <div id="chart-mgr-bars"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
-            <section class="card overview-panel" data-overview-widget="assigned-trend" data-widget-name="Assigned trend">
-              <div class="overview-panel-head"><div><h2>Assigned applications</h2><p class="muted small">Past 14 days · by assignment date</p></div></div>
+            <section class="card overview-panel" data-overview-widget="assigned-trend" data-widget-name="Assigned trend" data-open-section="agent-manage" role="button" tabindex="0" aria-label="Assigned applications. Open Manage agents">
+              <div class="overview-panel-head"><div><h2>Assigned applications</h2><p class="muted small">Past 14 days · assigned applications by date submitted</p></div><span class="overview-open-hint" aria-hidden="true">View ›</span></div>
               <div id="chart-mgr-assigned-trend"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </div>
           <aside class="overview-widgets" aria-label="Overview widgets">
             <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
-              <div class="overview-panel-head"><h2>Calendar</h2></div>
+              <div class="overview-panel-head"><h2><button type="button" class="overview-panel-link" onclick="showTab('calendar')">Calendar</button></h2></div>
               <div data-calendar-compact></div>
             </section>
             <section class="card overview-panel">
-              <div class="overview-panel-head"><h2>Agent workload</h2><button type="button" class="link-btn" onclick="showTab('agent-perf')">View workload</button></div>
+              <div class="overview-panel-head"><h2><button type="button" class="overview-panel-link" onclick="showTab('agent-manage')">Agent workload</button></h2><button type="button" class="btn btn-outline btn-sm" onclick="showTab('agent-manage')">Manage agents</button></div>
               <div class="manager-overview-feed" id="mgr-overview-workload"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
             <section class="card overview-panel">
-              <div class="overview-panel-head"><h2><button type="button" class="overview-panel-link" onclick="showTab('calendar')">Recent activity</button></h2></div>
+              <div class="overview-panel-head"><h2><button type="button" class="overview-panel-link" onclick="openMgrActivityPopup()">Recent activity</button></h2><button type="button" class="btn btn-outline btn-sm" onclick="openMgrActivityPopup()">View more</button></div>
               <div class="manager-overview-feed" id="mgr-overview-activity"><p class="muted small" data-overview-loading>Loading data...</p></div>
+              <div class="ui-pager"><p id="mgr-activity-page" role="status"></p><div class="row">
+                <button id="mgr-activity-prev" type="button" class="btn btn-outline btn-sm" onclick="changeMgrActivityPage(-1)">Previous</button>
+                <button id="mgr-activity-next" type="button" class="btn btn-outline btn-sm" onclick="changeMgrActivityPage(1)">Next</button>
+              </div></div>
             </section>
           </aside>
         </div>
@@ -178,10 +182,15 @@
 
       <section id="tab-agent-perf" class="hidden">
         <div class="card">
+          <div class="sub-nav agents-sub-nav" role="tablist" aria-label="Agents">
+            <button type="button" role="tab" class="sub-nav-btn active" aria-selected="true" onclick="showTab('agent-manage')">Manage agents</button>
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('agent-referral-links')">Referral links</button>
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('agent-registration-links')">Registration links</button>
+          </div>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
             <div>
-              <h2 style="font-size:20px; margin-bottom:4px">Agent Workload and Team Accounts</h2>
-              <p class="muted" style="font-size:13px; margin:0">Live verification metrics and account controls for all Agents (username-only login).</p>
+              <h2 style="font-size:20px; margin-bottom:4px">Manage agents</h2>
+              <p class="muted" style="font-size:13px; margin:0">See each agent's workload and manage their accounts. Agents sign in with a username.</p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-sm" onclick="openManagerAddAgentModal()">+ Add Agent</button>
@@ -189,7 +198,7 @@
           </div>
           <div class="section-toolbar">
             <label>Account status <select id="mgr-agent-state" onchange="renderAgentPerformance()"><option value="">All accounts</option><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
-            <input id="mgr-agent-search" aria-label="Search verification agents by name or username" type="text" class="section-search-input" placeholder="Search verification agents by name or @username..." oninput="renderAgentPerformance()" />
+            <input id="mgr-agent-search" aria-label="Search verification agents by name or username" type="text" class="section-search-input" placeholder="Search agents by name or @username" oninput="renderAgentPerformance()" />
           </div>
           <div class="table-wrap">
             <table>
@@ -216,9 +225,14 @@
 
       <section id="tab-agent-referral-links" class="hidden">
         <div class="card">
+          <div class="sub-nav agents-sub-nav" role="tablist" aria-label="Agents">
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('agent-manage')">Manage agents</button>
+            <button type="button" role="tab" class="sub-nav-btn active" aria-selected="true" onclick="showTab('agent-referral-links')">Referral links</button>
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('agent-registration-links')">Registration links</button>
+          </div>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
-              <h2 style="font-size:20px; margin-bottom:4px">Agent Referral Links</h2>
+              <h2 style="font-size:20px; margin-bottom:4px">Referral links</h2>
               <p class="muted" style="font-size:13px; margin:0">Each agent's personal application link and the customers who applied through it.</p>
             </div>
           </div>
@@ -231,6 +245,7 @@
                   <th>Created Date</th>
                   <th>Applications</th>
                   <th>Customers Who Applied</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody id="mgr-referral-links-body"></tbody>
@@ -245,9 +260,14 @@
 
       <section id="tab-agent-registration-links" class="hidden">
         <div class="card">
+          <div class="sub-nav agents-sub-nav" role="tablist" aria-label="Agents">
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('agent-manage')">Manage agents</button>
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('agent-referral-links')">Referral links</button>
+            <button type="button" role="tab" class="sub-nav-btn active" aria-selected="true" onclick="showTab('agent-registration-links')">Registration links</button>
+          </div>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
-              <h2 style="font-size:20px; margin-bottom:4px">Agent Registration Links</h2>
+              <h2 style="font-size:20px; margin-bottom:4px">Registration links</h2>
               <p class="muted" style="font-size:13px; margin:0">Send a one-time registration link to a new agent's Gmail address.</p>
             </div>
           </div>
@@ -279,35 +299,6 @@
         </div>
       </section>
 
-      <section id="tab-agent-links" class="hidden">
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-            <div>
-              <h2 style="font-size:20px; margin-bottom:4px">Agent Accounts and Application Links</h2>
-              <p class="muted" style="font-size:13px; margin:0">Add agents, invite new agents to register, or approve personal application-link requests.</p>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" onclick="openManagerAddAgentModal()">+ Add Agent</button>
-              <button type="button" class="btn btn-dark btn-sm" onclick="showTab('agent-registration-links')">Registration Links</button>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Link</th>
-                  <th>Type / Status</th>
-                  <th>Agent</th>
-                  <th>Action</th>
-                  <th>Created Date</th>
-                </tr>
-              </thead>
-              <tbody id="mgr-links-body"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
       <div id="cms-maint-bar" class="card hidden" style="margin-bottom:16px; border-left:4px solid #175cd3; background:var(--soft)">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px">
           <div>
@@ -319,6 +310,15 @@
             <button type="button" class="btn btn-outline btn-sm" onclick="showTab('cms-preview')">Preview website</button>
             <button type="button" id="cms-publish-btn" class="btn btn-success btn-sm" onclick="confirmPublishCmsChanges()">Publish changes</button>
           </div>
+        </div>
+        <div class="sub-nav cms-sub-nav" role="tablist" aria-label="Website content sections">
+          <button type="button" role="tab" class="sub-nav-btn" data-cms-tab="cms-announcements" onclick="showTab('cms-announcements')">Announcements</button>
+          <button type="button" role="tab" class="sub-nav-btn" data-cms-tab="cms-home" onclick="showTab('cms-home')">Home</button>
+          <button type="button" role="tab" class="sub-nav-btn" data-cms-tab="cms-about" onclick="showTab('cms-about')">About Us</button>
+          <button type="button" role="tab" class="sub-nav-btn" data-cms-tab="cms-footer" onclick="showTab('cms-footer')">Footer</button>
+          <button type="button" role="tab" class="sub-nav-btn" data-cms-tab="cms-forms" onclick="showTab('cms-forms')">Application form</button>
+          <button type="button" role="tab" class="sub-nav-btn" data-cms-tab="cms-plans" onclick="showTab('cms-plans')">Plan marketing</button>
+          <button type="button" role="tab" class="sub-nav-btn" data-cms-tab="cms-preview" onclick="showTab('cms-preview')">Preview website</button>
         </div>
         <div id="cms-publish-msg" class="msg"></div>
       </div>
@@ -345,7 +345,6 @@
               <h2 style="font-size:20px; margin-bottom:4px">Home Page</h2>
               <p class="muted" style="font-size:13px; margin:0">Manage hero banners, promotions, and featured content for the home page.</p>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsHomeDraft()">Save Draft</button>
           </div>
           <div id="cms-home-msg" class="msg"></div>
 
@@ -386,8 +385,6 @@
             <div id="cms-banners-msg" class="msg"></div>
             <h3 style="margin:12px 0 8px">Home Page Hero Slides</h3>
             <div id="cms-home-slides"></div>
-            <h3 style="margin:18px 0 8px">About PIGEM Page Hero Slides</h3>
-            <div id="cms-about-slides"></div>
           </div>
 
           <h3 style="margin:18px 0 8px">Promotions</h3>
@@ -412,7 +409,7 @@
 
           <div class="row mt" style="justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsHomeEdits()">Cancel</button>
-            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsHomeDraft()">Save Draft</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsHomeDraft()">Save draft</button>
           </div>
         </div>
       </section>
@@ -424,7 +421,6 @@
               <h2 style="font-size:20px; margin-bottom:4px">About Us</h2>
               <p class="muted" style="font-size:13px; margin:0">Update the company profile, contact details, hero banners, and media strips.</p>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsAboutDraft()">Save Draft</button>
           </div>
           <div id="cms-about-msg" class="msg"></div>
           <h3 style="margin:12px 0 8px">Hero Banners</h3>
@@ -515,7 +511,7 @@
 
           <div class="row mt" style="justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsAboutEdits()">Cancel</button>
-            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsAboutDraft()">Save Draft</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsAboutDraft()">Save draft</button>
           </div>
         </div>
       </section>
@@ -527,7 +523,6 @@
               <h2 style="font-size:20px; margin-bottom:4px">Footer</h2>
               <p class="muted" style="font-size:13px; margin:0">Manage footer navigation links, social media, legal links, and copyright notice.</p>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsFooterDraft()">Save Draft</button>
           </div>
           <div id="cms-footer-msg" class="msg"></div>
           <h3 style="margin:12px 0 8px">Navigation Links</h3>
@@ -540,26 +535,16 @@
           <div class="field"><label>Copyright Text</label><input id="cms-footer-copyright" type="text" placeholder="© 2026 PIGEM. All rights reserved." /></div>
           <div class="row mt" style="justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsFooterEdits()">Cancel</button>
-            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsFooterDraft()">Save Draft</button>
+            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsFooterDraft()">Save draft</button>
           </div>
         </div>
       </section>
 
       <section id="tab-cms-forms" class="hidden">
         <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-            <div>
-              <h2 style="font-size:20px; margin-bottom:4px">Application Forms</h2>
-              <p class="muted" style="font-size:13px; margin:0">Customize section headings, core field labels, and additional fields for the application form.</p>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveCmsFormsDraft()">Save Draft</button>
-          </div>
-          <div id="cms-forms-msg" class="msg"></div>
-          <div id="cms-forms-editor"></div>
-          <div class="row mt" style="justify-content:flex-end; gap:8px;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsFormsEdits()">Cancel</button>
-            <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsFormsDraft()">Save Draft</button>
-          </div>
+          <h2 style="font-size:20px; margin-bottom:4px">Application form</h2>
+          <p class="muted" style="font-size:13px; margin:0 0 14px">Change the form customers fill in on the Apply page. Save a draft, then press <b>Publish</b> on that draft to put it live.</p>
+          <div id="site-content-editor" data-content-kinds="forms"></div>
         </div>
       </section>
 
@@ -596,51 +581,12 @@
         </div>
       </section>
 
-      <section id="tab-promo-broadcast" class="hidden">
-        <div class="card" style="margin-bottom:20px">
-          <h2>Marketing and offers</h2>
-          <p class="small muted">Review the current announcement and preview your draft before choosing where to send it.</p>
-          <div class="promo-preview-grid mt">
-            <section class="notice"><h3>Published announcement</h3><p id="promo-current"></p></section>
-            <section class="notice"><h3>Draft preview</h3><b id="promo-preview-title"></b><p id="promo-preview-body"></p></section>
-          </div>
-
-          <div id="promo-msg" class="msg"></div>
-
-          <div class="grid-2" style="margin-bottom:14px">
-            <div class="field">
-              <label for="promo-headline">Headline</label>
-              <input id="promo-headline" type="text" value="Special Red Fiber Community Speed Boost" oninput="renderPromotionPreview()" />
-            </div>
-            <div class="field">
-              <label for="promo-target">Delivery</label>
-              <select id="promo-target" onchange="togglePromoTarget()">
-                <option value="all">Website and email to opted-in customers</option>
-                <option value="website_only">Website and customer notifications</option>
-                <option value="test">Preview email to one Gmail address</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="field" id="promo-test-email-wrap" style="margin-bottom:14px; display:none">
-            <label for="promo-recipient">Customer Gmail Address</label>
-            <input id="promo-recipient" aria-label="Specific customer email recipient" type="email" value="" placeholder="customer@gmail.com" />
-            <small class="muted" style="font-size:11.5px">Delivers exclusively to a valid @gmail.com Customer address.</small>
-          </div>
-
-          <div class="field" style="margin-bottom:14px">
-            <label for="promo-body">Message</label>
-            <textarea id="promo-body" rows="4" oninput="renderPromotionPreview()">Enjoy upgraded pure fiber speeds, zero modem fees, and no lock-in period with PIGEM Combined Facilities Support Services.</textarea>
-          </div>
-
-          <div class="row" style="justify-content:flex-end; gap:10px; flex-wrap:wrap">
-            <button type="button" class="btn btn-outline" onclick="clearSiteAnnouncement()">Clear Website Banner</button>
-          </div>
-        </div>
-      </section>
-
       <section id="tab-offers-draft" class="hidden">
         <div class="card">
+          <div class="sub-nav offers-sub-nav" role="tablist" aria-label="Offers">
+            <button type="button" role="tab" class="sub-nav-btn active" aria-selected="true" onclick="showTab('offers-draft')">Draft</button>
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('offers-published')">Published</button>
+          </div>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Draft Offers</h2>
@@ -655,6 +601,10 @@
 
       <section id="tab-offers-published" class="hidden">
         <div class="card">
+          <div class="sub-nav offers-sub-nav" role="tablist" aria-label="Offers">
+            <button type="button" role="tab" class="sub-nav-btn" aria-selected="false" onclick="showTab('offers-draft')">Draft</button>
+            <button type="button" role="tab" class="sub-nav-btn active" aria-selected="true" onclick="showTab('offers-published')">Published</button>
+          </div>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Published Offers</h2>
@@ -689,7 +639,17 @@
                 <option value="weekly">Weekly Report</option>
                 <option value="monthly">Monthly Report</option>
                 <option value="yearly">Yearly Report</option>
+                <option value="custom">Custom date range</option>
               </select>
+            </div>
+            <div class="field hidden" id="rep-range-wrap">
+              <label for="rep-from">From</label>
+              <input id="rep-from" type="date" max="" onchange="onMgrReportRangeChange()" />
+            </div>
+            <div class="field hidden" id="rep-range-end-wrap">
+              <label for="rep-to">To</label>
+              <input id="rep-to" type="date" max="" onchange="onMgrReportRangeChange()" />
+              <p id="rep-range-error" class="validation-error hidden" aria-live="polite"></p>
             </div>
             <div class="field hidden" id="rep-date-wrap">
               <label for="rep-date">Select Date</label>
@@ -713,10 +673,6 @@
               <select id="rep-filter-status" onchange="renderMgrReport()">
                 <option value="all">All Records</option>
               </select>
-            </div>
-            <div class="field" style="flex:1; min-width:200px;">
-              <label for="rep-search">Search</label>
-              <input id="rep-search" type="search" placeholder="Search report rows..." oninput="renderMgrReport()" />
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-left:auto;">
               <button type="button" class="btn btn-outline btn-sm" onclick="printActiveDashboardReport()">
@@ -780,7 +736,7 @@
     <div class="modal-box wide">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--line)">
         <h3 id="mgr-modal-title">Application Details and Manager Override</h3>
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeMgrModal()" aria-label="Close">&times;</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeMgrModal()">Close</button>
       </div>
       <div id="mgr-modal-body"></div>
     </div>
@@ -808,11 +764,11 @@ window.SYSTEM = "staff";
   <script src="../js/pdf-export.js"></script>
   <script src="../js/portal-shell.js?v=b1-1220"></script>
   <script src="../js/dash-ui.js?v=b1-1220"></script>
-  <script src="../js/portal-overview.js?v=b1-1220"></script>
-  <script src="../js/application-workspace.js?v=b1-1220"></script>
+  <script src="../js/portal-overview.js?v=b2-1220"></script>
+  <script src="../js/application-workspace.js?v=b2-1220"></script>
 
-  <script src="../js/manager.js?v=a3b-1220"></script>
+  <script src="../js/manager.js?v=b2-1220"></script>
   <script src="../js/site-content.js?v=a3b-1220"></script>
-  <script src="../js/content-editor.js?v=b1-1220"></script>
+  <script src="../js/content-editor.js?v=b2-1220"></script>
 </body>
 </html>

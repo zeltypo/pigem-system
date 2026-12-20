@@ -6,7 +6,6 @@ var activeMgrTab = "overview";
 var activeMgrReportTab = "apps";
 var activeMgrAppId = null;
 var isMgrScreeningOnline = false;
-var supportedFormTypes = ["text", "email", "tel", "date", "select", "radio", "checkbox", "textarea", "document"];
 
 window.openDashTabById = function (tabId, targetId) {
   var tabMap = {
@@ -18,8 +17,8 @@ window.openDashTabById = function (tabId, targetId) {
     "tab-override": "app-rejected",
     "tab-approved": "app-approved",
     "tab-rejected": "app-rejected",
-    "tab-agent-perf": "agent-perf",
-    "tab-agent-links": "agent-links",
+    "tab-agent-perf": "agent-manage",
+    "tab-agent-links": "agent-referral-links",
     "tab-reports": "reports"
   };
   var resolved = tabMap[tabId] || String(tabId || "").replace(/^tab-/, "");
@@ -103,6 +102,7 @@ window.addEventListener("DOMContentLoaded", async function () {
   populateMgrReportFilters();
   await checkMgrScreeningService();
   await refreshManagerData().catch(showOverviewLoadError);
+  bindOverviewSectionLinks(openManagerOverviewQueue);
   loadAllCmsEditors();
   loadCmsState();
   initDashUI(currentManager, mgrApps, openMgrAppModal);
@@ -146,17 +146,17 @@ async function refreshManagerData() {
   updateDashSearchApps(mgrApps);
 
   var encoding = mgrApps.filter(app => app.status === "Encoding").length;
-  var approved = mgrApps.filter(app => ["Approved", "Submitted to Provider"].includes(app.status)).length;
+  var approved = mgrApps.filter(app => app.status === "Approved").length;
   var rejected = mgrApps.filter(app => app.status === "Rejected").length;
   document.getElementById("st-total").textContent = mgrApps.length;
   document.getElementById("st-pending").textContent = encoding;
   document.getElementById("st-rejected").textContent = rejected;
   document.getElementById("st-approved").textContent = approved;
   overviewChart("chart-mgr-bars", [
-    { label: "Other statuses", value: mgrApps.length - encoding - approved - rejected, color: "#64748b" },
+    { label: "Waiting for review", value: mgrApps.filter(app => (app.status || "Pending Review") === "Pending Review").length, color: "var(--status-" + applicationStatusTone("Pending Review") + ")" },
+    { label: "Agent review", value: mgrApps.filter(app => app.status === "Under Agent Review").length, color: "var(--status-amber)" },
     { label: "Encoding", value: encoding, color: "var(--status-blue)" },
-    { label: "Approved", value: mgrApps.filter(app => app.status === "Approved").length, color: "var(--status-green)" },
-    { label: "Submitted to provider", value: mgrApps.filter(app => app.status === "Submitted to Provider").length, color: "var(--status-blue)" },
+    { label: "Approved", value: approved, color: "var(--status-green)" },
     { label: "Rejected", value: rejected, color: "var(--status-red)" }
   ], "No applications to summarize.");
   overviewTrend("chart-mgr-intake", mgrApps, "No submissions in the past 7 days.");
@@ -172,7 +172,6 @@ async function refreshManagerData() {
 
   renderManagerApps();
   renderAgentPerformance();
-  await renderManagerLinks();
   if (activeMgrTab === "reports") renderMgrReport();
 }
 
@@ -193,15 +192,21 @@ function showTab(tab) {
   var allNavs = [
     "overview", "calendar",
     "app-all", "app-encoding", "app-approved", "app-rejected",
-    "agent-manage", "agent-referral-links", "agent-registration-links", "agent-links",
+    "agent-manage", "agent-referral-links", "agent-registration-links",
     "cms-announcements", "cms-home", "cms-about", "cms-footer", "cms-forms", "cms-plans", "cms-preview",
     "offers-draft", "offers-published",
-    "promo-broadcast", "reports"
+    "reports"
   ];
   for (var i = 0; i < allNavs.length; i++) {
     var btn = document.getElementById("nav-" + allNavs[i]);
     if (btn) btn.classList.toggle("active", allNavs[i] === tab);
   }
+  // In-page sub-tabs (Agents, Website content, Offers) follow the active tab.
+  document.querySelectorAll(".cms-sub-nav [data-cms-tab]").forEach(function (b) {
+    var on = b.dataset.cmsTab === tab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
 
   var isAppView = (
     tab === "app-all" ||
@@ -217,7 +222,6 @@ function showTab(tab) {
   document.getElementById("tab-agent-perf").classList.toggle("hidden", tab !== "agent-manage");
   document.getElementById("tab-agent-referral-links").classList.toggle("hidden", tab !== "agent-referral-links");
   document.getElementById("tab-agent-registration-links").classList.toggle("hidden", tab !== "agent-registration-links");
-  document.getElementById("tab-agent-links").classList.toggle("hidden", tab !== "agent-links");
   document.getElementById("tab-cms-announcements").classList.toggle("hidden", tab !== "cms-announcements");
   document.getElementById("tab-cms-home").classList.toggle("hidden", tab !== "cms-home");
   document.getElementById("tab-cms-about").classList.toggle("hidden", tab !== "cms-about");
@@ -225,8 +229,6 @@ function showTab(tab) {
   document.getElementById("tab-cms-forms").classList.toggle("hidden", tab !== "cms-forms");
   document.getElementById("tab-cms-plans").classList.toggle("hidden", tab !== "cms-plans");
   document.getElementById("tab-cms-preview").classList.toggle("hidden", tab !== "cms-preview");
-  var tabPromo = document.getElementById("tab-promo-broadcast");
-  if (tabPromo) tabPromo.classList.toggle("hidden", tab !== "promo-broadcast");
   document.getElementById("tab-offers-draft").classList.toggle("hidden", tab !== "offers-draft");
   document.getElementById("tab-offers-published").classList.toggle("hidden", tab !== "offers-published");
   var tabReports = document.getElementById("tab-reports");
@@ -237,7 +239,6 @@ function showTab(tab) {
   if (tab === "agent-manage") renderAgentPerformance();
   if (tab === "agent-referral-links") renderReferralLinksTab();
   if (tab === "agent-registration-links") renderRegistrationLinksTab();
-  if (tab === "agent-links") renderManagerLinks();
   if (tab === "cms-announcements") renderCmsAnnouncementsTab();
   if (tab === "cms-home") renderCmsHomeTab();
   if (tab === "cms-about") renderCmsAboutTab();
@@ -288,7 +289,7 @@ function renderManagerApps() {
   var tab = activeMgrTab;
   var applications = mgrApps.filter(app => {
     if (tab === "app-encoding") return app.status === "Encoding";
-    if (tab === "app-approved") return ["Approved", "Submitted to Provider"].includes(app.status);
+    if (tab === "app-approved") return app.status === "Approved";
     if (tab === "app-rejected") return app.status === "Rejected";
     return true;
   });
@@ -330,7 +331,7 @@ function renderManagerApps() {
             '</div>' +
             scrNote +
           '</div>' +
-          '<button type="button" class="btn btn-red btn-sm" onclick="openMgrAppModal(\'' + escapeHtml(app.id) + '\')">View details</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" onclick="openMgrAppModal(\'' + escapeHtml(app.id) + '\')">View details</button>' +
         '</div>' +
       '</div>';
   }
@@ -502,7 +503,7 @@ function getManagerHeaderAgents(matches) {
 }
 
 function openManagerAgentWorkload(user) {
-  showTab("agent-perf");
+  showTab("agent-manage");
   const input = document.getElementById("mgr-agent-search");
   input.value = user.username || user.full_name || "";
   renderAgentPerformance();
@@ -546,7 +547,7 @@ function renderAgentPerformance() {
         total++;
         if (a.status === "Pending Review" || a.status === "Under Agent Review") active++;
         else if (a.status === "Rejected") rejected++;
-        else if (a.status === "Encoding" || a.status === "Approved" || a.status === "Submitted to Provider") done++;
+        else if (a.status === "Encoding" || a.status === "Approved") done++;
       }
     }
     var unameLabel = "@" + (u.username || u.full_name || "agent");
@@ -566,7 +567,7 @@ function renderAgentPerformance() {
         '<td>' +
           '<div style="display:flex; gap:6px; flex-wrap:wrap">' +
             '<button type="button" class="btn btn-outline btn-sm" onclick="openManagerEditAgentModal(\'' + escapeHtml(u.id) + '\')">Edit</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" onclick="managerOpenResetAgentPwModal(\'' + escapeHtml(u.id) + '\', \'' + escapeHtml(unameLabel) + '\')">Reset PW</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="managerOpenResetAgentPwModal(\'' + escapeHtml(u.id) + '\', \'' + escapeHtml(unameLabel) + '\')">Reset password</button>' +
             '<button type="button" class="btn btn-outline btn-sm" onclick="managerToggleAgentActive(\'' + escapeHtml(u.id) + '\', ' + (!u.active) + ')">' + (u.active !== false ? "Disable" : "Enable") + '</button>' +
             '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="managerDeleteAgent(\'' + escapeHtml(u.id) + '\', \'' + escapeHtml(u.full_name || unameLabel) + '\')">Delete</button>' +
           '</div>' +
@@ -578,8 +579,8 @@ function renderAgentPerformance() {
 
 function openManagerAddAgentModal() {
   openPopup(
-    '<h3 style="margin-bottom:4px;">Add Verification Agent Account</h3>' +
-    '<p class="small muted">Create a new Verification Agent account using Username &amp; Password only (no email needed).</p>' +
+    '<h3 style="margin-bottom:4px;">Add agent</h3>' +
+    '<p class="small muted">The new agent signs in with a username and password. No email is needed.</p>' +
     '<form class="mt" novalidate onsubmit="submitManagerAddAgent(event)">' +
       '<div class="grid-3">' +
         '<div class="field"><label for="mgr-modal-ag-fname">First Name</label><input id="mgr-modal-ag-fname" type="text" placeholder="Juan" oninput="if(typeof clearFieldError===\'function\') clearFieldError(this)" /></div>' +
@@ -591,10 +592,11 @@ function openManagerAddAgentModal() {
         '<div class="field"><label for="mgr-modal-ag-pass">Password</label><input id="mgr-modal-ag-pass" type="password" data-pw-check="1" placeholder="Strong password (min 8 chars)" oninput="if(typeof clearFieldError===\'function\') clearFieldError(this)" /></div>' +
       '</div>' +
       '<div class="row mt-big" style="justify-content:flex-end; gap:8px;">' +
-        '<button type="submit" id="btn-mgr-add-agent" class="btn btn-red">+ Create Agent Account</button>' +
+        '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+        '<button type="submit" id="btn-mgr-add-agent" class="btn btn-primary">Add agent</button>' +
       '</div>' +
     '</form>',
-    { wide: true, showCloseX: true, closeOnBackdrop: true }
+    { wide: true, showCloseX: false, closeOnEscape: true }
   );
 }
 
@@ -642,7 +644,7 @@ async function submitManagerAddAgent(event) {
     if (msg.toLowerCase().indexOf("username") !== -1) setFieldError("mgr-modal-ag-username", msg);
     else setFieldError("mgr-modal-ag-pass", msg);
     btn.disabled = false;
-    btn.textContent = "+ Create Agent Account";
+    btn.textContent = "Add agent";
   }
 }
 
@@ -656,10 +658,11 @@ function openManagerEditAgentModal(userId) {
       '<div class="field"><label for="mgr-edit-ag-user">Username</label><input id="mgr-edit-ag-user" type="text" minlength="3" maxlength="30" value="' + escapeHtml(u.username || "") + '" oninput="if(typeof clearFieldError===\'function\') clearFieldError(this)" /></div>' +
       '<div class="field"><label for="mgr-edit-ag-pw">New Password (Optional - leave blank to keep current)</label><input id="mgr-edit-ag-pw" type="password" data-pw-check="1" placeholder="Leave blank if unchanged" oninput="if(typeof clearFieldError===\'function\') clearFieldError(this)" /></div>' +
       '<div class="row mt-big" style="justify-content:flex-end; gap:8px;">' +
-        '<button type="submit" id="btn-mgr-edit-agent" class="btn btn-red">Save Changes</button>' +
+        '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+        '<button type="submit" id="btn-mgr-edit-agent" class="btn btn-primary">Save changes</button>' +
       '</div>' +
     '</form>',
-    { showCloseX: true, closeOnBackdrop: true }
+    { showCloseX: false, closeOnEscape: true }
   );
 }
 
@@ -695,7 +698,7 @@ async function submitManagerEditAgent(event, userId) {
     if (msg.toLowerCase().indexOf("reuse") !== -1 || msg.toLowerCase().indexOf("password") !== -1) setFieldError("mgr-edit-ag-pw", msg);
     else setFieldError("mgr-edit-ag-user", msg);
     btn.disabled = false;
-    btn.textContent = "Save Changes";
+    btn.textContent = "Save changes";
   }
 }
 
@@ -703,13 +706,14 @@ function managerOpenResetAgentPwModal(userId, unameLabel) {
   window._mgrResetAgentId = userId;
   window._mgrResetAgentLabel = unameLabel;
   openPopup(
-    '<h3>Reset Agent Password</h3>' +
+    '<h3>Reset password</h3>' +
     '<p class="small muted mt">Set a new sign-in password for <b>' + escapeHtml(unameLabel) + '</b>.</p>' +
     '<div class="field mt"><label for="mgr-reset-ag-pw">New Password</label><input id="mgr-reset-ag-pw" type="password" data-pw-check="1" placeholder="Enter strong password" oninput="if(typeof clearFieldError===\'function\') clearFieldError(this)" /></div>' +
     '<div class="row mt-big" style="justify-content:flex-end; gap:8px;">' +
-      '<button type="button" class="btn btn-red" onclick="managerConfirmResetAgentPw()">Update Password</button>' +
+      '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+      '<button type="button" class="btn btn-primary" onclick="managerConfirmResetAgentPw()">Update password</button>' +
     '</div>',
-    { showCloseX: true, closeOnBackdrop: true }
+    { showCloseX: false, closeOnEscape: true }
   );
 }
 
@@ -731,18 +735,22 @@ async function managerConfirmResetAgentPw() {
   }
 }
 
-async function managerToggleAgentActive(userId, nextState) {
+function managerToggleAgentActive(userId, nextState) {
   if (!nextState && currentManager && userId === currentManager.id) {
     showAlert("Action Blocked", "You cannot disable your own active account.", "warn");
     return;
   }
-  try {
-    await dbUpdateUser(userId, { active: nextState });
-    if (currentManager) await dbAddLog(getStaffIdentifier(currentManager), (nextState ? "Enabled" : "Disabled") + " Agent " + userId);
-    await refreshManagerData();
-  } catch (err) {
-    showAlert("Update Failed", err.message || "Could not update agent status.", "bad");
-  }
+  openConfirmPopup(nextState ? "Enable this agent?" : "Disable this agent?",
+    nextState ? "The agent can sign in and work on applications again." : "The agent can no longer sign in until you enable the account again.",
+    nextState ? "Enable" : "Disable", async function () {
+      try {
+        await dbUpdateUser(userId, { active: nextState });
+        if (currentManager) await dbAddLog(getStaffIdentifier(currentManager), (nextState ? "Enabled" : "Disabled") + " Agent " + userId);
+        await refreshManagerData();
+      } catch (err) {
+        showAlert("Update Failed", err.message || "Could not update agent status.", "bad");
+      }
+    }, !nextState);
 }
 
 function managerDeleteAgent(userId, label) {
@@ -763,41 +771,17 @@ function managerDeleteAgent(userId, label) {
   );
 }
 
-async function approveAgentApplicationLink(code, button) {
-  if (button) button.disabled = true;
-  try {
-    await dbActivateAgentLink(code);
-    await renderManagerLinks();
-  } catch (e) {
-    showAlert("Could not approve link", "Please try again.");
-    if (button) button.disabled = false;
-  }
-}
-
-async function renderManagerLinks() {
-  var body = document.getElementById("mgr-links-body");
-  if (!body) return;
-  try {
-    var links = await dbListAgentLinks();
-    if (!links.length) {
-      body.innerHTML = '<tr><td colspan="5" class="muted">No requests or registration links yet.</td></tr>';
-      return;
+function approveAgentApplicationLink(code, button) {
+  openConfirmPopup("Approve this link?", "The agent can share it with customers right away.", "Approve link", async function () {
+    if (button) button.disabled = true;
+    try {
+      await dbActivateAgentLink(code);
+      await renderReferralLinksTab();
+    } catch (e) {
+      showAlert("Could not approve link", "Please try again.");
+      if (button && button.isConnected) button.disabled = false;
     }
-    body.innerHTML = links.map(function(l) {
-      var invite = String(l.code || "").startsWith("INV-");
-      var agent = mgrUsers.find(function(u) {return u.role === "agent" && agentOwnsLink(l,u);});
-      var label = invite ? "Agent registration" : "Personal application link";
-      var status = invite ? (l.active ? "Ready" : "Used") : (l.active ? "Active" : "Waiting for approval");
-      var action = "";
-      if (!invite && !l.active) {
-        action = '<button type="button" class="btn btn-red btn-sm" data-code="' + escapeHtml(l.code) + '" onclick="approveAgentApplicationLink(this.dataset.code,this)">Approve Link</button>';
-      } else if (l.active) {
-        var url = getSiteBaseUrl() + (invite ? "/agent-register.html?invite=" : "/apply.html?agent=") + encodeURIComponent(l.code);
-        action = '<button type="button" class="btn btn-outline btn-sm" data-url="' + escapeHtml(url) + '" onclick="navigator.clipboard.writeText(this.dataset.url).then(function(){showAlert(\'Copied\',\'Link copied.\')})">Copy Link</button>';
-      }
-      return '<tr><td>' + label + '</td><td><span class="badge ' + (l.active ? "badge-green" : "badge-yellow") + '">' + status + '</span></td><td>' + escapeHtml(agent ? agent.full_name : (l.agent_name || l.agent_email || "Manager")) + '</td><td>' + action + '</td><td>' + formatDate(l.created_at) + '</td></tr>';
-    }).join("");
-  } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load links. Please refresh.</td></tr>'; }
+  });
 }
 
 // ===== Agents → Referral links =====
@@ -816,7 +800,7 @@ async function renderReferralLinksTab() {
     var res = await securedContent("agent/referral-links");
     var links = (res && res.data) || [];
     if (!links.length) {
-      body.innerHTML = '<tr><td colspan="5" class="muted">No referral links yet. Agents can request a personal application link from their workspace.</td></tr>';
+      body.innerHTML = '<tr><td colspan="6" class="muted">No referral links yet. Agents can request a personal application link from their workspace.</td></tr>';
       setSimplePager("mgr-ref", 0, 0, REFERRAL_PAGE_SIZE);
       return;
     }
@@ -830,14 +814,16 @@ async function renderReferralLinksTab() {
       }).join("");
       if (apps.length > 5) customers += '<div class="muted small">and ' + (apps.length - 5) + ' more</div>';
       if (!apps.length) customers = '<span class="muted small">No applications yet</span>';
-      var linkState = l.active ? "" : ' <span class="badge badge-yellow">Waiting for approval</span>';
+      var linkState = l.active ? ' <span class="badge badge-green">Active</span>' : ' <span class="badge badge-yellow">Waiting for approval</span>';
+      var action = l.active ? '<span class="muted small">-</span>' :
+        '<button type="button" class="btn btn-success btn-sm" data-code="' + escapeHtml(l.code) + '" onclick="approveAgentApplicationLink(this.dataset.code, this)">Approve link</button>';
       return '<tr><td>' + escapeHtml(agent ? agent.full_name : (l.agent_name || l.agent_email || "Agent")) + '</td>' +
         '<td><code>' + escapeHtml(l.code) + '</code>' + linkState + '</td>' +
         '<td>' + formatDate(l.created_at) + '</td>' +
         '<td><span class="badge badge-blue">' + apps.length + '</span></td>' +
-        '<td>' + customers + '</td></tr>';
+        '<td>' + customers + '</td><td>' + action + '</td></tr>';
     }).join("");
-  } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load referral links. Please refresh.</td></tr>'; }
+  } catch (e) { body.innerHTML = '<tr><td colspan="6">Unable to load referral links. Please refresh.</td></tr>'; }
 }
 
 // Shared Previous/Next pager for simple tables. Returns the page number kept in range.
@@ -861,7 +847,7 @@ var REGISTRATION_STATES = {
   registered: ["Registered", "badge-green"],
   declined: ["Declined", "badge-red"],
   expired: ["Expired", "badge-gray"],
-  revoked: ["Revoked", "badge-gray"]
+  revoked: ["Revoked", "badge-red"]
 };
 
 function changeRegistrationLinksPage(step) {
@@ -1010,7 +996,6 @@ function loadAllCmsEditors(skipBucketRefresh) {
 
   renderFaqEditorRows(c.faqs || []);
   refreshBannerPreviews();
-  renderPromotionPreview();
 }
 
 function renderSlideEditorList(boxId, prefix, slides, savedBanners, activeCount) {
@@ -1107,13 +1092,6 @@ function renderLocalBannerPreviews(input) {
     figure.append(image, caption);
     list.append(figure);
   });
-}
-
-function renderPromotionPreview() {
-  const saved = getSiteContent().announcement;
-  document.getElementById("promo-current").textContent = saved.active ? saved.headline + " — " + saved.body : "No announcement is published.";
-  document.getElementById("promo-preview-title").textContent = document.getElementById("promo-headline").value.trim() || "No headline";
-  document.getElementById("promo-preview-body").textContent = document.getElementById("promo-body").value.trim() || "No message";
 }
 
 // Smaller "Save" buttons inside a tab: they also save a draft, after asking first.
@@ -1360,22 +1338,34 @@ async function saveFaqsCms() {
   });
 }
 
-function togglePromoTarget() {
-  var t = document.getElementById("promo-target").value;
-  var wrap = document.getElementById("promo-test-email-wrap");
-  if (wrap) wrap.style.display = (t === "test") ? "block" : "none";
+// Only activity a Manager acts on: application decisions, agent accounts, links and publishing.
+var MGR_IMPORTANT_ACTIVITY = /claim|releas|hand(ed)? ?over|approv|reject|encod|override|publish|creat|disabl|enabl|delet|password|registration|referral|revok/i;
+var mgrActivityPage = 0;
+var MGR_ACTIVITY_PAGE_SIZE = 5;
+
+function mgrImportantActivity() {
+  const references = new Map();
+  mgrApps.forEach(app => {
+    const ref = app.reference_no || app.ref_no;
+    if (ref) references.set(ref, references.has(ref) ? null : app);
+  });
+  return mgrLogs.filter(log => MGR_IMPORTANT_ACTIVITY.test(String(log.action || ""))).map(log => {
+    const description = String(log.action || "Activity");
+    const matches = [...new Set(description.match(/[\w-]+/g) || [])].filter(token => references.get(token));
+    const ref = matches.length === 1 ? matches[0] : "";
+    const app = references.get(ref);
+    return {
+      title: overviewActivityTitle(description.split(" (")[0]),
+      detail: ref ? "Application " + ref : "",
+      metadata: [log.actor_username && "@" + log.actor_username, log.created_at && formatDate(log.created_at)].filter(Boolean),
+      action: app ? () => { closePopup(); openMgrAppModal(app.id); } : null
+    };
+  });
 }
 
-async function clearSiteAnnouncement() {
-  var c = getSiteContent();
-  c.announcement = { active: false, headline: "", body: "" };
-  await saveSiteContent(c);
-  if (typeof dbSaveLiveWebsiteContent === "function") {
-    try { await dbSaveLiveWebsiteContent(getWebsiteContent()); } catch (e) {}
-  }
-  if (currentManager) dbAddLog(getStaffIdentifier(currentManager), "Cleared public website announcement banner");
-  showMsg("promo-msg", "ok", "Public website announcement banner has been cleared.");
-  renderPromotionPreview();
+function changeMgrActivityPage(step) {
+  mgrActivityPage += step;
+  renderMgrRecentActivities();
 }
 
 function renderMgrRecentActivities() {
@@ -1387,43 +1377,36 @@ function renderMgrRecentActivities() {
       action: () => openManagerAgentWorkload(user)
     };
   });
-  const references = new Map();
-  mgrApps.forEach(app => {
-    const ref = app.reference_no || app.ref_no;
-    if (ref) references.set(ref, references.has(ref) ? null : app);
-  });
-  const logs = mgrLogs.slice(0, 5).map(log => {
-    const description = String(log.action || "Operational activity");
-    const matches = [...new Set(description.match(/[\w-]+/g) || [])].filter(token => references.get(token));
-    const ref = matches.length === 1 ? matches[0] : "";
-    const app = references.get(ref);
-    return {
-      title: overviewActivityTitle(description.split(" (")[0]),
-      detail: ref ? "Application " + ref : "",
-      metadata: [log.actor_username && "@" + log.actor_username, log.created_at && formatDate(log.created_at)].filter(Boolean),
-      action: app ? () => openMgrAppModal(app.id) : null
-    };
-  });
+  const items = mgrImportantActivity();
+  mgrActivityPage = setSimplePager("mgr-activity", mgrActivityPage, items.length, MGR_ACTIVITY_PAGE_SIZE);
+  const start = mgrActivityPage * MGR_ACTIVITY_PAGE_SIZE;
   overviewList("mgr-overview-workload", agents, "No agent accounts are available.");
-  overviewList("mgr-overview-activity", logs, "No recent activity entries are available.");
+  overviewList("mgr-overview-activity", items.slice(start, start + MGR_ACTIVITY_PAGE_SIZE), "No important activity yet.");
 }
 
+var mgrActivityPopupPage = 0;
+
+function openMgrActivityPopup(step) {
+  mgrActivityPopupPage = step ? mgrActivityPopupPage + step : 0;
+  const items = mgrImportantActivity();
+  const size = 10;
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  mgrActivityPopupPage = Math.min(pages - 1, Math.max(0, mgrActivityPopupPage));
+  openPopup('<section class="mgr-activity-popup"><h2>Recent activity</h2>' +
+    '<p class="muted small">Application decisions, agent accounts, links and website changes.</p>' +
+    '<div id="mgr-activity-popup-list" class="manager-overview-feed"></div>' +
+    '<div class="ui-pager"><p role="status">' + items.length + ' items · Page ' + (mgrActivityPopupPage + 1) + ' of ' + pages + '</p>' +
+    '<div class="row"><button type="button" class="btn btn-outline btn-sm" onclick="openMgrActivityPopup(-1)"' + (mgrActivityPopupPage === 0 ? ' disabled' : '') + '>Previous</button>' +
+    '<button type="button" class="btn btn-outline btn-sm" onclick="openMgrActivityPopup(1)"' + (mgrActivityPopupPage === pages - 1 ? ' disabled' : '') + '>Next</button></div></div>' +
+    '<div class="row" style="justify-content:flex-end; margin-top:12px"><button type="button" class="btn btn-primary" onclick="closePopup()">Close</button></div></section>',
+    { wide: true, showCloseX: false, closeOnEscape: true, closeOnBackdrop: true });
+  overviewList("mgr-activity-popup-list", items.slice(mgrActivityPopupPage * size, (mgrActivityPopupPage + 1) * size), "No important activity yet.");
+}
+
+// There is no assignment timestamp, so assigned applications are charted by submission date.
 function renderMgrAssignedTrend() {
-  const box = document.getElementById("chart-mgr-assigned-trend");
-  if (!box) return;
-  const today = overviewDateKey(Date.now());
-  const days = new Map(Array.from({length: 14}, (_, i) => [shiftOverviewDate(today, i - 13), 0]));
-  mgrApps.forEach(app => {
-    if (!app.assigned_at) return;
-    const day = overviewDateKey(app.assigned_at);
-    if (days.has(day)) days.set(day, days.get(day) + 1);
-  });
-  const rows = Array.from(days, ([date, value]) => ({
-    label: date.slice(5).replace("-", "/"),
-    value,
-    color: "#087da5"
-  }));
-  overviewChart(box, rows, "No assignments in the past 14 days.", true);
+  overviewDailyLine("chart-mgr-assigned-trend", mgrApps.filter(app => app.assigned_agent), 14,
+    "No assigned applications were submitted in the past 14 days.");
 }
 
 function setMgrReportSubTab(subTab) {
@@ -1466,6 +1449,8 @@ function onMgrReportTimeframeChange() {
   if (ww) ww.classList.toggle("hidden", tf !== "weekly");
   if (mw) mw.classList.toggle("hidden", tf !== "monthly");
   document.getElementById("rep-year-wrap").classList.toggle("hidden", tf !== "yearly");
+  document.getElementById("rep-range-wrap").classList.toggle("hidden", tf !== "custom");
+  document.getElementById("rep-range-end-wrap").classList.toggle("hidden", tf !== "custom");
   var today = getLocalTodayIso();
   var currentMonth = today.slice(0, 7);
   var currentWeek = getLocalWeekIso();
@@ -1478,7 +1463,53 @@ function onMgrReportTimeframeChange() {
   if (tf === "yearly" && !document.getElementById("rep-year").value) {
     document.getElementById("rep-year").value = today.slice(0, 4);
   }
+  if (tf === "custom") {
+    var to = document.getElementById("rep-to");
+    var from = document.getElementById("rep-from");
+    if (!to.value) to.value = today;
+    if (!from.value) from.value = shiftOverviewDate(to.value, -29);
+    onMgrReportRangeChange();
+    return;
+  }
   renderMgrReport();
+}
+
+// Custom range: the end date can never be later than today, and From is never after To.
+function onMgrReportRangeChange() {
+  var today = getLocalTodayIso();
+  var from = document.getElementById("rep-from");
+  var to = document.getElementById("rep-to");
+  var error = document.getElementById("rep-range-error");
+  var message = "";
+  if (to.value && to.value > today) { to.value = today; message = "The end date cannot be later than today. It was set to today."; }
+  if (!to.value) to.value = today;
+  if (from.value && from.value > to.value) { from.value = to.value; message = "The start date cannot be after the end date."; }
+  to.max = today;
+  to.min = from.value || "";
+  from.max = to.value;
+  error.textContent = message;
+  error.classList.toggle("hidden", !message);
+  renderMgrReport();
+}
+
+function mgrReportMatches(value) {
+  var tf = document.getElementById("rep-timeframe").value;
+  if (tf === "custom") {
+    var key = overviewDateKey(value);
+    var from = document.getElementById("rep-from").value;
+    var to = document.getElementById("rep-to").value || getLocalTodayIso();
+    return Boolean(key) && (!from || key >= from) && key <= to;
+  }
+  return matchesReportTimeframeValue(value, tf, document.getElementById("rep-date").value,
+    document.getElementById("rep-month").value, document.getElementById("rep-week").value);
+}
+
+function mgrReportLabel() {
+  var tf = document.getElementById("rep-timeframe").value;
+  if (tf === "custom") {
+    return "From " + (document.getElementById("rep-from").value || "the start") + " to " + (document.getElementById("rep-to").value || getLocalTodayIso()) + " · Asia/Manila";
+  }
+  return getReportTimeframeLabel(tf, document.getElementById("rep-date").value, document.getElementById("rep-month").value, document.getElementById("rep-week").value);
 }
 
 function onWeekInputChange(inputId, errorId, renderCallback) {
@@ -1506,18 +1537,9 @@ function onWeekInputChange(inputId, errorId, renderCallback) {
 }
 
 function getMgrReportData() {
-  var tfEl = document.getElementById("rep-timeframe");
-  var dEl = document.getElementById("rep-date");
-  var mEl = document.getElementById("rep-month");
   var fEl = document.getElementById("rep-filter-status");
-  var sEl = document.getElementById("rep-search");
-  var tfMode = tfEl ? tfEl.value : "all";
-  var exactDate = dEl ? dEl.value : "";
-  var monthStr = mEl ? mEl.value : "";
-  var weekStr = document.getElementById("rep-week") ? document.getElementById("rep-week").value : "";
   var filterVal = fEl ? fEl.value : "all";
-  var searchQuery = sEl ? sEl.value.trim().toLowerCase() : "";
-  var tfLabel = getReportTimeframeLabel(tfMode, exactDate, monthStr, weekStr);
+  var tfLabel = mgrReportLabel();
 
   if (activeMgrReportTab === "agents") {
     var agents = (mgrUsers || []).filter(function (u) {
@@ -1527,7 +1549,7 @@ function getMgrReportData() {
       return true;
     });
     var scopedApps = mgrApps.filter(function (a) {
-      return matchesReportTimeframeValue(a.created_at, tfMode, exactDate, monthStr, weekStr);
+      return mgrReportMatches(a.created_at);
     });
     var agentSlices = agents.map(function (ag, idx) {
       var palette = ["#2563eb", "#15803d", "#d97706", "#c8102e", "#0284c7", "#7c3aed"];
@@ -1554,17 +1576,6 @@ function getMgrReportData() {
         ]
       };
     });
-    if (searchQuery) {
-      agentRows = agentRows.filter(function (item) {
-        var haystack = [
-          item.agent.full_name || "",
-          item.agent.username || "",
-          item.agent.email || "",
-          item.agent.active === false ? "Disabled" : "Active"
-        ].join(" ").toLowerCase();
-        return haystack.includes(searchQuery);
-      });
-    }
     return {
       title: "Agent Workload Report",
       timeframeLabel: tfLabel,
@@ -1580,24 +1591,10 @@ function getMgrReportData() {
   }
 
   var appRows = mgrApps.filter(function (a) {
-    if (!matchesReportTimeframeValue(a.created_at, tfMode, exactDate, monthStr)) return false;
+    if (!mgrReportMatches(a.created_at)) return false;
     if (filterVal === "all") return true;
     return String(a.status || "") === filterVal;
   });
-  if (searchQuery) {
-    appRows = appRows.filter(function (a) {
-      var haystack = [
-        a.reference_no || a.ref_no || "",
-        a.full_name || "",
-        a.plan_name || "",
-        a.city || "",
-        a.assigned_agent || "",
-        a.status || "",
-        formatReportDate(a.created_at)
-      ].join(" ").toLowerCase();
-      return haystack.includes(searchQuery);
-    });
-  }
   var statuses = reportApplicationStatuses(appRows);
 
   return {
@@ -1642,13 +1639,13 @@ function resetMgrReportFilters() {
   var dEl = document.getElementById("rep-date");
   var mEl = document.getElementById("rep-month");
   var fEl = document.getElementById("rep-filter-status");
-  var sEl = document.getElementById("rep-search");
   document.getElementById("rep-year").value = getLocalTodayIso().slice(0, 4);
   if (tfEl) tfEl.value = "all";
   if (dEl) dEl.value = getLocalTodayIso();
   if (mEl) mEl.value = getLocalMonthIso();
   if (fEl) fEl.value = "all";
-  if (sEl) sEl.value = "";
+  document.getElementById("rep-from").value = "";
+  document.getElementById("rep-to").value = "";
   onMgrReportTimeframeChange();
 }
 
@@ -1927,11 +1924,10 @@ function renderCmsFooterTab() {
   renderKeyValueEditor("cms-footer-legal-editor", "footer_legal");
 }
 
+// The application form lives in application_form_versions (read by the Apply page):
+// edit it with the shared content editor, then publish the saved version.
 function renderCmsFormsTab() {
-  var c = getWebsiteContent();
-  document.getElementById("cms-forms-msg").textContent = "";
-  _formExtraFields = ((c.form && c.form.fields) || []).slice();
-  document.getElementById("cms-forms-editor").innerHTML = renderFormsEditor(c.form || {});
+  if (typeof loadContentEditor === "function") loadContentEditor();
 }
 
 // The preview frame shows the saved draft: the draft is copied to localStorage for index.html?preview_cms=1.
@@ -1974,11 +1970,6 @@ function cancelCmsAboutEdits() {
 function cancelCmsFooterEdits() {
   renderCmsFooterTab();
   showMsg("cms-footer-msg", "info", "Unsaved Footer edits cleared.");
-}
-
-function cancelCmsFormsEdits() {
-  renderCmsFormsTab();
-  showMsg("cms-forms-msg", "info", "Unsaved Application Forms edits cleared.");
 }
 
 function saveCmsHomeDraft() {
@@ -2025,12 +2016,6 @@ function saveCmsFooterDraft() {
       footer_legal: collectKeyValueEditor("cms-footer-legal-editor")
     };
   }, "Footer draft saved. Click Publish changes when you are ready.");
-}
-
-function saveCmsFormsDraft() {
-  confirmSaveDraft("cms-forms-msg", function () {
-    return { form: collectFormsEditor() };
-  }, "Application form draft saved. Click Publish changes when you are ready.");
 }
 
 // ===== Helper Functions for CMS =====
@@ -2127,101 +2112,6 @@ function collectContentEditorSection(boxId, kind) {
 
 function updateContentRecordField(input, field) {
   // Field updates are collected on save; no immediate action needed
-}
-
-function renderFormsEditor(form) {
-  var sections = form.sections || {};
-  var labels = form.labels || {};
-  var fields = form.fields || [];
-  var docHelp = form.document_help || "";
-
-  var html = '<h4 style="margin-top:0">Section Headings</h4>';
-  var sectionNames = ["Plan", "Personal Information", "Contact Information", "Installation Location", "Documents", "Consent"];
-  for (var i = 0; i < sectionNames.length; i++) {
-    html += '<div class="field"><label>' + sectionNames[i] + ' Heading</label><input type="text" data-form-field="section-' + i + '" value="' + escapeHtml(sections[i] || "") + '" placeholder="Default heading"></div>';
-  }
-
-  html += '<h4 style="margin:18px 0 8px">Core Field Labels</h4>';
-  var coreFields = [
-    ["first_name", "First Name"], ["middle_name", "Middle Name"], ["last_name", "Last Name"],
-    ["birth_date", "Birth Date"], ["email", "Email"], ["phone", "Telephone"],
-    ["phone_alt", "Other Telephone"], ["street", "Street"], ["barangay", "Barangay"],
-    ["city", "City"], ["province", "Province"], ["id_type", "ID Type"], ["id_number", "ID Number"]
-  ];
-  for (var j = 0; j < coreFields.length; j++) {
-    html += '<div class="field"><label>' + coreFields[j][1] + ' Label</label><input type="text" data-form-field="label-' + coreFields[j][0] + '" value="' + escapeHtml(labels[coreFields[j][0]] || "") + '" placeholder="Default label"></div>';
-  }
-
-  html += '<h4 style="margin:18px 0 8px">Document Upload Instructions</h4>';
-  html += '<div class="field"><label>Instructions</label><textarea id="cms-form-doc-help" rows="3">' + escapeHtml(docHelp) + '</textarea></div>';
-
-  html += '<h4 style="margin:18px 0 8px">Additional Fields</h4>';
-  html += '<button type="button" class="btn btn-outline btn-sm mb" onclick="addFormExtraField()">+ Add Field</button>';
-  html += '<div id="cms-form-extra-fields">';
-  for (var k = 0; k < fields.length; k++) {
-    var f = fields[k];
-    html += renderExtraFieldEditor(f, k);
-  }
-  html += '</div>';
-
-  return html;
-}
-
-function renderExtraFieldEditor(field, index) {
-  return '<fieldset class="card" style="margin-bottom:10px; background:var(--soft)">' +
-    '<legend>Additional Field #' + (index + 1) + '</legend>' +
-    '<div class="grid-2">' +
-      '<div class="field"><label>Field Key (lowercase, numbers, underscores)</label><input type="text" value="' + escapeHtml(field.key || "") + '" onchange="updateFormExtraField(' + index + ', \'key\', this.value)"></div>' +
-      '<div class="field"><label>Label</label><input type="text" value="' + escapeHtml(field.label || "") + '" onchange="updateFormExtraField(' + index + ', \'label\', this.value)"></div>' +
-    '</div>' +
-    '<div class="grid-3">' +
-      '<div class="field"><label>Type</label><select onchange="updateFormExtraField(' + index + ', \'type\', this.value)">' +
-        supportedFormTypes.map(function(t) { return '<option value="' + t + '"' + (t === field.type ? ' selected' : '') + '>' + t + '</option>'; }).join("") +
-      '</select></div>' +
-      '<div class="field"><label>Help Text</label><input type="text" value="' + escapeHtml(field.help || "") + '" onchange="updateFormExtraField(' + index + ', \'help\', this.value)"></div>' +
-      '<div class="field"><label>Options (comma-separated for select/radio)</label><input type="text" value="' + escapeHtml((field.options || []).join(", ")) + '" onchange="updateFormExtraField(' + index + ', \'options\', this.value)"></div>' +
-    '</div>' +
-    '<label class="check"><input type="checkbox" ' + (field.required ? 'checked' : '') + ' onchange="updateFormExtraField(' + index + ', \'required\', this.checked)"> Required</label>' +
-    '<div class="row" style="justify-content:flex-end; gap:6px; margin-top:8px">' +
-      '<button type="button" class="btn btn-outline btn-sm" onclick="removeFormExtraField(' + index + ')">Remove</button>' +
-    '</div>' +
-  '</fieldset>';
-}
-
-var _formExtraFields = [];
-
-function addFormExtraField() {
-  var box = document.getElementById("cms-form-extra-fields");
-  if (!box) return;
-  var index = _formExtraFields.length;
-  _formExtraFields.push({ key: "", label: "", type: "text", help: "", options: [], required: false });
-  var div = document.createElement("div");
-  div.innerHTML = renderExtraFieldEditor(_formExtraFields[index], index);
-  box.appendChild(div.firstElementChild);
-}
-
-function removeFormExtraField(index) {
-  _formExtraFields.splice(index, 1);
-  var c = getSiteContent();
-  c.form = collectFormsEditor();
-  renderCmsFormsTab();
-}
-
-function updateFormExtraField(index, field, value) {
-  if (!_formExtraFields[index]) return;
-  _formExtraFields[index][field] = value;
-}
-
-function collectFormsEditor() {
-  var sections = {};
-  var labels = {};
-  document.querySelectorAll('#cms-forms-editor input[data-form-field]').forEach(function(input) {
-    var name = input.dataset.formField;
-    if (name.startsWith("section-")) sections[name.replace("section-", "")] = input.value.trim();
-    else if (name.startsWith("label-")) labels[name.replace("label-", "")] = input.value.trim();
-  });
-  var docHelp = document.getElementById("cms-form-doc-help")?.value || "";
-  return { sections: sections, labels: labels, fields: _formExtraFields.filter(function(f) { return f.key && f.label; }), document_help: docHelp };
 }
 
 function renderKeyValueEditor(boxId, key) {
@@ -2322,9 +2212,6 @@ function validateCmsContent(c) {
   if (!c.about?.mission) errors.push("About Us mission/lead is empty.");
   if (!c.about?.story) errors.push("About Us story paragraph 1 is empty.");
   if (!c.footer_copyright) errors.push("Footer copyright text is empty.");
-  if (!c.form || !c.form.fields || !c.form.fields.length) {
-    // Additional fields are optional, so no error
-  }
   return errors;
 }
 
@@ -2351,21 +2238,24 @@ function isCmsTabLocked(tab) {
 }
 
 function updateAllCmsLockIndicators() {
+  // The lock shows on both the sidebar entries and the in-page Website content sub-tabs.
+  var locked = !cmsUnlocked;
   CMS_LOCKABLE_TABS.forEach(function (tabId) {
-    var btn = document.getElementById("nav-" + tabId);
-    if (!btn) return;
-    var lock = btn.querySelector(".cms-lock-indicator");
-    var locked = !cmsUnlocked;
-    btn.disabled = locked;
-    btn.setAttribute("aria-disabled", locked ? "true" : "false");
-    btn.title = locked ? CMS_LOCK_TEXT : "";
-    btn.style.opacity = locked ? "0.55" : "";
-    btn.style.cursor = locked ? "not-allowed" : "";
-    if (locked && !lock) {
-      btn.insertAdjacentHTML("beforeend", '<span class="cms-lock-indicator" aria-hidden="true" style="margin-left:6px">&#128274;</span>');
-    } else if (!locked && lock) {
-      lock.remove();
-    }
+    var buttons = [document.getElementById("nav-" + tabId)].concat(
+      Array.from(document.querySelectorAll('.cms-sub-nav [data-cms-tab="' + tabId + '"]')));
+    buttons.forEach(function (btn) {
+      if (!btn) return;
+      var lock = btn.querySelector(".cms-lock-indicator");
+      btn.disabled = locked;
+      btn.classList.toggle("is-locked", locked);
+      btn.setAttribute("aria-disabled", locked ? "true" : "false");
+      btn.title = locked ? CMS_LOCK_TEXT : "";
+      if (locked && !lock) {
+        btn.insertAdjacentHTML("beforeend", '<span class="cms-lock-indicator" aria-hidden="true">&#128274;</span>');
+      } else if (!locked && lock) {
+        lock.remove();
+      }
+    });
   });
   var note = document.getElementById("cms-lock-note");
   if (note) note.hidden = cmsUnlocked;

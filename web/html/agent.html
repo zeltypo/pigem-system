@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css?v=b1-1220" />
+  <link rel="stylesheet" href="../css/main.css?v=b2-1220" />
 </head>
 <body class="portal-page">
 
@@ -93,22 +93,22 @@
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('approved')"><span>Approved</span><strong id="st-approved">—</strong></button>
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('rejected')"><span>Rejected</span><strong id="st-rejected">—</strong></button>
             </div>
-            <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
-              <div class="overview-panel-head"><div><button type="button" class="overview-panel-link" onclick="openAgentOverviewQueue('myqueue')">Assigned application intake</button><p class="muted small">Past 7 days · submissions by Manila date</p></div></div>
+            <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Assigned applications chart" data-open-section="claimed" role="button" tabindex="0" aria-label="Assigned applications by date. Open Claimed">
+              <div class="overview-panel-head"><div><h2>Assigned applications by date</h2><p class="muted small">Past 14 days · applications assigned to you, by date submitted</p></div><span class="overview-open-hint" aria-hidden="true">View ›</span></div>
               <div id="chart-agent-intake"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
-            <section class="card overview-panel">
-              <div class="overview-panel-head"><div><button type="button" class="overview-panel-link" onclick="openAgentOverviewQueue('queue')">Queue distribution</button><p class="muted small">Current application counts</p></div></div>
+            <section class="card overview-panel" data-open-section="queue" role="button" tabindex="0" aria-label="Queue distribution. Open Public Queue">
+              <div class="overview-panel-head"><div><h2>Queue distribution</h2><p class="muted small">Current application counts</p></div><span class="overview-open-hint" aria-hidden="true">View ›</span></div>
               <div id="chart-agent-bars"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </div>
           <aside class="overview-widgets" aria-label="Overview widgets">
             <section class="card overview-panel" data-overview-widget="calendar" data-widget-name="Calendar">
-              <div class="overview-panel-head"><button type="button" class="overview-panel-link" onclick="showTab('calendar')">Calendar</button></div>
+              <div class="overview-panel-head"><h2><button type="button" class="overview-panel-link" onclick="showTab('calendar')">Calendar</button></h2></div>
               <div data-calendar-compact></div>
             </section>
             <section class="card overview-panel">
-              <div class="overview-panel-head"><div><button type="button" class="overview-panel-link" onclick="openAgentOverviewQueue('myqueue')">Recent queue records</button><p class="muted small">Applications visible in your work queues</p></div></div>
+              <div class="overview-panel-head"><div><h2><button type="button" class="overview-panel-link" onclick="openAgentOverviewQueue('myqueue')">Recent queue records</button></h2><p class="muted small">Applications in your work queues</p></div></div>
               <div id="agent-recent"><p class="muted small" data-overview-loading>Loading data...</p></div>
             </section>
           </aside>
@@ -146,10 +146,15 @@
                 <option value="major">Major (cannot be corrected)</option>
               </select></label>
             </span>
+            <label>Sort<select id="q-sort" data-app-sort aria-label="Sort applications">
+              <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+              <option value="reference">Reference</option><option value="status">Status</option>
+            </select></label>
             <label>Rows<select id="q-size"><option>12</option><option>24</option><option>48</option></select></label>
+            <button type="button" class="ui-guide-btn queue-guide-btn" onclick="showQueueGuide()" aria-label="Queue guide" title="Queue guide">?</button>
             <div class="ui-toolbar-end">
-              <button type="button" class="btn btn-outline btn-sm" onclick="refreshAgentData()">Refresh</button>
-              <button type="button" class="btn btn-outline btn-sm ui-guide-btn" onclick="showQueueGuide()">?</button>
+              <span id="q-refresh-note" class="small muted" role="status"></span>
+              <button type="button" class="btn btn-outline btn-sm" onclick="refreshAgentQueueNow(this)">Refresh</button>
             </div>
           </div>
           <div class="ui-section-tabs" role="tablist" aria-label="Agent queue tabs">
@@ -290,7 +295,7 @@
             <button type="button" class="btn btn-outline btn-sm" onclick="printApplicantCopy()">Print</button>
           </div>
           <button type="button" id="det-handover-btn" class="btn btn-outline btn-sm" hidden onclick="openHandOverPopup(activeDetailAppId)">Hand over to another agent</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="closeDetailModal()" aria-label="Close">&times;</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeDetailModal()">Close</button>
         </div>
       </div>
 
@@ -320,10 +325,10 @@ window.SYSTEM = "staff";
   <script src="../js/pdf-export.js"></script>
   <script src="../js/portal-shell.js?v=b1-1220"></script>
   <script src="../js/dash-ui.js?v=b1-1220"></script>
-  <script src="../js/portal-overview.js?v=b1-1220"></script>
-  <script src="../js/application-workspace.js?v=b1-1220"></script>
+  <script src="../js/portal-overview.js?v=b2-1220"></script>
+  <script src="../js/application-workspace.js?v=b2-1220"></script>
 
-  <script src="../js/agent.js?v=a3b-1220"></script>
+  <script src="../js/agent.js?v=b2-1220"></script>
   <script src="../js/site-content.js?v=a3b-1220"></script>
 </body>
 </html>
