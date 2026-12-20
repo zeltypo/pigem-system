@@ -168,14 +168,16 @@ function renderAnnouncements(data) {
     ? '<p class="site-notice is-maintenance"><strong>New applications are paused during maintenance.</strong> You can still sign in and check your applications.</p>' : "") +
     list.map(({id, content, starts_at, ends_at}) => {
       const type = NOTICE_TYPES[content.type] || NOTICE_TYPES.general;
+      const upcoming = Date.parse(starts_at) > Date.now();
       return '<article class="site-notice ' + type[1] + '"><div class="site-notice-body">' +
-        '<p class="site-notice-type">' + type[0] + '</p>' +
+        '<div class="site-notice-head"><span class="site-notice-type">' + type[0] + '</span>' +
+        '<span class="site-notice-status ' + (upcoming ? 'is-upcoming">Upcoming' : 'is-live">Happening now') + '</span>' +
+        '<span class="site-notice-when">' + noticeTimeRange(starts_at, ends_at) + ' (Philippine time)</span></div>' +
         '<h2>' + escapeHtml(content.title) + '</h2>' +
-        '<p>' + escapeHtml(content.description) + '</p>' +
+        (content.description ? '<p>' + escapeHtml(content.description) + '</p>' : '') +
         (content.services ? '<p><b>Affected:</b> ' + escapeHtml(content.services) + '</p>' : '') +
         (content.instructions ? '<p>' + escapeHtml(content.instructions) + '</p>' : '') +
-        '<p class="site-notice-meta">' + noticeTimeRange(starts_at, ends_at) + ' (Philippine time) &middot; ' +
-        'Questions? Call <a href="tel:+63464580908">(046) 458-0908</a></p></div>' +
+        '<p class="site-notice-meta">Questions? Call <a href="tel:+63464580908">(046) 458-0908</a></p></div>' +
         '<button type="button" class="site-notice-close" data-notice-id="' + Number(id) + '" onclick="hideNotice(this)" aria-label="Hide this announcement">' +
         '<span class="icon icon-close" aria-hidden="true"></span></button></article>';
     }).join("");

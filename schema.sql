@@ -1977,12 +1977,31 @@ BEGIN
   RETURN changed;
 END $$;
 
+-- Notice text for an announcement: type and Philippine time first, then the details.
+-- Each line becomes one paragraph in the email.
+CREATE FUNCTION pigem_private.announcement_message(item public.site_announcements) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  SELECT concat_ws(E'\n',
+    CASE item.content->>'type' WHEN 'scheduled_maintenance' THEN 'Scheduled maintenance'
+      WHEN 'emergency_maintenance' THEN 'Emergency maintenance' WHEN 'service_advisory' THEN 'Service advisory'
+      ELSE 'Announcement' END
+      || ' from ' || to_char(item.starts_at AT TIME ZONE 'Asia/Manila', 'Mon FMDD, YYYY, FMHH12:MI AM')
+      || ' to ' || to_char(item.ends_at AT TIME ZONE 'Asia/Manila', 'Mon FMDD, YYYY, FMHH12:MI AM')
+      || ' (Philippine time).',
+    nullif(btrim(item.content->>'description'), ''),
+    'Affected services: ' || nullif(btrim(item.content->>'services'), ''),
+    nullif(btrim(item.content->>'instructions'), ''))
+$$;
+REVOKE ALL ON FUNCTION pigem_private.announcement_message(public.site_announcements) FROM PUBLIC, anon, authenticated;
+
+-- Everyone is told once, as soon as the announcement is scheduled (advance notice) or goes live.
+-- The event key stops a second notice when a scheduled announcement goes live.
 CREATE FUNCTION pigem_private.notify_announcement() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
-  IF NEW.state='published' AND OLD.state IS DISTINCT FROM NEW.state THEN
+  IF NEW.state IN ('scheduled','published') AND OLD.state IS DISTINCT FROM NEW.state THEN
     INSERT INTO public.notifications(user_id,role,title,message,event_key)
-      SELECT id,role,NEW.content->>'title',NEW.content->>'description',concat('announcement:',NEW.id,':',id)
+      SELECT id,role,NEW.content->>'title',pigem_private.announcement_message(NEW),concat('announcement:',NEW.id,':',id)
       FROM public.users WHERE role IN ('customer','agent','manager','admin') AND active AND activated
       ON CONFLICT(event_key) DO NOTHING;
   END IF;
@@ -2832,7 +2851,7 @@ BEGIN
   ELSIF NEW.event_key LIKE 'sms-low:%' AND NEW.role='admin' THEN
     INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,'SMS Low')
       ON CONFLICT DO NOTHING;
-  ELSIF NEW.event_key LIKE 'announcement:%' AND NEW.role='customer' THEN
+  ELSIF NEW.event_key LIKE 'announcement:%' THEN
     INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,'Announcement')
       ON CONFLICT DO NOTHING;
   ELSIF NEW.event_key LIKE 'offer:%' AND NEW.role='customer' THEN
@@ -3636,19 +3655,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
                  WHERE state IN ('published','scheduled') AND now() < ends_at)
 $$;
 
--- Title, text and Gmail address for one customer notice (announcement or offer email).
--- No email when the customer turned email updates off or has no confirmed Gmail.
+-- Title, text and Gmail address for one notice email: announcements (every account) and offers (customers).
+-- Staff who sign in with a username use their profile Gmail (from the invitation); placeholder
+-- addresses ending in .invalid never receive email. No email when email updates are turned off.
 CREATE FUNCTION public.pigem_customer_notice_email(note_id bigint) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT jsonb_build_object('title', n.title, 'message', n.message, 'email', identity.email)
+  SELECT jsonb_build_object('title', n.title, 'message', n.message, 'email', address.email)
   FROM public.notifications n
   JOIN public.users u ON u.id = n.user_id
   JOIN pigem_private.account_bindings b ON b.profile_id = u.id
   JOIN auth.users identity ON identity.id = b.auth_user_id
   LEFT JOIN pigem_private.notification_preferences p ON p.profile_id = u.id
-  WHERE n.id = note_id AND u.role = 'customer' AND u.active
-    AND identity.email_confirmed_at IS NOT NULL AND identity.is_anonymous IS NOT TRUE
-    AND identity.email NOT LIKE '%@customer.pigem.invalid'
+  CROSS JOIN LATERAL (SELECT CASE
+      WHEN identity.email_confirmed_at IS NOT NULL AND identity.email NOT LIKE '%.invalid' THEN identity.email
+      WHEN u.role <> 'customer' AND u.email LIKE '%_@_%' AND u.email NOT LIKE '%.invalid' THEN u.email
+    END AS email) address
+  WHERE n.id = note_id AND u.active AND identity.is_anonymous IS NOT TRUE
+    AND (u.role = 'customer' OR n.event_key LIKE 'announcement:%')
+    AND address.email IS NOT NULL
     AND coalesce(p.email_updates, true)
 $$;
 

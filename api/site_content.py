@@ -177,9 +177,9 @@ def record_data(kind, form):
 def public_content():
     rpc("pigem_publish_due_announcements")
     now = datetime.now(timezone.utc).isoformat()
+    # Live and upcoming announcements: a scheduled one is shown ahead of time as "Upcoming".
     announcements = table("site_announcements", select="id,content,starts_at,ends_at",
                           state="in.(published,scheduled)", ends_at="gt." + now,
-                          **{"or": "(state.eq.published,starts_at.lte." + now + ")"},
                           order="starts_at.asc,id.desc", limit=20)
     promotions = table("site_promotions", select="id,content,plan_id",
                        state="eq.published", starts_at="lte." + now, ends_at="gt." + now,
