@@ -94,6 +94,6 @@ After submission, the guest receipt offers a private seven-day recovery code. It
 
 1. Fill in the blank values in `.env.local` (copy them from Vercel > Settings > Environment Variables). The file is git-ignored.
 2. One time only: `py -V:3.11 -m venv .venv` then `.venv\Scripts\python -m pip install -r api\requirements.txt uvicorn`
-3. Run `.venv\Scripts\python local_dev.py` and open http://localhost:3000
+3. Run `.venv\Scripts\python archive\tools\local_dev.py` and open http://localhost:3000
 
 Local testing uses the production database, and its reCAPTCHA uses Google's test keys. Test the phone ("continue on another device") flow on the production site, because a phone cannot open `localhost`.

@@ -1,4 +1,4 @@
-"""Run PIGEM on this computer for testing: python local_dev.py, then open http://localhost:3000
+"""Run PIGEM on this computer for testing: python archive/tools/local_dev.py, then open http://localhost:3000
 
 It loads the keys from .env.local (never committed), serves the web pages the same way
 vercel.json does, and runs the same FastAPI app as production. It uses the production
@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]  # archive/tools/ -> project root
 
 # 1. Load .env.local into the environment (lines like KEY=value).
 for line in (ROOT / ".env.local").read_text(encoding="utf-8").splitlines():
