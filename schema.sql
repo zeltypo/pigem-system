@@ -1626,10 +1626,13 @@ BEGIN
     title_text := 'Application Approved';
     body_text := 'The provider approved your application. Sign in for the next instructions.';
   ELSIF OLD.status IS DISTINCT FROM NEW.status AND NEW.status='Rejected' THEN
-    title_text := 'Application Rejected';
+    -- The notice names the reason, so the customer knows exactly what to do.
+    title_text := CASE WHEN NEW.rejection_level='minor' THEN 'Correction Needed' ELSE 'Application Not Approved' END;
     body_text := CASE WHEN NEW.rejection_level='minor'
-      THEN 'Sign in to see the reason, then correct and resubmit your application.'
-      ELSE 'Sign in to see the reason. This application cannot be corrected.' END;
+      THEN 'Correction needed: ' || coalesce(nullif(rtrim(left(btrim(NEW.rejection_reason),300),'. '),''),'see the reason in your account')
+           || '. Open the application and choose Correct and resubmit.'
+      ELSE 'Not approved: ' || coalesce(nullif(rtrim(left(btrim(NEW.rejection_reason),300),'. '),''),'see the reason in your account')
+           || '. This application cannot be corrected. You may send a new application or contact PIGEM.' END;
   END IF;
   IF title_text IS NOT NULL THEN
     INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
@@ -3563,7 +3566,8 @@ END $$;
 CREATE TABLE pigem_private.ownership_emails (
   application_id text PRIMARY KEY REFERENCES public.applications(id) ON DELETE CASCADE,
   steps_sent     integer NOT NULL DEFAULT 0,
-  last_try_at    timestamptz
+  last_try_at    timestamptz,
+  correction_sent_for text  -- revision of the application whose screening correction was emailed
 );
 REVOKE ALL ON pigem_private.ownership_emails FROM PUBLIC, anon, authenticated;
 
@@ -3574,6 +3578,21 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS 
 DECLARE
   job record;
 BEGIN
+  -- First: the screening returned an application that has no owner yet (a photo is not an ID).
+  -- The applicant is told by Gmail right away, once per rejection.
+  SELECT o.application_id, a.email, a.ref_no, a.rejection_reason, pigem_private.application_revision(a) AS revision
+    INTO job
+  FROM pigem_private.ownership_emails o JOIN public.applications a ON a.id = o.application_id
+  WHERE a.customer_id IS NULL AND a.status = 'Rejected' AND a.rejection_source = 'screening' AND o.steps_sent >= 1
+    AND o.correction_sent_for IS DISTINCT FROM pigem_private.application_revision(a)
+    AND (o.last_try_at IS NULL OR o.last_try_at < now() - interval '10 minutes')
+  ORDER BY a.updated_at LIMIT 1
+  FOR UPDATE OF o SKIP LOCKED;
+  IF FOUND THEN
+    UPDATE pigem_private.ownership_emails SET last_try_at = now() WHERE application_id = job.application_id;
+    RETURN jsonb_build_object('kind', 'correction', 'app_id', job.application_id, 'step', 0, 'email', job.email,
+                              'reference', job.ref_no, 'reason', job.rejection_reason, 'revision', job.revision);
+  END IF;
   SELECT o.application_id, o.steps_sent + 1 AS step, a.email, a.ref_no INTO job
   FROM pigem_private.ownership_emails o JOIN public.applications a ON a.id = o.application_id
   WHERE a.customer_id IS NULL
@@ -3589,6 +3608,14 @@ BEGIN
                             'email', job.email, 'reference', job.ref_no);
 END $$;
 
+-- The worker reports a sent screening correction email (once per rejection).
+CREATE FUNCTION public.pigem_finish_correction_email(app_id text, revision text)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
+  UPDATE pigem_private.ownership_emails SET correction_sent_for = revision, last_try_at = NULL
+  WHERE application_id = app_id
+  RETURNING true
+$$;
+
 -- The worker reports a sent email so the next step waits for its time.
 CREATE FUNCTION public.pigem_finish_ownership_email(app_id text, step integer)
 RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
@@ -3598,9 +3625,10 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.pigem_attach_applications(uuid), public.pigem_claim_ownership_email(),
-  public.pigem_finish_ownership_email(text,integer) FROM PUBLIC, anon, authenticated;
+  public.pigem_finish_ownership_email(text,integer), public.pigem_finish_correction_email(text,text)
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_attach_applications(uuid), public.pigem_claim_ownership_email(),
-  public.pigem_finish_ownership_email(text,integer) TO service_role;
+  public.pigem_finish_ownership_email(text,integer), public.pigem_finish_correction_email(text,text) TO service_role;
 
 -- ===== Batch A3a: business rules =====
 -- These functions are called by FastAPI with the service role, so auth.uid() is empty there.
@@ -3657,7 +3685,8 @@ $$;
 
 -- Title, text and Gmail address for one notice email: announcements (every account) and offers (customers).
 -- Staff who sign in with a username use their profile Gmail (from the invitation); placeholder
--- addresses ending in .invalid never receive email. No email when email updates are turned off.
+-- addresses ending in .invalid never receive email. Gmail is always on; offers go only to customers
+-- who agreed to receive them (pigem_publish_offers).
 CREATE FUNCTION public.pigem_customer_notice_email(note_id bigint) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT jsonb_build_object('title', n.title, 'message', n.message, 'email', address.email)
@@ -3665,7 +3694,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   JOIN public.users u ON u.id = n.user_id
   JOIN pigem_private.account_bindings b ON b.profile_id = u.id
   JOIN auth.users identity ON identity.id = b.auth_user_id
-  LEFT JOIN pigem_private.notification_preferences p ON p.profile_id = u.id
   CROSS JOIN LATERAL (SELECT CASE
       WHEN identity.email_confirmed_at IS NOT NULL AND identity.email NOT LIKE '%.invalid' THEN identity.email
       WHEN u.role <> 'customer' AND u.email LIKE '%_@_%' AND u.email NOT LIKE '%.invalid' THEN u.email
@@ -3673,7 +3701,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   WHERE n.id = note_id AND u.active AND identity.is_anonymous IS NOT TRUE
     AND (u.role = 'customer' OR n.event_key LIKE 'announcement:%')
     AND address.email IS NOT NULL
-    AND coalesce(p.email_updates, true)
 $$;
 
 -- Offers: written by Managers/Admin, sent to customers who agreed to receive offers.

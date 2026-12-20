@@ -290,51 +290,94 @@ def _normalizer_image(sdk, photo: Image.Image, side: str):
         del router
 
 
-def prepare_photo(data: bytes, rotation: int = 0, *, side: str = "front"):
+def _pillow_adjust(photo, ops):
+    """Brightness and contrast for a dim or flat photo (used when no card outline was found)."""
+    brightness, contrast = _reading_adjustments(photo, None)
+    if brightness >= 8:
+        photo = ImageEnhance.Brightness(photo).enhance(1 + min(brightness, 16) / 100)
+        ops.append("brightness")
+    if contrast >= 8:
+        adjusted = ImageEnhance.Contrast(photo).enhance(1 + min(contrast, 12) / 100)
+        lo, hi = adjusted.convert("L").getextrema()
+        if lo > 0 and hi < 255:
+            photo = adjusted
+            ops.append("contrast")
+    return photo
+
+
+def _sharpen(photo):
+    """Mild blur only: a gentle unsharp mask makes printed letters easier to read."""
+    return photo.filter(ImageFilter.UnsharpMask(radius=2, percent=120, threshold=3))
+
+
+def _result(encoded, ops, *, cropped=False, suggested=False, engine="dynamsoft"):
+    preview = decode_photo(encoded)
+    preview.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+    url = "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes(preview, 90)).decode("ascii")
+    return {
+        "bypassed": False, "enhanced": True, "cropped": cropped, "crop_verified": cropped and not suggested,
+        "crop_revision": 2,
+        "suggested_preview_crop": suggested,
+        "crop_status": "suggested_crop" if suggested else "cropped" if cropped else "reading_adjusted",
+        "applied_ops": ops,
+        "engine": engine, "preview_data_url": url,
+    }
+
+
+def _pillow_only(data, rotation, sharpen, metadata):
+    """Dynamsoft is unavailable: still turn, brighten and sharpen the photo with Pillow."""
+    try:
+        photo = decode_photo(data)
+        photo.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+        ops = []
+        if rotation in _rotations:
+            photo = photo.transpose(_rotations[rotation])
+            ops.append(f"rotate_{rotation}")
+        if sharpen:
+            photo = _sharpen(photo)
+            ops.append("sharpen")
+        photo = _pillow_adjust(photo, ops)
+        if not ops:
+            return data, metadata
+        encoded = jpeg_bytes(photo, 92)
+        return encoded, _result(encoded, ops, engine="pillow")
+    except PHOTO_ERRORS:
+        return data, metadata
+
+
+def prepare_photo(data: bytes, rotation: int = 0, *, side: str = "front", sharpen: bool = False):
+    """Enhance one photo that the quality check marked fixable. Returns (reading copy, metadata).
+    Dynamsoft finds the card, straightens and crops it; Pillow turns it upright, brightens,
+    adds contrast and, for a mildly blurred photo, sharpens it. The original is never changed."""
     metadata = {
         "bypassed": True, "enhanced": False, "cropped": False, "crop_verified": False,
         "crop_status": "not_checked", "applied_ops": [], "engine": "none", "preview_data_url": "",
     }
+    unavailable = {**metadata, "crop_status": "normalizer_unavailable"}
     if not is_configured():
-        return data, {**metadata, "crop_status": "normalizer_unavailable"}
+        return _pillow_only(data, rotation, sharpen, unavailable)
     try:
         import dynamsoft_capture_vision_bundle as sdk
 
         if not _activate_license(sdk):
-            return data, {**metadata, "crop_status": "normalizer_unavailable"}
+            return _pillow_only(data, rotation, sharpen, unavailable)
         photo = decode_photo(data)
         photo.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
         if rotation in _rotations:
             photo = photo.transpose(_rotations[rotation])
+        if sharpen:
+            photo = _sharpen(photo)
         encoded, cropped, ops, suggested = _normalizer_image(sdk, photo, side)
+        if sharpen:
+            ops.insert(0, "sharpen")
         if rotation in _rotations:
             ops.insert(0, f"rotate_{rotation}")
-            encoded = encoded or jpeg_bytes(photo, 92)
         if not encoded:
-            brightness, contrast = _reading_adjustments(photo, None)
-            if brightness >= 8:
-                photo = ImageEnhance.Brightness(photo).enhance(1 + min(brightness, 16) / 100)
-                ops.append("brightness")
-            if contrast >= 8:
-                adjusted = ImageEnhance.Contrast(photo).enhance(1 + min(contrast, 12) / 100)
-                lo, hi = adjusted.convert("L").getextrema()
-                if lo > 0 and hi < 255:
-                    photo = adjusted
-                    ops.append("contrast")
+            photo = _pillow_adjust(photo, ops)
             if not ops:
                 return data, {**metadata, "crop_status": "no_useful_copy"}
             encoded = jpeg_bytes(photo, 92)
-        preview = decode_photo(encoded)
-        preview.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
-        url = "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes(preview, 90)).decode("ascii")
-        return data if suggested else encoded, {
-            "bypassed": False, "enhanced": True, "cropped": cropped, "crop_verified": cropped and not suggested,
-            "crop_revision": 2,
-            "suggested_preview_crop": suggested,
-            "crop_status": "suggested_crop" if suggested else "cropped" if cropped else "reading_adjusted",
-            "applied_ops": ops,
-            "engine": "dynamsoft", "preview_data_url": url,
-        }
+        return data if suggested else encoded, _result(encoded, ops, cropped=cropped, suggested=suggested)
     except (ImportError, RuntimeError, TypeError, AttributeError, *PHOTO_ERRORS) as error:
         _logger.warning("document_normalizer stage=prepare status=%s", type(error).__name__)
-        return data, {**metadata, "crop_status": "normalizer_unavailable"}
+        return _pillow_only(data, rotation, sharpen, unavailable)

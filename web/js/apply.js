@@ -135,7 +135,6 @@ function saveApplyDraftState() {
       if (el) vals[fid] = el.value;
     }
     var agree1 = document.getElementById("agree_sub");
-    var agree2 = document.getElementById("agree_tu");
     var draft = {
       currentPanel: applyResumePanel || currentPanel,
       selectedPlanId: selectedPlanId,
@@ -145,7 +144,6 @@ function saveApplyDraftState() {
       pinLocationState: _pinLocationState,
       addressNeedsPin: _addressNeedsPin,
       agree_sub: agree1 ? agree1.checked : false,
-      agree_tu: agree2 ? agree2.checked : false,
       values: vals
     };
     sessionStorage.setItem(APPLY_DRAFT_KEY, JSON.stringify(draft));
@@ -192,9 +190,7 @@ function restoreApplyDraftState(hasExplicitUrlPlan) {
     _addressNeedsPin = draft.addressNeedsPin === true;
     if (!referralAgentId && draft.referralAgentId) referralAgentId = draft.referralAgentId;
     var agree1 = document.getElementById("agree_sub");
-    var agree2 = document.getElementById("agree_tu");
     if (agree1 && typeof draft.agree_sub === "boolean") agree1.checked = draft.agree_sub;
-    if (agree2 && typeof draft.agree_tu === "boolean") agree2.checked = draft.agree_tu;
     renderPlanChoices();
     if (typeof updateIdFormatHint === "function") updateIdFormatHint();
     var targetPanel = Math.min(Number(draft.currentPanel || 0), 4);
@@ -1737,9 +1733,7 @@ function resetApplyWizardToStep1() {
   var bldgEl = document.getElementById("building_name");
   if (bldgEl) bldgEl.value = "N/A";
   var agree1 = document.getElementById("agree_sub");
-  var agree2 = document.getElementById("agree_tu");
   if (agree1) agree1.checked = false;
-  if (agree2) agree2.checked = false;
   selectedFrontFile = null;
   selectedBackFile = null;
   isContactOtpVerified = false;
@@ -1905,7 +1899,6 @@ async function performApplicationSubmission() {
       id_number: idNumber,
       remarks: document.getElementById("remarks").value.trim(),
       agree_sub: document.getElementById("agree_sub").checked,
-      agree_tu: document.getElementById("agree_tu").checked,
       screening: screening
     });
 

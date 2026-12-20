@@ -22,20 +22,37 @@ function canChangeApplicationStatus(current, next) {
 }
 
 // Common rejection reasons. minor = the customer can correct and resubmit; major = cannot be corrected.
+// Fixed reasons for each rejection level. "Other" needs a typed reason.
+// Minor = the customer can correct it and resubmit the same application.
+// Major = it cannot be corrected; the application is closed.
 var REJECTION_REASONS = {
   minor: [
-    "Wrong or incomplete application details",
-    "Unclear or blurry ID photo",
-    "Name does not match the ID",
-    "ID photo is blank, unrelated or both sides are the same",
-    "ID is not an accepted government ID"
+    "Unclear or unreadable ID photo",
+    "Wrong side, or the same photo for front and back",
+    "Photo is not an accepted ID",
+    "ID type does not match the selected ID type",
+    "Expired ID (upload another valid ID)",
+    "Name, birth date or ID number does not match the ID",
+    "Incomplete address or wrong map pin",
+    "Wrong or unreachable mobile number",
+    "Email or mobile number already used with the provider (give another)",
+    "Other"
   ],
   major: [
+    "Applicant is under 18 years old",
     "Outstanding balance with the provider",
-    "Already registered / duplicate account",
-    "Location is outside the provider's service area",
-    "No available fiber port (NAP) in the area"
+    "Unfinished lock-in contract with the provider",
+    "Applicant already has an active account with the provider",
+    "No provider facilities in the installation area",
+    "Suspected fake or altered ID",
+    "Duplicate application",
+    "Customer cancelled the application",
+    "Other"
   ]
+};
+var REJECTION_LEVEL_HELP = {
+  minor: "Minor: the customer can fix this. They correct the same application and resubmit it, and it is screened again.",
+  major: "Major: this cannot be fixed. The application is closed; the customer may send a new application or contact PIGEM."
 };
 
 // Who rejected: before encoding it is the Agent, during encoding it is the provider's validator.
@@ -52,8 +69,9 @@ function openRejectDialog(app, onSave) {
     '<fieldset class="mt"><legend>Can the customer fix it?</legend>' +
       '<label><input type="radio" name="reject-level" value="minor" checked> Minor &mdash; customer can correct and resubmit</label><br>' +
       '<label><input type="radio" name="reject-level" value="major"> Major &mdash; cannot be corrected</label></fieldset>' +
+    '<p id="reject-level-help" class="small muted"></p>' +
     '<label class="mt" for="reject-reason">Reason</label><select id="reject-reason"></select>' +
-    '<label class="mt" for="reject-remark">Remark (optional)</label>' +
+    '<label class="mt" for="reject-remark" id="reject-remark-label">Remark (optional)</label>' +
     '<textarea id="reject-remark" rows="3" maxlength="900" placeholder="Extra details for the customer"></textarea>' +
     '<p id="reject-status" class="small mt" role="status"></p>' +
     '<div class="row between mt"><button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
@@ -66,16 +84,28 @@ function openRejectDialog(app, onSave) {
     select.innerHTML = REJECTION_REASONS[level].map(function (text) {
       return '<option>' + escapeHtml(text) + '</option>';
     }).join("");
+    document.getElementById("reject-level-help").textContent = REJECTION_LEVEL_HELP[level];
+    showRemarkRule();
+  }
+  function showRemarkRule() {
+    document.getElementById("reject-remark-label").textContent =
+      select.value === "Other" ? "Reason (required for Other)" : "Remark (optional)";
   }
   document.querySelectorAll('input[name="reject-level"]').forEach(function (input) { input.onchange = fillReasons; });
+  select.onchange = showRemarkRule;
   fillReasons();
   document.getElementById("reject-save").onclick = async function () {
     var button = this;
     var remark = document.getElementById("reject-remark").value.trim();
     var level = document.querySelector('input[name="reject-level"]:checked').value;
+    if (select.value === "Other" && !remark) {
+      document.getElementById("reject-status").textContent = "Type the reason when you choose Other.";
+      return;
+    }
     button.disabled = true;
     try {
-      await onSave({ level: level, reason: select.value + (remark ? ". " + remark : "") });
+      var reason = select.value === "Other" ? remark : select.value + (remark ? ". " + remark : "");
+      await onSave({ level: level, reason: reason });
       // Close the dialog unless onSave already replaced it with a result message.
       if (document.getElementById("reject-save")) closePopup();
     } catch (error) {

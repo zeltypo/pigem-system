@@ -70,18 +70,22 @@ async function checkAgentScreeningService() {
 
 var VALIDATOR_PRESETS = [
   { label: "-- Select a Common Validator / Screening Remark --", raw: "", field: "auto", msg: "" },
-  { label: "[Duplicate] Front and Back ID Photos are Identical", raw: "Uploaded Front ID and Back ID are the exact same photo", field: "id_photo", msg: "We noticed that the same photo was uploaded for both the Front and Back of your Valid ID. Please sign in to your Customer Account and upload a clear photo of the actual Front side and Back side of your Valid ID." },
-  { label: "[Duplicate] Same Unclear ID Photo Re-Uploaded", raw: "Re-uploaded ID photo is identical to previous unclear image", field: "id_photo", msg: "The Valid ID photo you uploaded is identical to the previous unclear image. Please capture a new, well-lit photo of your physical Valid ID and upload it in your Customer Account." },
-  { label: "[Quality] Blurry / Out-of-Focus Valid ID Text", raw: "Uploaded valid ID photo is blurry or unreadable", field: "id_photo", msg: "Your uploaded Valid ID photo is slightly blurry and the printed details could not be clearly read. Please upload a sharper photo of your Valid ID in a well-lit area." },
-  { label: "[Quality] Flash Glare Covering Name or ID Number", raw: "Lighting glare covering text on valid ID", field: "id_photo", msg: "There is flash or lighting glare covering important text on your Valid ID. Please take a new photo without camera flash so all printed details are readable." },
-  { label: "[Quality] ID Card Corners / Edges Cut Off", raw: "Valid ID corners or borders are cut off", field: "id_photo", msg: "Some edges of your Valid ID are cut off in the photo. Please upload a full photo showing all 4 corners of your physical ID card." },
-  { label: "[Details Do Not Match] Applicant Name Does Not Match Printed ID", raw: "Applicant name entered does not match Valid ID", field: "name", msg: "The name entered on your application form does not match the legal name printed on your Valid ID. Please review and update your name in your Customer Account." },
-  { label: "[Details Do Not Match] Birth Date Does Not Match Printed ID", raw: "Birth date entered does not match Valid ID", field: "birth_date", msg: "The birth date entered on your application form does not match the birth date printed on your Valid ID. Please verify and update your birth date." },
-  { label: "[Details Do Not Match] Primary ID Number Mismatch", raw: "ID number entered does not match number printed on ID", field: "id_number", msg: "The ID number entered in the form does not match the number printed on your Valid ID card. Please check and update your ID number." },
-  { label: "[Details Do Not Match] Selected ID Type Does Not Match Uploaded Card", raw: "Selected ID type does not match uploaded government ID", field: "id_photo", msg: "The Valid ID photo uploaded does not match the ID type selected in your form. Please upload the matching government ID or update your ID details." },
-  { label: "[Validator] Duplicate Email in Provider Portal", raw: "Duplicate email address in provider portal", field: "email", msg: "Your email address is already linked to an existing record with the provider. Please provide an alternate active email address." },
-  { label: "[Validator] Duplicate Mobile Number in Provider Portal", raw: "Mobile number already exists in provider system", field: "phone", msg: "The mobile number provided is already registered in the provider system. Please update your mobile number." },
-  { label: "[Validator] Address Incomplete / Missing Nearest Landmark", raw: "Installation address missing street detail or landmark", field: "address", msg: "Please add a clearer street detail, house description, or nearest landmark to help our field team locate your installation address." }
+  { label: "Wrong side or same photo: front and back are the same photo", raw: "Uploaded Front ID and Back ID are the exact same photo", field: "id_photo", msg: "We noticed that the same photo was uploaded for both the Front and Back of your Valid ID. Please sign in to your Customer Account and upload a clear photo of the actual Front side and Back side of your Valid ID." },
+  { label: "Unclear or unreadable ID photo: the same unclear photo was uploaded again", raw: "Re-uploaded ID photo is identical to previous unclear image", field: "id_photo", msg: "The Valid ID photo you uploaded is identical to the previous unclear image. Please capture a new, well-lit photo of your physical Valid ID and upload it in your Customer Account." },
+  { label: "Unclear or unreadable ID photo: blurry text", raw: "Uploaded valid ID photo is blurry or unreadable", field: "id_photo", msg: "Your uploaded Valid ID photo is slightly blurry and the printed details could not be clearly read. Please upload a sharper photo of your Valid ID in a well-lit area." },
+  { label: "Unclear or unreadable ID photo: glare over the name or ID number", raw: "Lighting glare covering text on valid ID", field: "id_photo", msg: "There is flash or lighting glare covering important text on your Valid ID. Please take a new photo without camera flash so all printed details are readable." },
+  { label: "Unclear or unreadable ID photo: corners or edges cut off", raw: "Valid ID corners or borders are cut off", field: "id_photo", msg: "Some edges of your Valid ID are cut off in the photo. Please upload a full photo showing all 4 corners of your physical ID card." },
+  { label: "Details do not match the ID: name", raw: "Applicant name entered does not match Valid ID", field: "name", msg: "The name entered on your application form does not match the legal name printed on your Valid ID. Please review and update your name in your Customer Account." },
+  { label: "Details do not match the ID: birth date", raw: "Birth date entered does not match Valid ID", field: "birth_date", msg: "The birth date entered on your application form does not match the birth date printed on your Valid ID. Please verify and update your birth date." },
+  { label: "Details do not match the ID: ID number", raw: "ID number entered does not match number printed on ID", field: "id_number", msg: "The ID number entered in the form does not match the number printed on your Valid ID card. Please check and update your ID number." },
+  { label: "ID type does not match the selected ID type", raw: "Selected ID type does not match uploaded government ID", field: "id_photo", msg: "The Valid ID photo uploaded does not match the ID type selected in your form. Please upload the matching government ID or update your ID details." },
+  { label: "Email or mobile already used with the provider: email", raw: "Duplicate email address in provider portal", field: "email", msg: "Your email address is already linked to an existing record with the provider. Please provide an alternate active email address." },
+  { label: "Email or mobile already used with the provider: mobile number", raw: "Mobile number already exists in provider system", field: "phone", msg: "The mobile number provided is already registered in the provider system. Please update your mobile number." },
+  { label: "Incomplete address or wrong map pin: missing street or landmark", raw: "Installation address missing street detail or landmark", field: "address", msg: "Please add a clearer street detail, house description, or nearest landmark to help our field team locate your installation address." },
+  { label: "Photo is not an accepted ID: object, bank card or sample ID", raw: "Uploaded photo is not an accepted ID", field: "id_photo", msg: "The photo you uploaded does not show an accepted valid ID. Please upload a clear photo of the front and back of one accepted valid ID in your Customer Account." },
+  { label: "Expired ID: upload another valid ID", raw: "Uploaded ID is expired", field: "id_photo", msg: "The valid ID you uploaded has expired. Please upload a clear photo of another valid ID that has not expired." },
+  { label: "Incomplete address or wrong map pin: pin is far from the address", raw: "Map pin does not match the installation address", field: "address", msg: "The map pin does not match your installation address. Please move the pin to the exact location of your house and check your address details." },
+  { label: "Wrong or unreachable mobile number", raw: "Mobile number is wrong or cannot be reached", field: "phone", msg: "We could not reach your mobile number. Please check and update your active mobile number in your Customer Account." }
 ];
 
 var STATUS_INSTRUCTION_PRESETS = {
@@ -2027,9 +2031,9 @@ function renderEncodingPreparationModal(app) {
   var rowsHtml = fields.map(function(f) {
     var val = f.value === "—" || f.value === "" ? '<span class="muted">—</span>' : escapeHtml(String(f.value));
     return '<tr>' +
-      '<td style="font-weight:600; width:220px">' + escapeHtml(f.label) + '</td>' +
-      '<td style="font-family:monospace; font-size:13px">' + val + '</td>' +
-      '<td style="width:80px"><button type="button" class="btn btn-outline btn-sm" onclick="copyToClipboard(\'' + escapeHtml(String(f.value || "")) + '\')" title="Copy value" ' + (f.value === "—" || f.value === "" ? 'disabled' : '') + '>Copy</button></td>' +
+      '<td style="font-weight:600; width:38%; padding:6px 8px 6px 0; vertical-align:top">' + escapeHtml(f.label) + '</td>' +
+      '<td style="font-family:monospace; font-size:13px; padding:6px 8px 6px 0; overflow-wrap:anywhere; word-break:break-word; vertical-align:top">' + val + '</td>' +
+      '<td style="width:64px; vertical-align:top"><button type="button" class="btn btn-outline btn-sm" onclick="copyToClipboard(\'' + escapeHtml(String(f.value || "")) + '\')" title="Copy value" ' + (f.value === "—" || f.value === "" ? 'disabled' : '') + '>Copy</button></td>' +
     '</tr>';
   }).join("");
 
@@ -2059,10 +2063,10 @@ function renderEncodingPreparationModal(app) {
         '<strong>All required fields present.</strong> Agent review recommended before provider encoding.' +
         '</div>') +
 
-    '<div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px">' +
+    '<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap:16px">' +
       '<div class="card">' +
         '<h4 style="margin-bottom:8px"><span class="icon icon-clipboard" aria-hidden="true"></span>Applicant Details (Quick-Copy)</h4>' +
-        '<table style="width:100%; font-size:13px; border-collapse:collapse">' + rowsHtml + '</table>' +
+        '<table style="width:100%; font-size:13px; border-collapse:collapse; table-layout:fixed">' + rowsHtml + '</table>' +
       '</div>' +
       '<div class="card">' +
         '<h4 style="margin-bottom:8px"><span class="icon icon-file" aria-hidden="true"></span>Documents & Screening</h4>' +
@@ -2077,7 +2081,8 @@ function renderEncodingPreparationModal(app) {
         '<div class="field"><label>AI Screening</label>' +
         (screeningUnavailable
           ? '<span class="badge badge-gray">Unavailable — Manual review required</span>'
-          : '<span class="badge badge-' + (screeningTriage === "green" ? 'green' : screeningTriage === "yellow" ? 'yellow' : 'red') + '">' + escapeHtml(screeningTriage) + '</span>') + '</div>' +
+          : '<span class="badge badge-' + (screeningTriage === "green" ? 'green' : screeningTriage === "yellow" ? 'yellow' : 'red') + '">' +
+            escapeHtml(({green: "No issues found", yellow: "Needs review", red: "Clear problem"})[screeningTriage] || "Not screened yet") + '</span>') + '</div>' +
         '<div class="field"><label>Application PDF</label>' +
         '<button type="button" class="btn btn-primary btn-sm" onclick="downloadApplicantCopy()"><span class="icon icon-download" aria-hidden="true"></span>Download PDF</button>' +
         '<button type="button" class="btn btn-outline btn-sm" onclick="printApplicantCopy()"><span class="icon icon-print" aria-hidden="true"></span>Print</button>' +

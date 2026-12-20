@@ -1,4 +1,4 @@
-"""Optional notifications and verified Customer phone recovery."""
+"""Customer notifications (Gmail and SMS) and verified Customer phone recovery."""
 import re
 from os import getenv
 from hmac import compare_digest
@@ -17,14 +17,26 @@ router = APIRouter(prefix="/api/communication")
 
 # Channel rules (one place):
 #   In-app notice: every event (rows in public.notifications, written by the database).
-#   Gmail: application received, ownership reminders, status changes, password recovery, offers.
-#   SMS:   only the final result (Approved / Rejected) and phone verification codes (50 SMS a day).
-# Status emails go only to applications that have an owner (a Customer account).
+#   Gmail: every notice - application received, screening correction requests, status changes,
+#          announcements, offers, account and password recovery.
+#   SMS:   only the mobile verification code, correction requests (minor rejection) and the final
+#          result (Approved, or a major rejection). Always sent to the verified mobile; Textbee allows
+#          50 SMS a day and 300 a month.
+# Status emails and SMS go to applications that have an owner (a Customer account). An application
+# without an owner gets its emails from the ownership queue (received, reminders, screening correction).
 # The customer sees three statuses: Processing, Approved and Rejected.
 SMS_MESSAGES = {
-    "Approved": "PIGEM: Your application was approved. Sign in for next steps.",
-    "Rejected": "PIGEM: Your application was not approved. Sign in to see the reason.",
+    "Approved": "PIGEM: Your application was approved. Sign in for the next steps.",
+    "Correction": "PIGEM: Your application needs a correction. Sign in, open it and choose Correct and resubmit.",
+    "Rejected": "PIGEM: Your application was not approved and cannot be corrected. Sign in to see the reason.",
 }
+
+
+def sms_message(status, recipient):
+    """SMS text for a status notice, or "" when this event has no SMS."""
+    if status == "Rejected":
+        return SMS_MESSAGES["Correction" if recipient.get("rejection_level") == "minor" else "Rejected"]
+    return SMS_MESSAGES.get(status, "")
 
 
 def phone_number(value):
@@ -126,23 +138,23 @@ def send_recorded_email(note, **email):
 
 
 def deliver_queued(app_id, status, note):
-    """Gmail (and SMS for the final result) for one application status notice."""
+    """Gmail for every status notice; SMS for correction requests and final results (always on)."""
     result = {"sent": False, "sms": "skipped"}
     recipient = rpc("pigem_notification_recipient", app_id=app_id)
     if not recipient or status not in ("Pending Review", "Resubmitted", "Approved", "Rejected"):
         return result
     channels = rpc("pigem_customer_channels", auth_user=recipient["auth_user"]) or {}
-    if recipient["email"] and channels.get("email", True):
+    if recipient["email"]:  # Gmail is always on for application notices
         title, message = status_email(status, recipient)
         result["sent"] = send_recorded_email(note, to=recipient["email"], subject="PIGEM - " + title,
                                              message=message, button_label="Open my PIGEM account",
                                              button_url=portal_url("login.html"))
-    if status in SMS_MESSAGES and channels.get("sms") and channels.get("phone") and sms_mode() == "textbee":
+    text = sms_message(status, recipient)
+    if text and channels.get("phone") and sms_mode() == "textbee":
         if rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="processing"):
             outcome = "failed"
             try:
-                send_textbee("notice-" + str(note), "notification", phone_number(channels["phone"]),
-                             SMS_MESSAGES[status])
+                send_textbee("notice-" + str(note), "notification", phone_number(channels["phone"]), text)
                 outcome = "accepted"
             except textbee.GatewayError as error:
                 if error.reason == "acceptance_unknown":
@@ -177,8 +189,18 @@ def deliver_customer_notice(note, button_label, page):
 
 
 def send_ownership_email(work):
-    """Email for an application with no owner yet: step 1 = received, steps 2-3 = reminders."""
+    """Email for an application with no owner yet: step 1 = received, steps 2-3 = reminders,
+    kind "correction" = the screening found that a photo is not an ID."""
     reference = masked_reference(work.get("reference") or "")
+    if work.get("kind") == "correction":
+        reason = safe_text(work.get("reason")) or "A photo you uploaded does not show an accepted ID."
+        message = ("Your PIGEM internet application " + reference + " needs a new ID photo."
+                   "\nReason: " + reason +
+                   "\nRegister or sign in with this same Gmail address, open the application, choose Correct and resubmit,"
+                   " and upload a clear photo of an accepted ID.")
+        result = mailer.send(to=work.get("email") or "", subject="PIGEM - Your application needs a correction",
+                             message=message, button_label="Register or sign in", button_url=portal_url("login.html"))
+        return result.get("sent") is True
     if work.get("step") == 1:
         title = "Application received"
         message = "Thank you for applying. We received your PIGEM internet application " + reference + "."

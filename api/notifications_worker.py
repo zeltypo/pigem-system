@@ -83,7 +83,8 @@ class NotificationWorker:
             # Small delay to avoid tight loop
             time.sleep(0.1)
 
-        # Emails for applications with no owner yet: confirmation, then reminders after 1 and 3 days.
+        # Emails for applications with no owner yet: confirmation, a screening correction request,
+        # then reminders after 1 and 3 days.
         while processed_count < self.MAX_PROCESSED_PER_RUN:
             work = rpc("pigem_claim_ownership_email")
             if not work:
@@ -93,7 +94,9 @@ class NotificationWorker:
             except Exception as error:
                 print(f"ownership email app={work.get('app_id')} failed={type(error).__name__}", flush=True)
                 sent = False
-            if sent:
+            if sent and work.get("kind") == "correction":
+                rpc("pigem_finish_correction_email", {"app_id": work["app_id"], "revision": work["revision"]})
+            elif sent:
                 rpc("pigem_finish_ownership_email", {"app_id": work["app_id"], "step": work["step"]})
             # A failed email stays claimed for 10 minutes and is then tried again.
             processed_any = True

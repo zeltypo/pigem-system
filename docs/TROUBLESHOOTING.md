@@ -135,6 +135,55 @@ Supabase → Authentication → Users → find the owner Gmail → **⋯ → Sen
 
 ---
 
+## 9. Turn SMS on (needed for the mobile code, correction requests and final results)
+
+SMS is not optional: the customer verifies a mobile number when registering, and the system texts that number for correction requests and final results. It works only when all of these are set.
+
+1. **Gateway phone:** the Textbee app is open and logged in, the phone is charging, has signal and data, and the SIM has load.
+2. **Vercel → pigem → Settings → Environment Variables (Production):**
+   - `PIGEM_SMS_MODE` = `textbee`
+   - `PIGEM_PHONE_AUTH_ENABLED` = `1`
+   - `TEXTBEE_API_KEY` and `TEXTBEE_DEVICE_ID` from the Textbee dashboard
+   - `SUPABASE_SEND_SMS_HOOK_SECRET` = the secret from step 3 (starts with `v1,whsec_`)
+3. **Supabase → Authentication → Hooks → Send SMS hook:** type HTTPS, URL `https://pigem-seven.vercel.app/api/auth/send-sms`, generate the secret, copy it into Vercel (step 2), and enable the hook.
+4. **Supabase → Authentication → Sign In / Providers → Phone:** enabled.
+5. Vercel → Deployments → latest Production → **⋯ → Redeploy**.
+6. Run Step 0: the Textbee line says `Phone online`.
+
+**If the code does not arrive:** check section 1 (limit, load, signal). Admin → APIs → SMS panel shows the count for today and the gateway status. A customer who cannot get the code during registration sees the PIGEM hotline and support Gmail, and can finish later in Settings.
+
+---
+
+## 10. Defense-day screening check
+
+Do this on the day of the defense so the screening works in front of the panel.
+
+**The night before**
+1. Run Step 0. `"all_ok": true`, and `settings` shows `PIGEM_SMS_MODE: textbee`. The two OpenAI lines, Azure, Dynamsoft, Gmail SMTP and Textbee must each be `ok: true`.
+   Then in Supabase → SQL Editor: `SELECT status_code FROM net._http_response ORDER BY created DESC LIMIT 5;` shows 200 (the workers answer).
+2. Check the balances:
+   - OpenAI: platform.openai.com → Settings → Billing. Keep at least USD 5.
+   - Azure: portal.azure.com → your Document Intelligence resource → Overview (pricing tier and usage) and Cost Management.
+   - Dynamsoft: dynamsoft.com → Customer Portal → Licenses. The trial must not expire before the defense.
+3. Optional, on the laptop: put sample photos in a folder outside the repository (for example `C:/pigem-samples`) and run
+   `python archive/tools/screening_smoke.py C:/pigem-samples`.
+   Each photo prints its decision: good ID → `read_original` or `enhance`, mouse or ATM card → `auto_correction`, blurry ID → `new_photo_needed` or `enhance`.
+
+**30 minutes before**
+1. Admin → Screening: the switch at the top right shows ON. Admin → APIs: every service is green.
+2. Warm-up run on the production site: submit one application with a good ID and one with a mouse photo.
+   - Each finishes in about 1 to 2 minutes without anyone pressing a button.
+   - Good ID: the Agent sees the screening card ("Photos are clear" or "Photos enhanced").
+   - Mouse photo: the application is Rejected (minor) by screening with a polite reason, and the applicant's Gmail gets the correction email.
+3. If a run stays in the Queue for more than 3 minutes, check section 3.
+
+**If a service fails during the defense**
+1. Admin → Screening → switch screening **OFF**. New applications go straight to the Agent with "AI screening is unavailable. Please review the ID photos and details manually."
+2. Say to the panel: "The screening only assists the Agent. When an outside AI service is down, the Agent reviews the same photos manually, and no application is lost."
+3. After the defense, fix the service (section 3) and turn screening ON again.
+
+---
+
 ## Keep your keys safe from now on
 
 Vercel hides secret values after saving. Whenever you create or change a key, also save it in a private note (or a password manager) on your phone. Never put keys in GitHub.

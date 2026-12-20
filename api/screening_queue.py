@@ -86,9 +86,10 @@ class ScreeningWorker:
             if isinstance(preparation.get(side), dict):
                 self.prepare_preview(preparation[side], job["id"], side, job["application_id"])
         guidance = result["ai"]
-        defects = quality.get("confirmed_defects") or []
+        # Only a photo that is clearly not an ID is returned to the customer automatically.
+        defects = [d for d in quality.get("confirmed_defects") or [] if d.get("code") in screening.AUTO_CORRECTION_DEFECTS]
         auto_correction = bool(result.get("triage") == "red" and guidance.get("auto_needs_correction") and defects)
-        correction_sides = ["front", "back"] if quality.get("duplicate_front_back") else sorted({d["side"] for d in defects})
+        correction_sides = sorted({d["side"] for d in defects})
         labels = {"name": "Name", "birth_date": "Birth date", "id_number": "ID number"}
         statuses = {"match": "match", "mismatch": "difference", "partial": "partial",
                     "missing": "missing", "low_confidence": "low_confidence", "not_on_id": "not_on_id"}
@@ -124,6 +125,7 @@ class ScreeningWorker:
             "stages": {
                 "checkId": str(job["id"]),
                 "qualityGate": {"model": quality.get("model"), "verdict": quality.get("verdict"), "score": quality.get("quality_score")},
+                "decision": quality.get("decision", ""),
                 "photoPreparation": preparation,
                 "extraction": {"provider": extraction.get("provider"), "earlyStopped": bool(extraction.get("early_stopped"))},
             },

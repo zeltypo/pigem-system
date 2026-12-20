@@ -46,9 +46,11 @@ Form versions are immutable after publishing. The editor supports labels, sectio
 
 ### Textbee SMS
 
+SMS is required, not optional: the customer verifies a mobile number at registration, and the verified number always receives the verification code, correction requests and final results. Gmail carries every notice. To turn SMS on in production, follow docs/TROUBLESHOOTING.md section 9.
+
 Textbee sends through the registered Android gateway and SIM. The SIM number appears as the sender. Keep the gateway online, powered, in coverage and authorized to send SMS, and check the carrier allowance on the device. The Free plan is configured for up to 50 messages daily and 300 monthly. PIGEM counts its own attempts conservatively, including uncertain sends. Local counts exclude other usage and do not report carrier load or remaining provider allowance.
 
-Apply the new migration file migrations/20261208_textbee.sql only after the previous migrations are present. Continue using schema.sql for an empty project. Keep PIGEM_SMS_MODE=off, PIGEM_PHONE_AUTH_ENABLED=0 and PIGEM_GUEST_APPLICATIONS=0 while checking the release. Historical provider records remain in place.
+Apply the new migration file migrations/20261208_textbee.sql only after the previous migrations are present. Continue using schema.sql for an empty project. Production uses PIGEM_SMS_MODE=textbee and PIGEM_PHONE_AUTH_ENABLED=1 (docs/TROUBLESHOOTING.md section 9). Historical provider records remain in place.
 
 Configure TEXTBEE_API_KEY and TEXTBEE_DEVICE_ID as server-only values. Use TEXTBEE_BASE_URL=https://api.textbee.dev/api/v1, TEXTBEE_DAILY_LIMIT=50, TEXTBEE_MONTHLY_LIMIT=300 and TEXTBEE_SIM_SLOT_INDEX=0. Validate the read-only gateway check in Admin. Confirm current permissions and disabled incoming forwarding on the device.
 
@@ -79,7 +81,7 @@ The new guest flow is disabled by default. Apply the earlier Textbee and notific
 
 Guest QR transfer sends ID photos back to the originating browser. The QR link expires after 15 minutes. Review the photos on the desktop before submitting. The transfer uses a private temporary bucket and the phone transfer limit shown on the page. Direct uploads remain available for original files.
 
-The notification worker sends ordinary SMS only for correction requests and final provider outcomes, and only for verified destinations with SMS enabled. Apply `migrations/20261208_release_audit.sql` after guest registration on the upgrade path. It records changes to application ownership, assignment and status in the existing Admin system logs. For a fresh installation or an approved reset, see [Reset and install](RESET_AND_INSTALL.md).
+The notification worker sends ordinary SMS only for correction requests and final results (Approved or major Rejected), always to the verified mobile number. Apply `migrations/20261208_release_audit.sql` after guest registration on the upgrade path. It records changes to application ownership, assignment and status in the existing Admin system logs. For a fresh installation or an approved reset, see [Reset and install](RESET_AND_INSTALL.md).
 
 Guest intake requires CAPTCHA. A Secure HttpOnly cookie expires after 90 minutes. Each session may reserve up to 18 single-path private uploads and five QR transfers. Storage signed-upload tokens have their own two-hour lifetime and unreferenced paths become eligible for cleanup after the token expires. The application is saved and queued before account setup. The same browser can register using a username or sign in to an existing Customer account and attach the application.
 

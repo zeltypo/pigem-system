@@ -47,18 +47,25 @@ INPUT
   not_on_id (this ID type does not print that field; this is normal, not a problem).
 - checks: age_eligible (18 or older), is_expired, id_format_valid, mrz_valid.
 - target_fields: the form fields or photos the rules point to.
+- photo_decision: what the server did after the photo check. auto_correction = a photo is clearly not an ID,
+  so the customer is asked to replace it; read_original = the photos were clear and read as they are;
+  enhance = the photos were straightened, cropped, brightened or sharpened before reading;
+  new_photo_needed = an ID photo is unreadable, a side is wrong, or the same photo was used twice,
+  so the ID was not read and the Agent should ask the customer for a new photo.
 
 TASK
 1. Read route. Everything you write must agree with it.
 2. queue_summary: one short sentence for the Agent's queue card.
 3. findings: 1 to 5 short facts from the input. Name the photo side or the field.
 4. final_recommendation: 1 to 2 sentences telling the Agent what to do next.
+   When photo_decision is new_photo_needed, tell the Agent to ask the customer for a new photo
+   (a minor rejection) and name the side and the problem.
 5. suggested_polite_remark for the customer:
    - route approve: "".
    - route needs_correction: required. Say which photo is wrong, what it shows, and ask for a clear photo
      of that side of an accepted ID in My Account.
    - route manual_review: write one only when the input clearly shows what the customer must fix
-     (for example an expired ID or a field that does not match). Otherwise "".
+     (for example an expired ID, a field that does not match, or photo_decision new_photo_needed). Otherwise "".
 
 RULES
 - Judge the ID by its own type (id_type_profile). A field the ID type does not print (status not_on_id,
@@ -226,7 +233,8 @@ class OpenAIScreeningService:
             if m.get("note"):
                 reasons.append(m["note"])
 
-        verified = q.get("confirmed_defects") or []
+        # Only a photo that is clearly not an ID is returned to the customer automatically.
+        verified = [item for item in q.get("confirmed_defects") or [] if item.get("code") in AUTO_CORRECTION_DEFECTS]
         is_red = bool(verified)
 
         if is_red:
@@ -302,10 +310,11 @@ class OpenAIScreeningService:
     ) -> dict:
         """Python rules only: decide triage and route. The model writes all text shown to people."""
         q = quality_report or {}
-        if q.get("upload_review") and not q.get("confirmed_defects"):
+        if (q.get("upload_review") and not q.get("confirmed_defects")) or q.get("photo_decision") == "new_photo_needed":
             # Swapped sides or a possible non-ID photo: an Agent checks before anyone asks the customer.
             triage_info = {"triage": "yellow", "auto_needs_correction": False, "correction_type": "agent_review",
-                           "target_fields": ["id_photo"], "reasons": []}
+                           "target_fields": ["id_photo"],
+                           "reasons": ["Ask the customer for a new, clear photo of the ID."]}
         else:
             triage_info = self._evaluate_triage(comparisons, nlp_rules, ocr_payload, q)
         triage = triage_info["triage"]
@@ -369,6 +378,7 @@ class OpenAIScreeningService:
             "field_comparisons": [{"field": c.get("field"), "status": c.get("status")} for c in comparisons],
             "checks": {key: nlp_rules.get(key) for key in ("age_eligible", "is_expired", "id_format_valid", "mrz_valid")},
             "target_fields": rules["target_fields"],
+            "photo_decision": quality_report.get("photo_decision", ""),
         }
 
     def _fallback_advice(self, rules: dict) -> dict:
@@ -532,6 +542,24 @@ def is_idp_available() -> bool:
     return extraction.is_configured()
 
 
+# Only these confirmed problems return an application to the customer automatically (not an ID).
+AUTO_CORRECTION_DEFECTS = {"unrelated_image", "not_accepted_document", "unopenable_photo", "blank_photo", "tiny_photo"}
+
+
+def decide_photo_route(quality_report: Dict[str, Any]) -> str:
+    """Step 2 of the screening: the decision after the full application check.
+    auto_correction: a photo is clearly not an ID. new_photo_needed: an ID photo cannot be read, a side is
+    wrong, or the same photo was used twice. enhance: readable after cleanup. read_original: clear as is."""
+    codes = {item.get("code") for item in quality_report.get("confirmed_defects") or []}
+    if codes & AUTO_CORRECTION_DEFECTS:
+        return "auto_correction"
+    if codes or quality_report.get("upload_review") or quality_report.get("verdict") == "unfixable":
+        return "new_photo_needed"
+    if quality_report.get("verdict") == "fixable":
+        return "enhance"
+    return "read_original"
+
+
 def run_conditional_screening_pipeline(
     front_bytes: bytes,
     back_bytes: Optional[bytes],
@@ -540,12 +568,12 @@ def run_conditional_screening_pipeline(
     previous_response_id: str = "",
     stage_callback=None,
 ) -> Dict[str, Any]:
-    """Execute the 3-route conditional screening architecture:
-    1. Review application field checks and ID photos together.
-    2. Conditional Routing:
-       - READABLE OR FIXABLE: Prepare a reading copy when needed, then run Azure extraction and field comparison.
-       - CONFIRMED DEFECT: Stop early and request replacement of the affected photo.
-       - SUSPECTED WRONG SIDE OR NON-ID: Stop before field comparison and ask staff to confirm the upload.
+    """Run the screening in four steps:
+    1. Check: GPT reviews the form checks and both ID photos together.
+    2. Decide (decide_photo_route): return a photo that is not an ID to the customer, read a clear photo
+       as it is, enhance a fixable photo first, or stop and tell the Agent to ask for a new photo.
+    3. Read and compare: Azure reads the ID and Python compares it with the form and the ID-type profile.
+    4. Recommend: GPT writes the summary and the recommendation for the Agent, who decides.
     """
     declared_type = str(entered.get("id_type") or "")
     print(f"screening check={check_id} stage=quality_gate started model={openai_client.configured_quality_model()}", flush=True)
@@ -568,6 +596,8 @@ def run_conditional_screening_pipeline(
     )
     quality_report["declared_id_type"] = declared_type
     verdict = quality_report["verdict"]
+    decision = decide_photo_route(quality_report)
+    quality_report["photo_decision"] = decision
     chained_resp_id = quality_report.get("response_id") or previous_response_id
     print(
         f"screening check={check_id} stage=quality_gate verdict={verdict} score={quality_report.get('quality_score')}",
@@ -588,9 +618,9 @@ def run_conditional_screening_pipeline(
 
     confirmed_defects = quality_report.get("confirmed_defects")
     upload_review = None if confirmed_defects else quality_report.get("upload_review")
-    if confirmed_defects or upload_review:
-        reason = "confirmed_upload_defect" if confirmed_defects else "check_upload_sides"
-        print(f"screening check={check_id} stage=early_stop reason={reason}", flush=True)
+    print(f"screening check={check_id} stage=decision result={decision}", flush=True)
+    if decision in ("auto_correction", "new_photo_needed"):
+        print(f"screening check={check_id} stage=early_stop reason={decision}", flush=True)
         empty_ocr = {
             "available": True,
             "early_stopped": True,
@@ -681,6 +711,7 @@ def run_conditional_screening_pipeline(
                 "front_sha256": quality_report.get("front_sha256", ""),
                 "back_sha256": quality_report.get("back_sha256", ""),
                 "preprocessed": preparation,
+                "decision": decision,
                 "issues": quality_report.get("issues") or [],
             },
             "openai_response_id": ai_reasoning.get("response_id") or chained_resp_id,
@@ -693,12 +724,14 @@ def run_conditional_screening_pipeline(
 
     for side, image in (("front", front_bytes), ("back", back_bytes)):
         review = quality_report.get(side)
-        # Every readable ID photo is straightened, cropped and turned upright before reading,
-        # not only the ones marked "fixable". The original is kept when no card is found.
-        if not image or not review or review["verdict"] == "unfixable" or review.get("is_id_document") is not True:
+        # Enhancement runs only when the decision is "enhance", and only on a photo marked fixable
+        # (sideways, tilted, dim, low contrast or mildly blurred). Clear photos are read as they are.
+        # The original is always kept.
+        if decision != "enhance" or not image or not review or review.get("verdict") != "fixable":
             continue
         reading_copy, preparation[side] = enhancement.prepare_photo(
-            image, review.get("rotation_degrees", 0), side=side
+            image, review.get("rotation_degrees", 0), side=side,
+            sharpen="mild_blur" in (review.get("issues") or []),
         )
         if side == "front":
             idp_front_bytes = reading_copy
@@ -755,6 +788,7 @@ def run_conditional_screening_pipeline(
             "front_sha256": quality_report.get("front_sha256", ""),
             "back_sha256": quality_report.get("back_sha256", ""),
             "preprocessed": preparation,
+            "decision": decision,
             "issues": quality_report.get("issues") or [],
         },
         "openai_response_id": ai_reasoning.get("response_id") or chained_resp_id,

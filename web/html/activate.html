@@ -8,7 +8,7 @@
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
   <title>Customer Registration | Combined Facilities Support Services</title>
 
-  <link rel="stylesheet" href="../css/main.css?v=fix-1221">
+  <link rel="stylesheet" href="../css/main.css?v=fix-1222">
 </head>
 <body class="gray-bg">
 
@@ -65,6 +65,23 @@
         </label>
         <button type="submit" class="btn btn-primary btn-full mt-big">Register Account</button>
       </form>
+
+      <!-- Step 2: the mobile number is verified by SMS. SMS is used for codes, correction requests and final results. -->
+      <section id="mobile-step" class="mt" hidden aria-labelledby="mobile-step-title">
+        <h3 id="mobile-step-title">Verify your mobile number</h3>
+        <p class="small">PIGEM sends SMS to this number for verification codes, correction requests, and the final result of your application.</p>
+        <label for="reg-phone">Mobile number <span class="req-mark">*</span></label>
+        <input id="reg-phone" type="tel" autocomplete="tel" placeholder="09XXXXXXXXX">
+        <button type="button" class="btn btn-outline mt" id="reg-phone-send" onclick="sendRegistrationPhoneCode()">Send SMS code</button>
+        <div id="reg-phone-code-box" class="mt" hidden>
+          <label for="reg-phone-code">SMS code</label>
+          <input id="reg-phone-code" inputmode="numeric" maxlength="10" autocomplete="one-time-code" placeholder="000000">
+          <button type="button" class="btn btn-primary btn-full mt" onclick="confirmRegistrationPhone()">Verify mobile number</button>
+        </div>
+        <p id="reg-phone-status" class="mt" role="status"></p>
+        <p id="reg-phone-help" class="small muted" hidden>SMS verification is temporarily unavailable. You can open your account now and verify your mobile later in Settings. If this continues, contact PIGEM at (046) 458-0908 or pigem.support.info@gmail.com.</p>
+        <a id="reg-phone-skip" class="btn btn-outline btn-full mt" href="customer.html" hidden>Open My Account</a>
+      </section>
     </div>
   </main>
 
@@ -75,9 +92,9 @@ window.SYSTEM = "customer";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=fix-1221"></script>
+  <script src="../js/config.js?v=fix-1222"></script>
   <script src="../js/secure-access.js?v=ownership-1"></script>
-  <script src="../js/db.js?v=fix-1221"></script>
+  <script src="../js/db.js?v=fix-1222"></script>
   <script src="../js/api.js?v=b3-1220"></script>
   <script>
     function showActivationStatus(title, message) {
@@ -113,6 +130,80 @@ window.SYSTEM = "customer";
     const activationConfirmation = document.getElementById("act-pass2");
     for (const field of [activationPassword, activationConfirmation]) {
       field.addEventListener("input", () => validatePasswordConfirmation(activationPassword, activationConfirmation));
+    }
+
+    // Step 2 of registration: verify the mobile number by SMS before opening the account.
+    var registrationPassword = "";
+    var registrationAttached = 0;
+    var registrationPhone = "";
+
+    function registrationDone() {
+      registrationPassword = "";
+      document.getElementById("mobile-step").hidden = true;
+      showActivationStatus("Account registered.", registrationAttached
+        ? registrationAttached + " application(s) with this Gmail are now in your account."
+        : "You can now open your Customer Account.");
+      var login = document.querySelector("#already-active-box a");
+      login.href = "customer.html";
+      login.textContent = "Open My Account";
+    }
+
+    function mobileStepUnavailable(message) {
+      document.getElementById("reg-phone-status").textContent = message || "";
+      document.getElementById("reg-phone-help").hidden = false;
+      document.getElementById("reg-phone-skip").hidden = false;
+    }
+
+    function showMobileStep() {
+      document.getElementById("mobile-step").hidden = false;
+      if (!window.PIGEM_CONFIG || !window.PIGEM_CONFIG.PHONE_AUTH_ENABLED) mobileStepUnavailable("");
+      document.getElementById("reg-phone").focus();
+    }
+
+    async function registrationRequest(path, payload) {
+      var token = await dbGetToken();
+      if (!token) throw new Error("Your session ended. Sign in and verify your mobile in Settings.");
+      return pigemRequest(path, {method: "POST", body: JSON.stringify(payload),
+        headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"}});
+    }
+
+    async function sendRegistrationPhoneCode() {
+      var status = document.getElementById("reg-phone-status");
+      var button = document.getElementById("reg-phone-send");
+      var phone = document.getElementById("reg-phone").value.replace(/[ ()-]/g, "");
+      if (/^09[0-9]{9}$/.test(phone)) phone = "+63" + phone.slice(1);
+      if (/^639[0-9]{9}$/.test(phone)) phone = "+" + phone;
+      if (!/^\+639[0-9]{9}$/.test(phone)) {
+        status.textContent = "Enter a Philippine mobile number, for example 09171234567.";
+        return;
+      }
+      button.disabled = true;
+      try {
+        await registrationRequest("communication/phone/change", {phone: phone, password: registrationPassword});
+        registrationPhone = phone;
+        document.getElementById("reg-phone-code-box").hidden = false;
+        status.textContent = "We sent an SMS code to your mobile number.";
+      } catch (error) {
+        if (error.status === 503 || error.status >= 500) mobileStepUnavailable(error.message);
+        else status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function confirmRegistrationPhone() {
+      var status = document.getElementById("reg-phone-status");
+      var code = document.getElementById("reg-phone-code").value.trim();
+      if (!registrationPhone || !/^[0-9]{6,10}$/.test(code)) {
+        status.textContent = "Enter the full SMS code.";
+        return;
+      }
+      var result = await supabaseClient.auth.verifyOtp({phone: registrationPhone, token: code, type: "phone_change"});
+      if (result.error) {
+        status.textContent = "The code could not be verified. Check the code or send a new one.";
+        return;
+      }
+      registrationDone();
     }
 
     async function submitActivation(event) {
@@ -164,14 +255,12 @@ window.SYSTEM = "customer";
           body: JSON.stringify({username, agree_offers: document.getElementById("act-offers").checked})
         });
         if (activatedUser) {
+          registrationPassword = pass;
+          registrationAttached = activatedUser.attached || 0;
           document.getElementById("activate-form").reset();
+          document.getElementById("activate-form").hidden = true;
           history.replaceState(null, "", window.location.pathname);
-          showActivationStatus("Account registered.", activatedUser.attached
-            ? activatedUser.attached + " application(s) with this Gmail are now in your account."
-            : "You can now open your Customer Account.");
-          var login = document.querySelector("#already-active-box a");
-          login.href = "customer.html";
-          login.textContent = "Open My Account";
+          showMobileStep();
         }
       } catch (err) {
         var errMsg = err.message || "Could not activate account.";

@@ -89,7 +89,6 @@ function clearApplicationHandoffEditor() {
     else field.value = "";
   });
   document.getElementById("agree_sub").checked = false;
-  document.getElementById("agree_tu").checked = false;
   document.getElementById("email-otp-inline-status").textContent = "";
   document.getElementById("email-otp-inline-status").style.display = "none";
   selectedIdChecks = { front: null, back: null };

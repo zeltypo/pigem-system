@@ -31,3 +31,5 @@ Thumbs.db
 *.log
 
 # /docs is NOT ignored on purpose: study guides are pushed so you can read them on any device
+# The manuscript PDFs in /docs are large and stay on this laptop
+/docs/*.pdf

@@ -9,18 +9,17 @@ function customerChannelSettings() {
     '<input id="customer-email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>' +
     '<button class="btn btn-outline mt" type="submit">Verify Email</button></form>' +
     '<p id="customer-email-feedback" role="status"></p>' +
-    '<p class="small muted">Your recovery phone is separate from the contact number on an application.</p><p id="customer-phone-state" role="status"></p>' +
-    '<div id="customer-phone-controls" hidden><label for="customer-recovery-phone">Recovery phone</label><input id="customer-recovery-phone" type="tel" autocomplete="tel">' +
+    '<p class="small muted">Your verified mobile receives SMS and can recover your account. It is separate from the contact number on an application.</p><p id="customer-phone-state" role="status"></p>' +
+    '<div id="customer-phone-controls" hidden><label for="customer-recovery-phone">Verified mobile number</label><input id="customer-recovery-phone" type="tel" autocomplete="tel">' +
     '<label for="customer-phone-password">Current password</label><input id="customer-phone-password" type="password" autocomplete="current-password">' +
     '<button type="button" class="btn btn-outline mt" onclick="requestCustomerPhone()">Send verification code</button>' +
     '<div id="customer-phone-verification" class="mt" hidden><label for="customer-phone-code">SMS verification code</label>' +
     '<input id="customer-phone-code" inputmode="numeric" maxlength="10" autocomplete="one-time-code">' +
     '<button type="button" class="btn btn-outline mt" onclick="confirmCustomerPhone()">Verify phone</button></div></div>' +
-    '<h3 class="preference-heading">Notification choices</h3>' +
-    '<label class="check"><input type="checkbox" id="customer-email-updates"> Optional email updates</label>' +
-    '<label class="check"><input type="checkbox" id="customer-sms-updates" disabled> Optional SMS updates</label>' +
+    '<h3 class="preference-heading">Notifications</h3>' +
+    '<p class="small">Gmail: every notice about your account and applications, and PIGEM announcements.</p>' +
+    '<p class="small">SMS to your verified mobile: verification codes, correction requests, and the final result of an application.</p>' +
     '<label class="check"><input type="checkbox" id="customer-offers"> Send me PIGEM offers and promos</label>' +
-    '<p class="small muted">Account security messages remain enabled.</p>' +
     '<button type="button" class="btn btn-primary" onclick="saveCustomerChannels()">Save preferences</button></section>';
 }
 
@@ -39,13 +38,9 @@ async function loadCustomerChannels() {
   document.getElementById("customer-phone-controls").hidden = !phoneEnabled;
   try {
     const options = await securedContent("communication/preferences");
-    document.getElementById("customer-email-updates").checked = options.email;
     document.getElementById("customer-offers").checked = Boolean(options.offers);
-    const sms = document.getElementById("customer-sms-updates");
-    sms.checked = options.sms;
-    sms.disabled = !options.phone || !window.PIGEM_CONFIG.SMS_UPDATES_ENABLED;
     state.textContent = options.phone ? "Verified mobile ending in " + options.phone.slice(-4) + "." :
-      phoneEnabled ? "No verified recovery phone." : "Mobile recovery is currently unavailable.";
+      "No verified mobile yet. Verify one below to receive SMS.";
   } catch (error) {
     state.textContent = error.message;
   }
@@ -158,8 +153,8 @@ async function confirmCustomerPhone() {
 async function saveCustomerChannels() {
   const state = document.getElementById("customer-phone-state");
   try {
-    await securedContent("communication/preferences", {email: document.getElementById("customer-email-updates").checked,
-      sms: document.getElementById("customer-sms-updates").checked,
+    // Gmail and SMS are always on; only the offers choice is saved.
+    await securedContent("communication/preferences", {email: true, sms: true,
       offers: document.getElementById("customer-offers").checked});
     await loadCustomerChannels();
     state.append(" Preferences saved.");

@@ -2,7 +2,7 @@
 // Input: the saved findings object made by api/screening_queue.py (or the same shape built in agent.js):
 //   triage, queueSummary, finalRecommendation, aiFindings, fields[{label, status, note}],
 //   nlpValidation{age_eligible, age_note, is_expired, expiry_note, id_format_valid, id_format_note},
-//   stages.photoPreparation{front, back}.
+//   stages.decision (auto_correction, read_original, enhance, new_photo_needed), stages.photoPreparation{front, back}.
 // The field statuses are the same words as in api/comparison.py ("difference" = mismatch).
 
 const SCREENING_VERDICTS = {
@@ -27,7 +27,16 @@ const PHOTO_CLEANUP_WORDS = {
   contrast: "contrast raised",
   rotate_90: "turned upright (90°)",
   rotate_180: "turned upright (180°)",
-  rotate_270: "turned upright (270°)"
+  rotate_270: "turned upright (270°)",
+  sharpen: "sharpened"
+};
+
+// The decision after the full application check (step 2 of the screening).
+const SCREENING_DECISIONS = {
+  auto_correction: "Returned to the customer: a photo is not an ID",
+  read_original: "Photos are clear: read as they are, no cleanup needed",
+  enhance: "Photos enhanced before reading",
+  new_photo_needed: "New photo needed: ask the customer for a clear photo (minor rejection)"
 };
 
 function screeningPill(tone, text, title) {
@@ -52,7 +61,9 @@ function renderScreeningCard(result, fallbackAdvice) {
   const findings = (result.aiFindings && result.aiFindings.length ? result.aiFindings : result.photoIssues) || [];
   const fields = (result.fields || []);
   const nlp = result.nlpValidation || {};
-  const cleanup = describePhotoCleanup(result.stages && result.stages.photoPreparation);
+  const decision = SCREENING_DECISIONS[(result.stages || {}).decision];
+  const cleanup = (decision ? ["Decision: " + decision] : [])
+    .concat((result.stages || {}).decision === "enhance" || !decision ? describePhotoCleanup(result.stages && result.stages.photoPreparation) : []);
 
   const checks = [];
   if (nlp.age_eligible != null) {
@@ -81,7 +92,7 @@ function renderScreeningCard(result, fallbackAdvice) {
           '<td class="screen-note">' + escapeHtml(field.note || (field.found ? "ID reads: " + field.found : "")) + "</td></tr>";
       }).join("") + "</tbody></table></div>" : "") +
     (checks.length ? '<div class="screen-section"><h4>Checks</h4><div class="screen-pills">' + checks.join("") + "</div></div>" : "") +
-    (cleanup.length ? '<div class="screen-section"><h4>Photo cleanup</h4><p>' + cleanup.map(escapeHtml).join("<br>") + "</p></div>" : "") +
+    (cleanup.length ? '<div class="screen-section"><h4>Photo decision and cleanup</h4><p>' + cleanup.map(escapeHtml).join("<br>") + "</p></div>" : "") +
     '<p class="screen-foot">Preliminary result. You make the decision after looking at the original ID photos.</p>' +
   "</div>";
 }
