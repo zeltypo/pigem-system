@@ -51,7 +51,8 @@ def request(method, path, *, payload=None, params=None, idempotency_key=None, ho
     if idempotency_key:
         headers["Idempotency-Key"] = identifier(idempotency_key)
     try:
-        with httpx.Client(timeout=httpx.Timeout(1.0 if hook else 5.0, connect=0.7 if hook else 2.5),
+        # The Supabase SMS hook must answer within 5 seconds, so its single Textbee call gets 2.5 s.
+        with httpx.Client(timeout=httpx.Timeout(2.5 if hook else 5.0, connect=1.5 if hook else 2.5),
                           follow_redirects=False, transport=httpx.HTTPTransport(retries=0)) as client:
             response = client.request(method, BASE + path, headers=headers, json=payload, params=params)
     except httpx.TimeoutException:
@@ -125,12 +126,14 @@ def device(*, hook=False):
     sims = sim_info.get("sims")
     sim = next((entry for entry in sims if isinstance(entry, dict) and entry.get("simSlotIndex") == slot), None) if isinstance(sims, list) else None
     level = battery.get("percentage")
+    # The app reports a heartbeat only every so often (often 30 minutes), and Textbee pushes each SMS
+    # to the phone, so only a silence of more than 2 hours (Textbee's own offline alert) counts.
+    # An app that does not report its SIMs is not a problem.
     reason = ("device_disabled" if not data["enabled"] else
               "heartbeat_unknown" if age is None or age < -60 else
-              "heartbeat_stale" if age > 900 else
+              "heartbeat_stale" if age > 7200 else
               "device_offline" if network.get("networkType") == "none" else
-              "sim_slot_empty" if isinstance(sims, list) and sim is None else
-              "sim_slot_unknown" if sim is None else None)
+              "sim_slot_empty" if isinstance(sims, list) and sims and sim is None else None)
     connection = network.get("networkType")
     return {"enabled": data["enabled"], "heartbeat": seen.isoformat() if seen else None,
             "connection": connection if connection in ("wifi", "cellular", "none") else None,
@@ -143,9 +146,12 @@ def send(number, message, *, send_key, hook=False):
     _, device_id, slot, _, _ = settings()
     if not re.fullmatch(r"\+639[0-9]{9}", number):
         raise GatewayError("invalid_recipient")
-    gateway = device(hook=hook)
-    if gateway["reason"]:
-        raise GatewayError(gateway["reason"])
+    # Textbee refuses only a disabled device; an offline phone gets the SMS when it reconnects.
+    # The verification-code hook skips this check to stay inside its 5-second limit.
+    if not hook:
+        gateway = device()
+        if gateway["reason"] in ("device_disabled", "sim_slot_empty"):
+            raise GatewayError(gateway["reason"])
     data = request("POST", "/gateway/send-sms", payload={
         "message": message, "recipients": [number], "deviceId": device_id, "simSlotIndex": slot,
     }, idempotency_key=send_key, hook=hook)

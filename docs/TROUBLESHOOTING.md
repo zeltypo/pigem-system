@@ -145,10 +145,15 @@ SMS is not optional: the customer verifies a mobile number when registering, and
    - `PIGEM_PHONE_AUTH_ENABLED` = `1`
    - `TEXTBEE_API_KEY` and `TEXTBEE_DEVICE_ID` from the Textbee dashboard
    - `SUPABASE_SEND_SMS_HOOK_SECRET` = the secret from step 3 (starts with `v1,whsec_`)
-3. **Supabase → Authentication → Hooks → Send SMS hook:** type HTTPS, URL `https://pigem-seven.vercel.app/api/auth/send-sms`, generate the secret, copy it into Vercel (step 2), and enable the hook.
-4. **Supabase → Authentication → Sign In / Providers → Phone:** enabled.
-5. Vercel → Deployments → latest Production → **⋯ → Redeploy**.
+3. **Supabase → Authentication → Hooks → Send SMS hook:** type HTTPS, URL `https://pigem-seven.vercel.app/api/auth/send-sms`, generate the secret, copy it into Vercel (step 2), and enable the hook. Do this **before** step 4: with the hook on, Supabase sends every SMS code through PIGEM and Textbee, not through Twilio or another provider.
+4. **Supabase → Authentication → Sign In / Providers → Phone:** turn it on and save.
+   - Set **SMS OTP Expiry** to `300` (5 minutes) so the customer has time to type the code. Keep the OTP length at 6.
+   - If the page still asks for SMS provider details even though the hook is on, choose any provider, type `pigem` in its fields and save. The hook is used instead, so these values are never used.
+5. Vercel → Deployments → latest Production → **⋯ → Redeploy** (new environment variables only work after a redeploy).
 6. Run Step 0: the Textbee line says `Phone online`.
+7. Quick test: sign in as a customer → Settings → enter a mobile → **Send SMS code**. The code arrives within about a minute and **Verify** accepts it. Admin → APIs → SMS panel shows the message in today's count.
+
+**Good to know:** the gateway phone does not need to be on the screen. Textbee wakes it with a push message. The app reports its status (heartbeat) only every so often, so "last seen" can be up to about an hour old; PIGEM warns only after 2 hours without a report.
 
 **If the code does not arrive:** check section 1 (limit, load, signal). Admin → APIs → SMS panel shows the count for today and the gateway status. A customer who cannot get the code during registration sees the PIGEM hotline and support Gmail, and can finish later in Settings.
 

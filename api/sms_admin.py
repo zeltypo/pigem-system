@@ -63,7 +63,11 @@ async def send_auth_sms(request: Request):
         payload = json.loads(body)
         account = str(UUID(payload["user"]["id"]))
         code = payload["sms"]["otp"]
-        number = communications.phone_number(payload["user"]["phone"])
+        # A new mobile (registration or Settings) is in sms.phone and user.new_phone;
+        # user.phone still holds the old number (empty for a new customer) until it is verified.
+        user = payload["user"]
+        number = communications.phone_number(
+            (payload.get("sms") or {}).get("phone") or user.get("new_phone") or user.get("phone") or "")
         if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6,10}", code):
             raise ValueError()
     except (ValueError, TypeError, KeyError, HTTPException):
@@ -80,8 +84,14 @@ def deliver_auth_code(event, account, number, code):
             return {}
         if claim != "claimed":
             return hook_error(409, "Mobile authentication request could not be used.")
-        communications.send_textbee("otp-" + key, "otp", number,
-            "PIGEM: Your verification code is " + code + ". Valid for 5 minutes. Do not share it.", hook=True)
+        try:
+            communications.send_textbee("otp-" + key, "otp", number,
+                "PIGEM: Your verification code is " + code + ". Do not share it.", hook=True)
+        except textbee.GatewayError as error:
+            # Textbee answered too slowly: the SMS was most likely accepted, so the customer waits
+            # for it (and can press Send again) instead of seeing an error.
+            if error.reason != "acceptance_unknown":
+                raise
         rpc("pigem_finish_sms_hook", event_key=key)
     except (textbee.GatewayError, HTTPException):
         return hook_error(503, "Mobile authentication is unavailable. Use email recovery where available.")
