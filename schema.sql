@@ -22,6 +22,8 @@ CREATE TABLE public.users (
   agree_offers        BOOLEAN NOT NULL DEFAULT false,
   avatar_url          TEXT,
   intro               TEXT,
+  -- The agent who owns this customer: new applications go straight to this agent.
+  owner_agent_id      TEXT REFERENCES public.users(id) ON DELETE SET NULL,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -31,6 +33,18 @@ CREATE UNIQUE INDEX idx_users_single_admin ON public.users (role) WHERE role = '
 CREATE INDEX idx_users_role ON public.users (role);
 
 
+-- Internet service providers (ISP slots). Each plan and application form belongs to one ISP.
+CREATE TABLE public.isps (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  logo_path   TEXT,
+  description TEXT DEFAULT '',
+  active      BOOLEAN NOT NULL DEFAULT true,
+  created_at  TIMESTAMPTZ DEFAULT now()
+);
+INSERT INTO public.isps (id, name, description) VALUES ('redfiber', 'RedFiber', 'Fiber internet for your home');
+
+
 CREATE TABLE public.plans (
   id       TEXT PRIMARY KEY,
   name     TEXT NOT NULL,
@@ -38,7 +52,8 @@ CREATE TABLE public.plans (
   price    NUMERIC(10, 2) NOT NULL,   -- Monthly price in PHP (e.g., 1000.00)
   tag      TEXT DEFAULT 'Fiber for your home',
   featured BOOLEAN NOT NULL DEFAULT false,
-  active   BOOLEAN NOT NULL DEFAULT true
+  active   BOOLEAN NOT NULL DEFAULT true,
+  isp_id   TEXT NOT NULL DEFAULT 'redfiber' REFERENCES public.isps(id)
 );
 
 
@@ -762,6 +777,12 @@ GRANT EXECUTE ON FUNCTION public.pigem_activate_admin(text,text,text) TO authent
 
 -- Browser access is limited to public content and records allowed by role.
 CREATE POLICY public_read ON public.plans FOR SELECT TO anon, authenticated USING (true);
+-- ISPs: the browser may read active ISPs; only FastAPI (service role) may change them.
+ALTER TABLE public.isps ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.isps FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.isps TO anon, authenticated;
+GRANT ALL ON public.isps TO service_role;
+CREATE POLICY public_read_isps ON public.isps FOR SELECT TO anon, authenticated USING (active);
 CREATE POLICY public_read ON public.website_content FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY public_system_settings ON public.system_settings FOR SELECT TO anon, authenticated USING (id = 'main');
 GRANT SELECT ON public.plans, public.system_settings TO anon, authenticated;
@@ -783,25 +804,11 @@ $$;
 REVOKE ALL ON FUNCTION public.pigem_current_profile_id() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_current_profile_id() TO authenticated;
 
-DROP POLICY IF EXISTS manage_public_content ON public.website_content;
-CREATE POLICY manage_public_content ON public.website_content FOR ALL TO authenticated
-USING (
-  id = 'main'
-  AND (SELECT public.pigem_current_role()) = 'manager'
-  AND (locked IS NOT TRUE OR locked_by = (SELECT public.pigem_current_profile_id()))
-)
-WITH CHECK (
-  id = 'main'
-  AND (SELECT public.pigem_current_role()) = 'manager'
-  AND (locked IS NOT TRUE OR locked_by = (SELECT public.pigem_current_profile_id()))
-);
-CREATE POLICY manage_public_plans ON public.plans FOR ALL TO authenticated
-USING ((SELECT public.pigem_current_role()) = 'manager')
-WITH CHECK ((SELECT public.pigem_current_role()) = 'manager');
+-- Website content and plans are changed only through FastAPI (service role), never by the browser.
 CREATE POLICY manage_system_settings ON public.system_settings FOR ALL TO authenticated
 USING (id = 'main' AND (SELECT public.pigem_current_role()) = 'admin')
 WITH CHECK (id = 'main' AND (SELECT public.pigem_current_role()) = 'admin');
-GRANT INSERT, UPDATE ON public.plans, public.system_settings TO authenticated;
+GRANT INSERT, UPDATE ON public.system_settings TO authenticated;
 
 CREATE FUNCTION public.pigem_can_read_application(owner_id text, referral_id text, assignment text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
@@ -846,7 +853,12 @@ BEGIN
     AND (nullif(btrim(a.assigned_agent), '') IS NULL
          OR public.pigem_can_read_application(a.customer_id, a.agent_id, a.assigned_agent))
     AND coalesce(a.screening->>'background_state', '') NOT IN ('queued', 'running');
-  RETURN FOUND;
+  IF NOT FOUND THEN RETURN false; END IF;
+  -- The first agent who claims a customer's application becomes that customer's owner.
+  UPDATE public.users SET owner_agent_id = actor->>'id'
+  WHERE owner_agent_id IS NULL
+    AND id = (SELECT customer_id FROM public.applications WHERE id = application_key);
+  RETURN true;
 END
 $$;
 REVOKE ALL ON FUNCTION public.pigem_claim_application(text) FROM PUBLIC, anon, authenticated;
@@ -1461,6 +1473,7 @@ CREATE TABLE public.application_form_versions (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','published','archived')),
   definition jsonb NOT NULL CHECK (jsonb_typeof(definition)='object'),
+  isp_id text NOT NULL DEFAULT 'redfiber' REFERENCES public.isps(id),
   created_by text REFERENCES public.users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -1541,6 +1554,14 @@ BEGIN
       AND content->>'type' IN ('scheduled_maintenance','emergency_maintenance') FOR UPDATE;
     IF NOT FOUND THEN RETURN false; END IF;
     UPDATE public.system_settings SET maintenance_mode=true, maintenance_announcement_id=item WHERE id='main';
+    -- Tell the other staff (not the person who turned it on) that maintenance started.
+    INSERT INTO public.notifications(user_id,role,title,message,event_key)
+      SELECT id, role, 'Maintenance mode is on',
+        'New applications are paused while PIGEM is under maintenance.',
+        concat('maintenance:',(now() AT TIME ZONE 'Asia/Manila')::date,':',id)
+      FROM public.users
+      WHERE role IN ('agent','manager','admin') AND active AND id IS DISTINCT FROM actor->>'id'
+      ON CONFLICT(event_key) DO NOTHING;
   ELSIF action='end_maintenance' AND actor->>'role'='admin' THEN
     UPDATE public.system_settings SET maintenance_mode=false, maintenance_announcement_id=NULL WHERE id='main';
   ELSE RETURN false;
@@ -1586,6 +1607,8 @@ DECLARE title_text text; body_text text; event_type text := NEW.status;
 BEGIN
   IF NEW.customer_id IS NULL THEN RETURN NEW; END IF;
   IF TG_OP='INSERT' THEN
+    -- "Received" notice even when the application went straight to the customer's owner agent.
+    event_type := 'Pending Review';
     title_text := 'Application Received';
     body_text := 'Your application was received. Sign in to check its status.';
   ELSIF OLD.status='Rejected' AND OLD.corrected_copy IS DISTINCT FROM NEW.corrected_copy THEN
@@ -2799,6 +2822,12 @@ BEGIN
   ELSIF NEW.event_key LIKE 'sms-low:%' AND NEW.role='admin' THEN
     INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,'SMS Low')
       ON CONFLICT DO NOTHING;
+  ELSIF NEW.event_key LIKE 'announcement:%' AND NEW.role='customer' THEN
+    INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,'Announcement')
+      ON CONFLICT DO NOTHING;
+  ELSIF NEW.event_key LIKE 'offer:%' AND NEW.role='customer' THEN
+    INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,'Offer')
+      ON CONFLICT DO NOTHING;
   END IF;
   RETURN NEW;
 END $$;
@@ -2962,6 +2991,8 @@ DECLARE
   saved jsonb;
   reference text := 'PIGEM-' || upper(replace(gen_random_uuid()::text, '-', ''));
   form public.applications := jsonb_populate_record(NULL::public.applications, details);
+  owner_id text;
+  owner_username text;
 BEGIN
   SELECT lower(email) INTO account_email FROM auth.users
   WHERE id = auth_user AND email_confirmed_at IS NOT NULL AND is_anonymous IS NOT TRUE;
@@ -2977,6 +3008,13 @@ BEGIN
   FROM pigem_private.account_bindings b JOIN public.users u ON u.id = b.profile_id
   WHERE b.auth_user_id = auth_user AND u.role = 'customer' AND u.active AND u.activated;
   profile_activated := profile_key IS NOT NULL;
+  -- A customer who already has an owner agent (and no referral link this time) goes straight to
+  -- that agent, as long as the agent account is still active. Otherwise: public queue.
+  IF profile_key IS NOT NULL AND coalesce(form.agent_link_code, '') = '' THEN
+    SELECT agent.id, agent.username INTO owner_id, owner_username
+    FROM public.users customer JOIN public.users agent ON agent.id = customer.owner_agent_id
+    WHERE customer.id = profile_key AND agent.role = 'agent' AND agent.active;
+  END IF;
   contact_email := CASE WHEN profile_activated AND lower(form.email) ~ '^[a-z0-9.]+@gmail[.]com$'
     THEN lower(form.email) ELSE account_email END;
   IF contact_email LIKE '%@customer.pigem.invalid' THEN
@@ -3001,7 +3039,7 @@ BEGIN
     birth_date, phone, phone_alt, email, house_no, house_suffix, unit_no, unit_type, floor_no, building_name,
     street, subdivision, barangay, city, province, landmark, address_line, lat, lng, id_type, id_number,
     id_front_path, id_back_path, id_image_url, id_back_image_url, remarks, agree_tu, original_copy, original_submission,
-    plan_id, plan_name, customer_name
+    plan_id, plan_name, customer_name, agent_id, assigned_agent, status
   ) VALUES (
     reference, reference, profile_key, form.agent_link_code, form.plan, form.first_name, form.middle_name, form.last_name,
     concat_ws(' ', form.first_name, nullif(nullif(form.middle_name, 'N/A'), ''), form.last_name),
@@ -3011,7 +3049,9 @@ BEGIN
     coalesce(form.agree_tu, false), details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key),
     details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key,'email',contact_email),
     form.plan, (SELECT name FROM public.plans WHERE id=form.plan),
-    concat_ws(' ', form.first_name, nullif(nullif(form.middle_name, 'N/A'), ''), form.last_name)
+    concat_ws(' ', form.first_name, nullif(nullif(form.middle_name, 'N/A'), ''), form.last_name),
+    owner_id, '@' || owner_username,
+    CASE WHEN owner_id IS NOT NULL THEN 'Under Agent Review' ELSE 'Pending Review' END
   ) RETURNING id INTO app_key;
   INSERT INTO pigem_private.document_bindings VALUES (front_key, app_key);
   IF back_key IS NOT NULL THEN INSERT INTO pigem_private.document_bindings VALUES (back_key, app_key); END IF;
@@ -3480,6 +3520,12 @@ BEGIN
   UPDATE public.applications SET customer_id = profile_key
   WHERE customer_id IS NULL AND lower(email) = account_email;
   GET DIAGNOSTICS attached = ROW_COUNT;
+  -- The agent of the customer's oldest referred application becomes the owner (only if none yet).
+  UPDATE public.users SET owner_agent_id = (
+    SELECT agent_id FROM public.applications
+    WHERE customer_id = profile_key AND agent_id IS NOT NULL
+    ORDER BY created_at LIMIT 1)
+  WHERE id = profile_key AND owner_agent_id IS NULL;
   RETURN attached;
 END $$;
 
@@ -3526,5 +3572,120 @@ REVOKE ALL ON FUNCTION public.pigem_attach_applications(uuid), public.pigem_clai
   public.pigem_finish_ownership_email(text,integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_attach_applications(uuid), public.pigem_claim_ownership_email(),
   public.pigem_finish_ownership_email(text,integer) TO service_role;
+
+-- ===== Batch A3a: business rules =====
+-- These functions are called by FastAPI with the service role, so auth.uid() is empty there.
+-- That is why they take auth_user as a parameter, like pigem_set_control.
+
+-- The assigned agent (or a Manager/Admin) hands an application over to another active agent.
+CREATE FUNCTION public.pigem_hand_over_application(auth_user uuid, app_id text, target_username text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  actor jsonb := public.pigem_actor(auth_user);
+  target public.users;
+  reference text;
+BEGIN
+  SELECT * INTO target FROM public.users
+  WHERE lower(username) = lower(ltrim(btrim(target_username), '@')) AND role = 'agent' AND active;
+  IF NOT FOUND OR actor IS NULL THEN RETURN false; END IF;
+  UPDATE public.applications a
+  SET agent_id = target.id, assigned_agent = '@' || target.username, updated_at = now()
+  WHERE a.id = app_id AND a.status IN ('Pending Review','Under Agent Review')
+    AND (actor->>'role' IN ('manager','admin')
+      OR (actor->>'role' = 'agent' AND (a.agent_id = actor->>'id'
+          OR lower(ltrim(btrim(a.assigned_agent), '@')) = lower(actor->>'username'))))
+  RETURNING a.ref_no INTO reference;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
+  VALUES (target.id, 'agent', 'Application handed over to you (' || reference || ')',
+    'An application was handed over to you. Open your queue to review it.',
+    'tab-queue', app_id, concat('handover:', app_id, ':', txid_current()))
+  ON CONFLICT(event_key) DO NOTHING;
+  RETURN true;
+END $$;
+
+-- The invited person declines an agent registration link. Managers get an in-app notice.
+CREATE FUNCTION public.pigem_decline_invitation(invitation_code text, reason text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE invited text;
+BEGIN
+  UPDATE public.agent_links
+  SET invite_status = 'declined', active = false, decline_reason = reason, note = 'Declined'
+  WHERE code = invitation_code AND link_type = 'invitation' AND invite_status = 'pending'
+  RETURNING invited_email INTO invited;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO public.notifications(role,title,message,target_tab)
+  VALUES ('manager', 'An agent invitation was declined', invited || ' - ' || reason, 'tab-agents');
+  RETURN true;
+END $$;
+
+-- Website editing is allowed only while an announcement is published or scheduled and not over.
+CREATE FUNCTION public.pigem_cms_unlocked() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT EXISTS (SELECT 1 FROM public.site_announcements
+                 WHERE state IN ('published','scheduled') AND now() < ends_at)
+$$;
+
+-- Title, text and Gmail address for one customer notice (announcement or offer email).
+-- No email when the customer turned email updates off or has no confirmed Gmail.
+CREATE FUNCTION public.pigem_customer_notice_email(note_id bigint) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT jsonb_build_object('title', n.title, 'message', n.message, 'email', identity.email)
+  FROM public.notifications n
+  JOIN public.users u ON u.id = n.user_id
+  JOIN pigem_private.account_bindings b ON b.profile_id = u.id
+  JOIN auth.users identity ON identity.id = b.auth_user_id
+  LEFT JOIN pigem_private.notification_preferences p ON p.profile_id = u.id
+  WHERE n.id = note_id AND u.role = 'customer' AND u.active
+    AND identity.email_confirmed_at IS NOT NULL AND identity.is_anonymous IS NOT TRUE
+    AND identity.email NOT LIKE '%@customer.pigem.invalid'
+    AND coalesce(p.email_updates, true)
+$$;
+
+-- Offers: written by Managers/Admin, sent to customers who agreed to receive offers.
+CREATE TABLE public.offers (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  headline     text NOT NULL,
+  body         text NOT NULL,
+  state        text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','published')),
+  created_by   text REFERENCES public.users(id),
+  created_at   timestamptz DEFAULT now(),
+  published_at timestamptz
+);
+ALTER TABLE public.offers ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.offers FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.offers TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.offers_id_seq TO service_role;
+
+-- Publishes draft offers. One in-app notice per offer and customer; the outbox emails it.
+-- Returns how many customers receive the offers.
+CREATE FUNCTION public.pigem_publish_offers(auth_user uuid, offer_ids bigint[])
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE actor jsonb := public.pigem_actor(auth_user);
+BEGIN
+  IF coalesce(actor->>'role', '') NOT IN ('manager','admin') THEN
+    RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501';
+  END IF;
+  WITH published AS (
+    UPDATE public.offers SET state = 'published', published_at = now()
+    WHERE id = ANY(offer_ids) AND state = 'draft'
+    RETURNING id, headline, body
+  )
+  INSERT INTO public.notifications(user_id,role,title,message,event_key)
+  SELECT u.id, 'customer', o.headline, o.body, concat('offer:', o.id, ':', u.id)
+  FROM published o CROSS JOIN public.users u
+  WHERE u.role = 'customer' AND u.active AND u.agree_offers
+  ON CONFLICT(event_key) DO NOTHING;
+  RETURN (SELECT count(*) FROM public.users WHERE role = 'customer' AND active AND agree_offers);
+END $$;
+
+REVOKE ALL ON FUNCTION public.pigem_hand_over_application(uuid,text,text),
+  public.pigem_decline_invitation(text,text), public.pigem_cms_unlocked(),
+  public.pigem_customer_notice_email(bigint), public.pigem_publish_offers(uuid,bigint[])
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_hand_over_application(uuid,text,text),
+  public.pigem_decline_invitation(text,text), public.pigem_cms_unlocked(),
+  public.pigem_customer_notice_email(bigint), public.pigem_publish_offers(uuid,bigint[])
+  TO service_role;
 
 COMMIT;

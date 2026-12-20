@@ -112,6 +112,10 @@ class NotificationWorker:
             return result.get("sent", False)
         if event_type == "SMS Low":
             return communications.deliver_admin_alert(work["note_id"])
+        if event_type == "Announcement":
+            return communications.deliver_customer_notice(work["note_id"], "Visit PIGEM", "index.html")
+        if event_type == "Offer":
+            return communications.deliver_customer_notice(work["note_id"], "Open my PIGEM account", "login.html")
         print(f"notification job={work['note_id']} event={event_type} no_external_channel", flush=True)
         return False
 

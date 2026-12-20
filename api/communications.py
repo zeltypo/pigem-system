@@ -166,6 +166,16 @@ def deliver_admin_alert(note):
                                internal=True)
 
 
+def deliver_customer_notice(note, button_label, page):
+    """Email a customer the text of an in-app announcement or offer."""
+    notice = rpc("pigem_customer_notice_email", note_id=note)
+    if not notice or not notice.get("email"):
+        return False
+    return send_recorded_email(note, to=notice["email"], subject="PIGEM - " + notice["title"],
+                               message=notice["message"], button_label=button_label,
+                               button_url=portal_url(page))
+
+
 def send_ownership_email(work):
     """Email for an application with no owner yet: step 1 = received, steps 2-3 = reminders."""
     reference = masked_reference(work.get("reference") or "")

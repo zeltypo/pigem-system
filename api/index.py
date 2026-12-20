@@ -33,6 +33,7 @@ import access
 import applications
 import communications
 import site_content
+import offers
 import sms_admin
 import verified_contacts
 import selftest
@@ -40,6 +41,7 @@ import selftest
 app = FastAPI(title="PIGEM Cloud IDP Screening & Notification API")
 app.include_router(phone_transfer.router)
 app.include_router(site_content.router)
+app.include_router(offers.router)
 app.include_router(communications.router)
 app.include_router(sms_admin.router)
 app.include_router(verified_contacts.router)
@@ -126,6 +128,34 @@ class InvitationCompleteRequest(BaseModel):
     username: str = Field(pattern=r"^[A-Za-z0-9_.]{3,30}$")
 
 
+class InvitationDeclineRequest(BaseModel):
+    code: str = Field(pattern=r"^INV-[A-Z0-9]{10,}$")
+    reason: str = Field(max_length=60)
+    remark: str = Field(default="", max_length=300)
+
+
+DECLINE_REASONS = ["I am not interested", "Wrong person or email", "I already have an account", "Other"]
+INVITE_STATES = {"pending": "sent", "accepted": "registered"}
+
+
+def _email_invitation(code, email):
+    """Email the one-time agent registration link. Returns True only when the email was sent."""
+    page = communications.portal_url("agent-register.html")
+    if not page or not email:
+        return False
+    try:
+        result = mailer.send(
+            to=email, subject="PIGEM - Agent registration invitation",
+            message="You were invited to join PIGEM as an agent.\n"
+                    "Open the link below to choose your username and finish registering. "
+                    "The link works once and expires in 7 days.\n"
+                    "If this invitation is not for you, you can decline it on the same page.",
+            button_label="Register as a PIGEM agent", button_url=page + "?invite=" + code)
+        return result.get("sent") is True
+    except Exception:
+        return False
+
+
 @app.post("/api/agent/referral-link", status_code=201)
 def create_referral_link(data: ReferralLinkRequest, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
@@ -178,7 +208,7 @@ def create_invitation_link(data: InvitationCreateRequest, request: Request):
     })
     if not result:
         raise HTTPException(409, "Could not create invitation link.")
-    return result
+    return {**result, "emailed": _email_invitation(result.get("code"), email)}
 
 
 @app.post("/api/agent/registration-link/resend")
@@ -189,7 +219,10 @@ def resend_invitation_link(data: InvitationActionRequest, request: Request):
     resent = access.service_json("POST", "/rest/v1/rpc/pigem_resend_invitation", json={"invitation_code": data.code})
     if not resent:
         raise HTTPException(404, "Invitation link not found or not pending.")
-    return {"resent": True}
+    rows = access.service_json("GET", "/rest/v1/agent_links", params={
+        "code": f"eq.{data.code}", "link_type": "eq.invitation", "select": "invited_email", "limit": 1})
+    email = rows[0].get("invited_email") if rows else ""
+    return {"resent": True, "emailed": _email_invitation(data.code, email)}
 
 
 @app.post("/api/agent/registration-link/revoke")
@@ -241,8 +274,29 @@ def list_invitation_links(request: Request, response: Response):
         raise HTTPException(403, "Manager or Admin sign-in required.")
     response.headers["Cache-Control"] = "no-store"
     params = {"link_type": "eq.invitation", "order": "created_at.desc"}
-    rows = access.service_json("GET", "/rest/v1/agent_links", params=params)
-    return {"data": rows or []}
+    rows = access.service_json("GET", "/rest/v1/agent_links", params=params) or []
+    now = datetime.now(timezone.utc)
+    for row in rows:
+        # state for the screen: sent, registered, declined (+ decline_reason), expired or revoked
+        status = row.get("invite_status") or "pending"
+        expires = row.get("expires_at")
+        if status == "pending" and expires and datetime.fromisoformat(expires.replace("Z", "+00:00")) < now:
+            status = "expired"
+        row["state"] = INVITE_STATES.get(status, status)
+    return {"data": rows}
+
+
+@app.post("/api/agent/invitation/decline")
+def decline_invitation(data: InvitationDeclineRequest):
+    """Public: the invited person declines the registration link, with a reason."""
+    if data.reason not in DECLINE_REASONS:
+        raise HTTPException(422, "Choose a reason from the list.")
+    remark = site_content.clean_text(data.remark, 300)
+    reason = data.reason + (": " + remark if remark else "")
+    if not access.service_json("POST", "/rest/v1/rpc/pigem_decline_invitation",
+                               json={"invitation_code": data.code, "reason": reason}):
+        raise HTTPException(404, "Invitation not found or no longer pending.")
+    return {"declined": True}
 
 
 @app.get("/api/agent/referral-attribution")
@@ -498,6 +552,28 @@ def release_application(application_id: str, request: Request, response: Respons
     if not result:
         raise HTTPException(409, "Could not release this application.")
     return {"released": True}
+
+
+class HandOverRequest(BaseModel):
+    username: str = Field(pattern=r"^@?[A-Za-z0-9_.]{3,30}$")
+
+
+@app.post("/api/applications/{application_id}/hand-over")
+def hand_over_application(application_id: str, data: HandOverRequest, request: Request, response: Response):
+    """The assigned agent, or a Manager/Admin, gives the application to another active agent."""
+    user = access.verified_auth_user(request.headers.get("authorization"))
+    actor = access.actor_for_user(user)
+    if actor.role not in {"agent", "manager", "admin"}:
+        raise HTTPException(403, "Staff sign-in required.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
+        raise HTTPException(404, "Application unavailable.")
+    access.application_for(actor, application_id)
+    handed = site_content.rpc("pigem_hand_over_application", auth_user=user["id"],
+                              app_id=application_id, target_username=data.username)
+    response.headers["Cache-Control"] = "no-store"
+    if not handed:
+        raise HTTPException(409, "This application cannot be handed over to that agent.")
+    return {"handed_over": True}
 
 
 @app.post("/api/applications/{application_id}/status")

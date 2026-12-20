@@ -1987,33 +1987,19 @@ async function dbRequestStaffPasswordReset(identifier, note, captcha) {
 
 async function dbSaveLiveWebsiteContent(content) {
   if (IS_DEMO_MODE || !supabaseClient) return { saved: true, localOnly: true };
-  var res = await supabaseClient.from("website_content").upsert({
-    id: "main",
-    data: content,
-    updated_at: new Date().toISOString()
+  // The browser never writes website_content itself: FastAPI saves the draft with the service role.
+  var token = await dbGetToken();
+  if (!token) throw new Error("Sign in to continue.");
+  return pigemRequest("content/website/draft", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ draft_data: content })
   });
-  if (res.error) {
-    throw new Error(res.error.message);
-  }
-  return { saved: true };
 }
 
+// Plans are saved through POST /api/content/plans (manager/admin), not from the browser.
 async function dbSaveLivePlans(plans) {
-  if (IS_DEMO_MODE || !supabaseClient || !Array.isArray(plans)) return;
-  try {
-    for (var i = 0; i < plans.length; i++) {
-      var p = plans[i];
-      await supabaseClient.from("plans").upsert({
-        id: String(p.id),
-        name: p.name,
-        speed: Number(String(p.speed).replace(/[^0-9]/g, "")) || 100,
-        price: Number(p.price) || 1000,
-        tag: p.tag || "Fiber for your home",
-        featured: Boolean(p.featured),
-        active: p.active !== false
-      });
-    }
-  } catch (e) {}
+  return;
 }
 
 async function dbSaveLiveSystemSettings(settings) {

@@ -184,20 +184,33 @@ def public_content():
     promotions = table("site_promotions", select="id,content,plan_id",
                        state="eq.published", starts_at="lte." + now, ends_at="gt." + now,
                        order="display_order.asc,id.desc", limit=20)
-    return {"announcements": announcements, "promotions": promotions,
+    isps = table("isps", select="id,name,logo_path,description", active="eq.true", order="name.asc")
+    plans = table("plans", select="id,name,speed,price,tag,featured,isp_id", active="eq.true", order="price.asc")
+    for isp in isps:
+        isp["plans"] = [plan for plan in plans if plan["isp_id"] == isp["id"]]
+    return {"announcements": announcements, "promotions": promotions, "isps": isps,
             "form": current_form(), "maintenance": rpc("pigem_maintenance_active")}
+
+
+def require_unlocked():
+    """Website editing opens only while an announcement is published or scheduled."""
+    if not rpc("pigem_cms_unlocked"):
+        raise HTTPException(423, "Publish an announcement first to unlock website editing.")
 
 
 @router.get("/website")
 def website_content(request: Request):
     user, actor = staff(request)
     content = table("website_content", select="data,draft_data,locked,locked_by,locked_at", id="eq.main", limit=1)
-    return content[0] if content else {"data": {}, "draft_data": {}, "locked": False, "locked_by": None, "locked_at": None}
+    result = content[0] if content else {"data": {}, "draft_data": {}, "locked": False, "locked_by": None, "locked_at": None}
+    result["unlocked"] = bool(rpc("pigem_cms_unlocked"))
+    return result
 
 
 @router.post("/website/draft")
 def edit_website_draft(payload: dict, request: Request):
     user, actor = staff(request)
+    require_unlocked()
     if not isinstance(payload, dict) or "draft_data" not in payload or not isinstance(payload.get("draft_data"), dict):
         raise HTTPException(422, "Payload must be an object with a 'draft_data' object field.")
     if not rpc("pigem_edit_website_draft", auth_user=user["id"], patch=payload):
@@ -217,6 +230,7 @@ def lock_website(payload: dict, request: Request):
 @router.post("/website/publish")
 def publish_website(request: Request):
     user, actor = staff(request)
+    require_unlocked()
     if not rpc("pigem_publish_website", auth_user=user["id"]):
         raise HTTPException(409, "No draft to publish or content is locked by another user.")
     return {"published": True}
@@ -263,6 +277,8 @@ def change_content(change: ContentChange, request: Request):
         raise HTTPException(422, "Unknown content section.")
     if action in {"start_maintenance", "end_maintenance"} and (kind != "announcements" or actor.role != "admin"):
         raise HTTPException(403, "Only Admin can control application maintenance.")
+    if kind == "forms" and action in {"save", "publish"}:
+        require_unlocked()
     if action in {"start_maintenance", "end_maintenance"} or (kind == "forms" and action == "publish"):
         if not rpc("pigem_set_control", auth_user=user["id"],
                    action="publish_form" if kind == "forms" else action, item=item):
@@ -285,3 +301,55 @@ def change_content(change: ContentChange, request: Request):
     else:
         raise HTTPException(422, "Choose a valid content action.")
     return {"saved": True}
+
+
+def upsert(name, row):
+    """Insert a row, or update it when the id already exists (service role only)."""
+    access.service_json("POST", "/rest/v1/" + name, json=row,
+                        headers_extra={"Prefer": "resolution=merge-duplicates,return=minimal"})
+
+
+@router.get("/isps")
+def list_isps(request: Request):
+    staff(request)
+    return {"isps": table("isps", order="name.asc"),
+            "plans": table("plans", order="isp_id.asc,price.asc")}
+
+
+@router.post("/isps")
+def save_isp(payload: dict, request: Request):
+    staff(request)
+    require_unlocked()
+    isp_id = clean_text(payload.get("id"), 30, True)
+    if not re.fullmatch(r"[a-z0-9-]{2,30}", isp_id):
+        raise HTTPException(422, "Use 2-30 lowercase letters, numbers or dashes for the ISP id.")
+    logo = clean_text(payload.get("logo_path") or "", 200)
+    if logo and not re.fullmatch(r"[A-Za-z0-9_/-]+\.(png|jpg|jpeg|webp|svg)", logo, re.I):
+        raise HTTPException(422, "Choose an uploaded logo image.")
+    active = payload.get("active", True)
+    if type(active) is not bool:
+        raise HTTPException(422, "Active must be true or false.")
+    upsert("isps", {"id": isp_id, "name": clean_text(payload.get("name"), 80, True),
+                    "logo_path": logo or None, "active": active,
+                    "description": clean_text(payload.get("description") or "", 500)})
+    return {"saved": True, "id": isp_id}
+
+
+@router.post("/plans")
+def save_plan(payload: dict, request: Request):
+    staff(request)
+    require_unlocked()
+    plan_id = clean_text(payload.get("id"), 40, True)
+    speed, price = payload.get("speed"), payload.get("price")
+    featured, active = payload.get("featured", False), payload.get("active", True)
+    if (not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", plan_id) or type(speed) is not int or not 1 <= speed <= 100000
+            or type(price) not in (int, float) or not 0 < price <= 1000000
+            or type(featured) is not bool or type(active) is not bool):
+        raise HTTPException(422, "Check the plan id, speed, price and switches.")
+    isp_id = clean_text(payload.get("isp_id") or "redfiber", 30, True)
+    if not re.fullmatch(r"[a-z0-9-]{2,30}", isp_id) or not table("isps", select="id", id="eq." + isp_id, limit=1):
+        raise HTTPException(422, "Choose a registered ISP.")
+    upsert("plans", {"id": plan_id, "name": clean_text(payload.get("name"), 80, True), "speed": speed,
+                     "price": price, "tag": clean_text(payload.get("tag") or "Fiber for your home", 60),
+                     "featured": featured, "active": active, "isp_id": isp_id})
+    return {"saved": True, "id": plan_id}
