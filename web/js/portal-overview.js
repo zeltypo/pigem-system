@@ -168,7 +168,7 @@ function overviewLineChart(target, points, empty, options = {}) {
     '<path class="line-area" d="' + area + '"/><path class="line-path" d="' + path + '"/>' +
     points.map((p, i) => '<circle class="line-point" r="4" cx="' + x(i) + '" cy="' + y(p.value) + '"><title>' +
       escapeHtml(p.label + ": " + p.value) + "</title></circle>" +
-      (points.length <= 12 ? '<text class="line-value" x="' + x(i) + '" y="' + (y(p.value) - 9) + '" text-anchor="middle">' + p.value + "</text>" : "") +
+      (points.length <= 12 && p.value ? '<text class="line-value" x="' + x(i) + '" y="' + (y(p.value) - 9) + '" text-anchor="middle">' + p.value + "</text>" : "") +
       (labelled(i) ? '<text x="' + x(i) + '" y="' + (y(0) + 16) + '" text-anchor="middle">' + escapeHtml(p.label) + "</text>" : "")).join("") +
     (options.xLabel ? '<text class="line-axis-title" x="' + (left + plotW / 2) + '" y="' + (height - 6) + '" text-anchor="middle">' + escapeHtml(options.xLabel) + "</text>" : "") +
     (options.yLabel ? '<text class="line-axis-title" transform="rotate(-90)" x="' + -(top + plotH / 2) + '" y="11" text-anchor="middle">' + escapeHtml(options.yLabel) + "</text>" : "") +

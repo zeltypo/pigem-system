@@ -445,6 +445,22 @@ async function saveMgrOverride(rejection) {
   var agentEmail = document.getElementById("mgr-assign-agent").value;
   var newStatus = rejection ? "Rejected" : document.getElementById("mgr-override-status").value;
   var remarks = rejection ? rejection.reason : document.getElementById("mgr-remarks").value.trim();
+  var inReview = ["Pending Review", "Under Agent Review"];
+  if (!rejection && !agentEmail && inReview.includes(app.status) && inReview.includes(newStatus) &&
+      (app.assigned_agent || app.status === "Under Agent Review")) {
+    // Unassigned: back to the Public Queue as Pending Review, so any agent can claim it.
+    try {
+      await dbManagerReleaseApplication(app.id);
+    } catch (error) {
+      showAlert("Could not release", error.message || "Try again.", "bad");
+      return;
+    }
+    await dbAddLog(getStaffIdentifier(currentManager), "Manager released " + app.reference_no + " to the Public Queue");
+    closeMgrModal();
+    await refreshManagerData();
+    showAlert("Released", "Application " + app.reference_no + " is back in the Public Queue. Any agent can claim it now.");
+    return;
+  }
   if (!canChangeApplicationStatus(app.status, newStatus)) {
     showAlert("Check the current step", "A validator decision can only be recorded after encoding.");
     return;

@@ -637,7 +637,8 @@ button.overview-record { cursor: pointer; }
 .portal-shell.portal-account-open .dash-side :is(button, a):not(.dash-settings):focus:not(:focus-visible) { outline: none; }
 
 /* B1: trend line chart (shared by every portal). */
-.overview-line { width: 100%; }
+/* A <figure> has a 40px side margin by default; without margin: 0 the chart runs past the card. */
+.overview-line { width: 100%; margin: 0; }
 .overview-line svg { display: block; width: 100%; height: auto; overflow: visible; font-size: 11px; }
 .overview-line .line-grid { stroke: var(--line); stroke-width: 1; }
 .overview-line .line-axis { stroke: var(--muted); stroke-width: 1; }
@@ -645,6 +646,8 @@ button.overview-record { cursor: pointer; }
 .overview-line .line-area { fill: var(--accent); opacity: .1; }
 .overview-line .line-point { fill: var(--card); stroke: var(--accent); stroke-width: 2; }
 .overview-line text { fill: var(--muted); font-family: inherit; }
+/* A card-colored outline keeps the line and the points from running through the numbers. */
+.overview-line .line-value { paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
 .overview-line .line-value { fill: var(--text); font-weight: 650; }
 .overview-line .line-axis-title { fill: var(--muted); font-weight: 650; }
 

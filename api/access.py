@@ -203,11 +203,45 @@ def change_auth_password(token, password):
         raise HTTPException(422, "The password could not be changed. Request a new code and use a different password.")
 
 
+DISABLED_ACCOUNT = "This account is disabled. Contact the System Administrator to turn it back on."
+
+
+def _disabled_staff_login(identifier, password):
+    """True when the username belongs to a disabled Agent or Manager AND the password is right.
+    The password is checked first, so a stranger cannot learn which accounts exist."""
+    name = identifier.strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_.]{3,30}", name):
+        return False
+    try:
+        rows = service_json("GET", "/rest/v1/users", params={
+            "select": "id,username", "username": f"ilike.{name}", "role": "in.(agent,manager)",
+            "active": "is.false", "limit": 5})
+        profile = next((row for row in rows or [] if (row.get("username") or "").lower() == name.lower()), None)
+        if not profile:
+            return False
+        auth_id = service_json("POST", "/rest/v1/rpc/pigem_staff_auth_id", json={"profile_key": profile["id"]})
+        login = service_json("GET", f"/auth/v1/admin/users/{auth_id}") if auth_id else None
+        email = (login or {}).get("email")
+        if not email:
+            return False
+        response = auth_request("token", {"email": email, "password": password}, {"grant_type": "password"})
+    except HTTPException:
+        return False
+    if not response.is_success:
+        return False
+    token = response.json().get("access_token")
+    if token:
+        end_auth_sessions(token, "local")
+    return True
+
+
 def sign_in(identifier, portal, password, captcha):
     if verify_recaptcha(captcha).get("verified") is not True:
         raise HTTPException(403, "Complete the security check before signing in.")
     identity = identity_for(identifier, portal)
     if not identity or not identity.get("email"):
+        if portal == "staff" and _disabled_staff_login(identifier, password):
+            raise HTTPException(423, DISABLED_ACCOUNT)
         raise HTTPException(401, "Invalid sign-in details.")
     response = auth_request("token", {
         "email": identity["email"], "password": password,

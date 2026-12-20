@@ -358,6 +358,16 @@ async function handleLogin(event) {
     btn.textContent = oldText;
 
     var banner = document.getElementById("login-attempt-banner");
+    if (err.status === 423) {
+      // A disabled account with the right password: not a failed attempt.
+      if (typeof setFieldError === "function") setFieldError("password", err.message);
+      if (banner) {
+        banner.hidden = false;
+        banner.innerHTML = "<b>Account disabled:</b> " + escapeHtml(err.message) +
+          "<br><span class='small'>Contact System Admin: Tel (046) 458-0908 | Hotline 101-733</span>";
+      }
+      return;
+    }
     loginAttempts = attemptState.attempts + 1;
     if (err.lockedUntil) loginAttempts = MAX_ATTEMPTS;
     if (loginAttempts >= MAX_ATTEMPTS) {

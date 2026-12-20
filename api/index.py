@@ -95,16 +95,20 @@ def reset_staff_password(data: StaffPassword, request: Request):
     return {"updated": True}
 
 
+def _strong_password(password):
+    """At least 8 characters with a lowercase and uppercase letter, a number and a symbol."""
+    return len(password) >= 8 and len(password.encode()) <= 72 and all(
+        any(check(character) for character in password)
+        for check in (str.islower, str.isupper, str.isdigit, lambda char: not char.isalnum() and not char.isspace()))
+
+
 @app.post("/api/account/staff", status_code=201)
 def create_staff(data: StaffAccount, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
     if not ((actor.role == "admin" and data.role in ("agent", "manager"))
             or (actor.role == "manager" and data.role == "agent")):
         raise HTTPException(403, "Staff provisioning is unavailable for this account.")
-    if len(data.password.encode()) > 72 or not data.name.strip() or not all(
-        any(check(character) for character in data.password)
-        for check in (str.islower, str.isupper, str.isdigit, lambda char: not char.isalnum() and not char.isspace())
-    ):
+    if not data.name.strip() or not _strong_password(data.password):
         raise HTTPException(422, "Enter a name and a strong staff password.")
     if access.identity_for(data.username, "staff"):
         raise HTTPException(409, "That username is already in use.")
@@ -135,7 +139,7 @@ AUTH_MESSAGES = {
 }
 
 
-def _create_auth_user(email, password):
+def _create_auth_user(email, password, messages=None):
     """Create the Supabase Auth login and explain any refusal in plain words."""
     base, headers = access.service_settings()
     try:
@@ -152,7 +156,7 @@ def _create_auth_user(email, password):
     code = str(error.get("error_code") or error.get("code") or "")
     message = str(error.get("msg") or error.get("message") or "")[:300]
     print(f"auth create_user status={response.status_code} code={code} message={message}", flush=True)
-    raise HTTPException(422, AUTH_MESSAGES.get(code) or ("Supabase Auth refused the account: " + message
+    raise HTTPException(422, (messages or {}).get(code) or AUTH_MESSAGES.get(code) or ("Supabase Auth refused the account: " + message
                                                          if message else "Supabase Auth refused the account."))
 
 
@@ -173,9 +177,10 @@ class InvitationActionRequest(BaseModel):
     code: str = Field(pattern=r"^INV-[A-Z0-9]{10,}$")
 
 
-class InvitationCompleteRequest(BaseModel):
+class InvitationRegisterRequest(BaseModel):
     code: str = Field(pattern=r"^INV-[A-Z0-9]{10,}$")
     username: str = Field(pattern=r"^[A-Za-z0-9_.]{3,30}$")
+    password: str = Field(min_length=8, max_length=72)
 
 
 class InvitationDeclineRequest(BaseModel):
@@ -286,35 +291,66 @@ def revoke_invitation_link(data: InvitationActionRequest, request: Request):
     return {"revoked": True}
 
 
-@app.post("/api/agent/invitation/complete")
-def complete_invitation_registration(data: InvitationCompleteRequest, request: Request):
-    user = access.verified_auth_user(request.headers.get("authorization"))
-    auth_user_id = user.get("id")
-    email = user.get("email")
-    if not auth_user_id or not email:
-        raise HTTPException(401, "Valid sign-in required.")
-    referral_links = access.service_json("GET", "/rest/v1/agent_links", params={
-        "code": f"eq.{data.code}", "link_type": "eq.invitation", "limit": 1
-    })
-    if not referral_links:
-        raise HTTPException(404, "Invitation not found.")
-    inv = referral_links[0]
-    if inv.get("invite_status") != "pending":
-        raise HTTPException(409, "Invitation is no longer pending.")
-    if inv.get("invited_email") != email.lower():
-        raise HTTPException(403, "This invitation is not for your email address.")
-    if inv.get("expires_at"):
-        from datetime import datetime, timezone
-        expires = datetime.fromisoformat(inv["expires_at"].replace("Z", "+00:00"))
-        if datetime.now(timezone.utc) > expires:
-            raise HTTPException(409, "Invitation has expired.")
-    result = access.service_json("POST", "/rest/v1/rpc/pigem_bind_invitation", json={
-        "auth_user": auth_user_id, "invitation_id": inv["id"],
-        "staff_username": data.username, "staff_name": inv.get("invited_name") or "",
-    })
-    if not result:
-        raise HTTPException(409, "Registration could not be completed.")
-    return result
+INVITE_CLOSED = {
+    "accepted": "This registration link was already used. Sign in on the Staff login with your username.",
+    "declined": "This invitation was declined. Ask the Manager for a new link if this was a mistake.",
+    "revoked": "This registration link was cancelled by the Manager. Ask the Manager for a new link.",
+    "expired": "This registration link has expired. Ask the Manager to resend it.",
+}
+
+
+def _invitation(code):
+    """The invitation behind a registration link, with its state: pending, accepted, declined, revoked or expired.
+    The link is a long random code sent only to the invited Gmail, so holding it proves that Gmail."""
+    if not re.fullmatch(r"INV-[A-Z0-9]{10,}", code or ""):
+        raise HTTPException(404, "This registration link is not valid. Open the link from the invitation email.")
+    rows = access.service_json("GET", "/rest/v1/agent_links", params={
+        "code": f"eq.{code}", "link_type": "eq.invitation", "limit": 1,
+        "select": "id,invited_email,invited_name,invite_status,expires_at"})
+    if not rows:
+        raise HTTPException(404, "This registration link is not valid. Open the link from the invitation email.")
+    inv = rows[0]
+    state = inv.get("invite_status") or "pending"
+    expires = inv.get("expires_at")
+    if state == "pending" and expires and datetime.fromisoformat(expires.replace("Z", "+00:00")) < datetime.now(timezone.utc):
+        state = "expired"
+    return inv, state
+
+
+@app.get("/api/agent/invitation")
+def check_invitation(code: str, response: Response):
+    """Public: the registration page checks its link before showing the form."""
+    response.headers["Cache-Control"] = "no-store"
+    inv, state = _invitation(code.strip().upper())
+    name, _, domain = (inv.get("invited_email") or "").partition("@")
+    return {"state": state, "message": INVITE_CLOSED.get(state, ""), "name": inv.get("invited_name") or "",
+            "email": (name[:2] + "***@" + domain) if domain else ""}
+
+
+@app.post("/api/agent/invitation/register", status_code=201)
+def register_from_invitation(data: InvitationRegisterRequest):
+    """Public: the invited person picks a username and password; the account signs in with the username."""
+    inv, state = _invitation(data.code)
+    if state != "pending":
+        raise HTTPException(409, INVITE_CLOSED.get(state, "This registration link can no longer be used."))
+    if not _strong_password(data.password):
+        raise HTTPException(422, "Use at least 8 characters with uppercase, lowercase, a number and a symbol.")
+    if access.identity_for(data.username, "staff"):
+        raise HTTPException(409, "That username is already in use.")
+    user = _create_auth_user(inv["invited_email"], data.password, {
+        "email_exists": "This Gmail already has a PIGEM sign-in. Ask the Manager to invite a different Gmail."})
+    try:
+        return access.service_json("POST", "/rest/v1/rpc/pigem_bind_invitation", json={
+            "auth_user": user["id"], "invitation_id": inv["id"],
+            "staff_username": data.username, "staff_name": inv.get("invited_name") or data.username,
+        })
+    except HTTPException:
+        # Do not leave a login without a PIGEM account behind.
+        try:
+            access.service_json("DELETE", f"/auth/v1/admin/users/{user['id']}")
+        except HTTPException:
+            pass
+        raise
 
 
 @app.get("/api/agent/registration-links")
@@ -598,13 +634,29 @@ def claim_application(application_id: str, request: Request, response: Response)
 @app.post("/api/applications/{application_id}/release")
 def release_application(application_id: str, request: Request, response: Response):
     actor = access.verified_actor(request.headers.get("authorization"))
-    if actor.role != "agent":
-        raise HTTPException(403, "Agent sign-in required.")
+    if actor.role not in {"agent", "manager", "admin"}:
+        raise HTTPException(403, "Staff sign-in required.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
         raise HTTPException(404, "Application unavailable.")
+    response.headers["Cache-Control"] = "no-store"
+    if actor.role in {"manager", "admin"}:
+        # The Manager unassigns: the application goes back to the Public Queue as Pending Review.
+        # Only the server may move Under Agent Review back to Pending Review (pigem_validate_status),
+        # and only from a non-NULL agent value, so a NULL one is first made empty.
+        access.service_json("PATCH", "/rest/v1/applications", params={
+            "id": f"eq.{application_id}", "status": "eq.Under Agent Review", "assigned_agent": "is.null",
+        }, json={"assigned_agent": ""})
+        rows = access.service_json("PATCH", "/rest/v1/applications", params={
+            "id": f"eq.{application_id}", "status": 'in.("Pending Review","Under Agent Review")',
+        }, headers_extra={"Prefer": "return=representation"}, json={
+            "assigned_agent": None, "status": "Pending Review",
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
+        if not rows:
+            raise HTTPException(409, "Only an application that is still in review can go back to the Public Queue.")
+        return {"released": True}
     application = access.application_for(actor, application_id)
     result = access.user_rpc(request.headers.get("authorization"), "pigem_release_claim", {"app_id": application_id})
-    response.headers["Cache-Control"] = "no-store"
     if not result:
         raise HTTPException(409, "Could not release this application.")
     return {"released": True}

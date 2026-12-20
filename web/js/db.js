@@ -425,61 +425,6 @@ async function dbGetApplication(appId) {
   return res.data;
 }
 
-async function dbCheckExistingContactInSystem(email, phone) {
-  var cleanEmail = String(email || "").trim().toLowerCase();
-  var cleanPhone = String(phone || "").replace(/\D/g, "");
-  var result = {
-    emailTaken: false,
-    phoneTaken: false,
-    existingEmailRef: "",
-    existingPhoneRef: ""
-  };
-  if (!cleanEmail && !cleanPhone) return result;
-
-  try {
-    var existingApps = await dbListAllApplications();
-    if (Array.isArray(existingApps)) {
-      for (var i = 0; i < existingApps.length; i++) {
-        var a = existingApps[i];
-        if (!a || String(a.status || "") === "Rejected") continue;
-        var aEmail = String((a.corrected_copy && a.corrected_copy.contact_email) || a.email || "").trim().toLowerCase();
-        var aOrigEmail = String(a.email || "").trim().toLowerCase();
-        var aPhone = String((a.corrected_copy && a.corrected_copy.phone) || a.phone || "").replace(/\D/g, "");
-        var aOrigPhone = String(a.phone || "").replace(/\D/g, "");
-        var refLabel = a.reference_no || a.ref_no || "EXISTING";
-
-        if (cleanEmail && (cleanEmail === aEmail || cleanEmail === aOrigEmail)) {
-          result.emailTaken = true;
-          result.existingEmailRef = refLabel;
-        }
-        if (cleanPhone && cleanPhone.length >= 10 && (cleanPhone === aPhone || cleanPhone === aOrigPhone)) {
-          result.phoneTaken = true;
-          result.existingPhoneRef = refLabel;
-        }
-      }
-    }
-  } catch (e) {}
-
-  if (!IS_DEMO_MODE && supabaseClient && (!result.emailTaken || !result.phoneTaken)) {
-    try {
-      if (cleanEmail && !result.emailTaken) {
-        var uEmailRes = await supabaseClient.from("users").select("id,email").ilike("email", cleanEmail).limit(1);
-        if (!uEmailRes.error && Array.isArray(uEmailRes.data) && uEmailRes.data.length > 0) {
-          result.emailTaken = true;
-        }
-      }
-      if (cleanPhone && cleanPhone.length >= 10 && !result.phoneTaken) {
-        var uPhoneRes = await supabaseClient.from("users").select("id,phone").eq("phone", cleanPhone).limit(1);
-        if (!uPhoneRes.error && Array.isArray(uPhoneRes.data) && uPhoneRes.data.length > 0) {
-          result.phoneTaken = true;
-        }
-      }
-    } catch (e) {}
-  }
-
-  return result;
-}
-
 function _stripOptionalAppColumns(payload) {
   var copy = Object.assign({}, payload);
   var optionalCols = [
@@ -540,6 +485,14 @@ async function dbReleaseClaim(appId) {
   const result = await supabaseClient.rpc("pigem_release_claim", {app_id: appId});
   if (result.error) throw result.error;
   return result.data === true;
+}
+
+// Manager or Admin: unassign an application so it goes back to the Public Queue (server only).
+async function dbManagerReleaseApplication(appId) {
+  const token = await dbGetToken();
+  return pigemRequest("applications/" + encodeURIComponent(appId) + "/release", {
+    method: "POST", headers: { Authorization: "Bearer " + token }
+  });
 }
 
 async function dbUpdateApplication(appId, changes, expectedUpdatedAt) {
@@ -1457,48 +1410,6 @@ async function dbCreateAgentInviteLink(creatorRef, note) {
   }
   await dbAddActivity("agent_invite_link_created", code + " (" + (note || "Private Agent Invite") + ")");
   return item;
-}
-
-async function dbVerifyAgentInviteLink(code) {
-  var clean = String(code || "").trim().toUpperCase();
-  if (!clean || clean.indexOf("INV-") !== 0) return null;
-
-  if (!IS_DEMO_MODE && supabaseClient) {
-    try {
-      var res = await supabaseClient.from("agent_links").select("*").eq("code", clean).maybeSingle();
-      if (res.data && res.data.active !== false) return res.data;
-      if (res.data && res.data.active === false) return null;
-    } catch (e) {}
-  }
-
-  var list = readSaved("pigem_agent_links", []);
-  for (var i = 0; i < list.length; i++) {
-    if (String(list[i].code || "").toUpperCase() === clean && list[i].active !== false) {
-      return list[i];
-    }
-  }
-  return null;
-}
-
-async function dbConsumeAgentInviteLink(code, registeredAgentEmail) {
-  var clean = String(code || "").trim().toUpperCase();
-  if (!clean) return;
-  var list = readSaved("pigem_agent_links", []);
-  for (var i = 0; i < list.length; i++) {
-    if (String(list[i].code || "").toUpperCase() === clean) {
-      list[i].active = false;
-      list[i].note = (list[i].note || "Invite") + " [Used by " + registeredAgentEmail + "]";
-    }
-  }
-  writeSaved("pigem_agent_links", list);
-  if (!IS_DEMO_MODE && supabaseClient) {
-    try {
-      await supabaseClient.from("agent_links").update({
-        active: false,
-        note: "Registered by " + registeredAgentEmail
-      }).eq("code", clean);
-    } catch (e) {}
-  }
 }
 
 async function dbListAgentLinks() {
