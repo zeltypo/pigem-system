@@ -292,16 +292,19 @@
           </div>
 
           <div id="notif-panel-sms" class="hidden">
+           <div id="sms-monitor">
             <h4 style="margin-bottom:8px">Textbee SMS</h4>
             <div class="ui-toolbar">
-              <button type="button" class="btn btn-outline btn-sm" onclick="refreshSmsMonitor()">Refresh</button>
+              <button type="button" class="btn btn-outline btn-sm" data-sms-refresh>Refresh</button>
             </div>
-            <div id="sms-summary" class="grid-2"></div>
-            <p id="sms-result" role="status" aria-live="polite"></p>
+            <div id="sms-summary" class="grid-2" data-sms-summary></div>
+            <p id="sms-result" role="status" aria-live="polite" data-sms-result></p>
             <h4 style="margin:16px 0 8px">Recent Transactional SMS</h4>
             <div class="table-wrap" style="overflow-x:auto">
-              <table><thead><tr><th>Notification</th><th>Recipient</th><th>Time</th><th>Status</th><th>Provider Warning</th><th>Tracking</th></tr></thead><tbody id="sms-history-body"></tbody></table>
+              <table><thead><tr><th>Notification</th><th>Recipient</th><th>Time</th><th>Status</th><th>Credits</th><th>Tracking</th></tr></thead><tbody id="sms-history-body"></tbody></table>
             </div>
+            <div data-sms-history></div>
+           </div>
           </div>
         </div>
 
@@ -571,7 +574,7 @@ window.SYSTEM = "admin";
   <script src="../js/config.js?v=ownership-1"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
-  <script src="../js/db.js?v=ownership-1"></script>
+  <script src="../js/db.js?v=fix-1220"></script>
 
   <script src="../js/api.js"></script>
 
@@ -579,12 +582,12 @@ window.SYSTEM = "admin";
   <script src="../js/pdf-export.js"></script>
   <script src="../js/portal-shell.js?v=communications-1"></script>
   <script src="../js/dash-ui.js?v=ownership-1"></script>
-  <script src="../js/portal-overview.js?v=communications-1"></script>
+  <script src="../js/portal-overview.js?v=fix-1220"></script>
   <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/admin.js?v=ownership-1"></script>
+  <script src="../js/admin.js?v=fix-1220"></script>
   <script src="../js/site-content.js?v=communications-1"></script>
-  <script src="../js/admin-sms.js?v=textbee-2"></script>
+  <script src="../js/admin-sms.js?v=fix-1220"></script>
   <script src="../js/content-editor.js?v=communications-1"></script>
 </body>
 </html>

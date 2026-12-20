@@ -2134,7 +2134,7 @@ async function dbSyncLiveSettingsAndContent(includeBucketScan) {
   try {
     var results = await Promise.all([
       supabaseClient.from("system_settings").select("*").eq("id", "main").maybeSingle(),
-      supabaseClient.from("website_content").select("*").eq("id", "main").maybeSingle(),
+      supabaseClient.from("website_content").select("data").limit(1).maybeSingle(),
       supabaseClient.from("plans").select("*").eq("active", true).order("price", { ascending: true })
     ]);
     var setRes = results[0] || {};

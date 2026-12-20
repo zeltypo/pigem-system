@@ -564,7 +564,7 @@ function paginateAdminRecords(id, state, records, loaded, size, render) {
   return records.slice(state.page * size, (state.page + 1) * size);
 }
 
-document.getElementById("acc-search-toolbar").addEventListener("input", event => {
+document.getElementById("acc-toolbar").addEventListener("input", event => {
   if (event.target.matches("input,select")) renderAccountDirectory();
 });
 
@@ -1754,52 +1754,6 @@ async function runFormHealthCheck(component) {
     while (box.children.length > 5) box.removeChild(box.lastChild);
   } catch (err) {
     box.innerHTML = '<div class="card" style="background:var(--soft)"><div class="muted small">Error: ' + escapeHtml(err.message) + '</div></div>' + box.innerHTML;
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
-
-async function refreshSmsMonitor() {
-  const summary = document.getElementById("sms-summary");
-  const history = document.getElementById("sms-history-body");
-  const result = document.getElementById("sms-result");
-  const button = event?.target;
-
-  if (button) button.disabled = true;
-  if (summary) summary.textContent = "Loading SMS monitor...";
-  if (history) history.innerHTML = '<tr><td colspan="6" class="muted">Loading...</td></tr>';
-  if (result) result.textContent = "";
-
-  try {
-    const data = await securedContent("admin/sms-monitor");
-    // data: { summary: {sent, failed, pending}, history: [{notification, recipient, time, status, warning, tracking}] }
-
-    if (summary && data?.summary) {
-      summary.innerHTML = '<div class="card" style="background:var(--soft)"><b>Sent:</b> ' + (data.summary.sent || 0) + '</div>' +
-        '<div class="card" style="background:var(--soft)"><b>Failed:</b> ' + (data.summary.failed || 0) + '</div>' +
-        '<div class="card" style="background:var(--soft)"><b>Pending:</b> ' + (data.summary.pending || 0) + '</div>';
-    }
-
-    if (history && data?.history) {
-      if (data.history.length === 0) {
-        history.innerHTML = '<tr><td colspan="6" class="muted">No SMS history available.</td></tr>';
-      } else {
-        history.innerHTML = data.history.map(h =>
-          '<tr><td>' + escapeHtml(h.notification || "—") + '</td>' +
-          '<td>' + escapeHtml(h.recipient || "—") + '</td>' +
-          '<td>' + formatDate(h.time) + '</td>' +
-          '<td><span class="badge badge-' + (h.status === "sent" ? "green" : h.status === "failed" ? "red" : "amber") + '">' + escapeHtml(h.status || "—") + '</span></td>' +
-          '<td>' + escapeHtml(h.warning || "—") + '</td>' +
-          '<td>' + escapeHtml(h.tracking || "—") + '</td></tr>'
-        ).join("");
-      }
-    }
-
-    if (result) result.textContent = "SMS monitor refreshed at " + new Date().toLocaleTimeString();
-  } catch (err) {
-    if (summary) summary.textContent = "SMS monitor unavailable";
-    if (history) history.innerHTML = '<tr><td colspan="6" class="muted">Could not load SMS data: ' + escapeHtml(err.message) + '</td></tr>';
-    if (result) result.textContent = "Error: " + err.message;
   } finally {
     if (button) button.disabled = false;
   }
