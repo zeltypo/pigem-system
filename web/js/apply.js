@@ -1745,36 +1745,6 @@ async function performApplicationSubmission() {
 
     var latNum = parseFloat(document.getElementById("lat").value);
     var lngNum = parseFloat(document.getElementById("lng").value);
-    var dupCheck = !signedInApplicant && !applicationSubmissionKey && typeof dbFindDuplicateCustomerApplication === "function"
-      ? await dbFindDuplicateCustomerApplication(email, Object.assign({}, addrData, {
-          lat: latNum,
-          lng: lngNum,
-          plan: selectedPlanId,
-          full_name: fullName,
-          phone: document.getElementById("phone").value.trim()
-        }))
-      : { isDuplicate: false };
-
-    if (dupCheck && dupCheck.isDuplicate) {
-      if (loadingScreen) loadingScreen.hidden = true;
-      var existing = dupCheck.existingApp;
-      if (existing && existing.status === "Rejected" && existing.rejection_level === "minor" &&
-          String(existing.email || "").trim().toLowerCase() === email.trim().toLowerCase()) {
-        openPopup('<div class="center"><h3>Your application can be corrected</h3>' +
-          '<p>Application <b>' + escapeHtml(dupCheck.existingRef) + '</b> was rejected with an issue you can fix.</p>' +
-          '<p>Sign in, open that application and choose Correct and resubmit. You do not need to submit a new one.</p>' +
-          '<a class="btn btn-red" href="customer.html">Open my applications</a></div>',
-          { showCloseX: true, closeOnBackdrop: true });
-        return;
-      }
-      openPopup('<div class="center"><h3>Application already on file</h3>' +
-        '<p>We found an existing application that may match this submission.</p>' +
-        '<p>Check your applications or contact PIGEM if you think this is a mistake.</p>' +
-        '<a class="btn btn-red" href="customer.html">Open my applications</a></div>',
-        { showCloseX: true, closeOnBackdrop: true });
-      return;
-    }
-
     var referral = referralAgentId ? await dbResolveAgentLink(referralAgentId) : null;
     if (referralAgentId && !referral) throw new Error("Your agent's application link is unavailable. Please reopen the link or use the regular application form.");
     advanceLoadingStep(3);
@@ -1805,9 +1775,12 @@ async function performApplicationSubmission() {
     const token = await dbGetToken();
     const {data: auth} = await supabaseClient.auth.getUser();
     if (!token || !auth.user || (!signedInApplicant && auth.user.email?.toLowerCase() !== email)) {
+      // A phone that continued the form from a computer has no Gmail session yet.
       isContactOtpVerified = false;
       verifiedEmailAddress = "";
-      throw new Error("Verify this Gmail address again before submitting.");
+      var gmailError = new Error("Verify your Gmail on this device first. Select Send code and enter the 6-digit code.");
+      gmailError.panel = 2;
+      throw gmailError;
     }
     await checkApplicationAvailability();
     const upload = file => uploadPrivatePhoto("original", file);
@@ -1844,7 +1817,12 @@ async function performApplicationSubmission() {
         { showCloseX: true, onClose: resetApplyWizardToStep1 });
       return;
     }
-    showPanel(5);
+    showPanel(err.panel || 5);
+    if (err.panel === 2) {
+      var otpStatus = document.getElementById("email-otp-inline-status");
+      if (otpStatus) otpStatus.style.display = "none";
+      updateContactOtpButton(email);
+    }
     var brand = '<span class="row" style="align-items:center;gap:10px"><img src="' +
       escapeHtml(getImageUrl("black-logo-white-mode.png")) +
       '" alt="" width="36" height="36" style="object-fit:contain"> <span>Application could not be submitted</span></span>';

@@ -570,47 +570,6 @@ async function dbCheckExistingContactInSystem(email, phone) {
   return result;
 }
 
-async function dbFindDuplicateCustomerApplication(email, appData) {
-  var cleanEmail = String(email || (appData && appData.email) || "").trim().toLowerCase();
-  var payload = appData || (typeof email === "object" ? email : {}) || {};
-  if (!cleanEmail && payload.email) cleanEmail = String(payload.email || "").trim().toLowerCase();
-  var newPhoneKey = String(payload.phone || "").replace(/\D/g, "");
-
-  var existingApps = await dbListAllApplications();
-  if (!existingApps || existingApps.length === 0) return { isDuplicate: false };
-
-  for (var i = 0; i < existingApps.length; i++) {
-    var a = existingApps[i];
-    if (!a || String(a.status || "") === "Rejected") continue;
-    var oldEmail = String(a.email || "").trim().toLowerCase();
-    var oldCorrEmail = String((a.corrected_copy && a.corrected_copy.contact_email) || "").trim().toLowerCase();
-    var oldPhoneKey = String(a.phone || "").replace(/\D/g, "");
-    var oldCorrPhoneKey = String((a.corrected_copy && a.corrected_copy.phone) || "").replace(/\D/g, "");
-
-    var sameEmail = Boolean(cleanEmail && (cleanEmail === oldEmail || cleanEmail === oldCorrEmail));
-    var samePhone = Boolean(newPhoneKey && newPhoneKey.length >= 10 && (newPhoneKey === oldPhoneKey || newPhoneKey === oldCorrPhoneKey));
-
-    if (sameEmail || samePhone) {
-      var refLabel = a.reference_no || a.ref_no || "EXISTING";
-      var reasonDetail = (sameEmail && samePhone)
-        ? "This Gmail address and mobile number are already registered in application " + refLabel + " (Status: " + a.status + "). Please use a different Gmail address and mobile number."
-        : (sameEmail
-          ? "This Gmail address (" + cleanEmail + ") is already registered in application " + refLabel + " (Status: " + a.status + "). Please use a different @gmail.com address."
-          : "This mobile number (" + (payload.phone || a.phone) + ") is already registered in application " + refLabel + " (Status: " + a.status + "). Please use a different mobile number.");
-      return {
-        isDuplicate: true,
-        sameEmail: sameEmail,
-        samePhone: samePhone,
-        existingApp: a,
-        existingRef: refLabel,
-        existingStatus: a.status || "Pending Review",
-        reason: reasonDetail
-      };
-    }
-  }
-  return { isDuplicate: false };
-}
-
 function _stripOptionalAppColumns(payload) {
   var copy = Object.assign({}, payload);
   var optionalCols = [

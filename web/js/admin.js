@@ -40,7 +40,7 @@ window.addEventListener("DOMContentLoaded", async function () {
     if (document.hidden || !["overview", "ai", "calendar", "applications"].includes(activeAdminTab)) return;
     var tag = document.activeElement && document.activeElement.tagName;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
-    try { await refreshAdminData(); } catch (error) { showOverviewLoadError(); }
+    try { await refreshAdminData(); } catch (error) { showOverviewLoadError(error); }
   }, 10000);
 });
 

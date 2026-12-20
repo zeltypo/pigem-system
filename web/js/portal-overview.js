@@ -300,7 +300,9 @@ document.querySelectorAll(".overview-metric").forEach(button => {
   label.insertAdjacentHTML("afterbegin", portalIcon(icon));
 });
 
-function showOverviewLoadError() {
+function showOverviewLoadError(error) {
+  // Keep the real cause in the browser console (F12) so it can be fixed.
+  if (error) console.error("Dashboard refresh failed:", error);
   overviewStatus("Could not refresh the dashboard. Refresh the page to retry. Previously loaded information may still be shown.");
   showApplicationListError(true);
   document.querySelectorAll("[data-overview-loading]").forEach(note => { note.textContent = "Data unavailable."; });
