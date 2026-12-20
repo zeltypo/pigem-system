@@ -100,7 +100,7 @@ var CONFIG = {
   RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq",
 
   // Public support email shown in the "Help from PIGEM" pop-up. Empty = the email line is hidden.
-  SUPPORT_EMAIL: (window.PIGEM_CONFIG || {}).SUPPORT_EMAIL || "",
+  SUPPORT_EMAIL: (window.PIGEM_CONFIG || {}).SUPPORT_EMAIL || "pigem.support.info@gmail.com",
 
   PLANS: [
     { id: "1000", name: "Plan 1000", speed: 100, price: 1000, tag: "Fiber for your home", featured: false },
