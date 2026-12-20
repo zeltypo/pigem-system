@@ -48,16 +48,16 @@ Earlier runs with their notes are saved in `archive/acceptance/` (run 1: Dec 20,
 - [ ] 89. Admin disables an agent → the agent signs in with the right password → the message says "This account is disabled. Contact the System Administrator ..." (not counted as a failed attempt). A wrong password still says "Invalid sign-in details". Enabling the agent again lets them sign in.
 - [ ] 113. Overview line charts (Agent "Assigned applications by date", Manager "Assigned applications"): the chart stays inside its white box (the last date is not cut by the box edge), and no number or date has the line running through it. Check on the laptop and on the phone.
 
-## SMS (after TROUBLESHOOTING section 9)
+## 11. Recovery (read, no clicking needed)
+- [ ] 111. The team knows TROUBLESHOOTING sections 1–12: SMS outage, Vercel limits, screening stuck, email, paused Supabase, rollback (Promote to Production), new worker secret, new Admin, turning SMS on, the defense-day screening check, 503 / "Secure data service unavailable", and the demo setup for the defense; and the fresh-database steps in `docs/DATABASE_RESET.md`.
+
+## Last: SMS (after TROUBLESHOOTING section 9)
 > **How it works:** SMS (Textbee, 50 a day, 300 a month) is only for the mobile verification code, correction requests (minor rejection) and final results (Approved, or major Rejected), always to the verified mobile. Gmail carries every notice.
 
 - [ ] 43. Sign in as Customer A again. Enter Customer A's mobile → "Send SMS code" → the SMS arrives → enter it → "Verify mobile number" opens My Account. A wrong code is refused.
 - [ ] 50. Settings shows the verified mobile and the **Notifications** part: "Gmail: every notice ..." and "SMS to your verified mobile: verification codes, correction requests, and the final result of an application". There is no switch to turn Gmail or SMS off.
 - [ ] 117. With SMS on, repeat the SMS part of 65 (minor rejection: "PIGEM: Your application needs a correction ..."), 67 (approval: "PIGEM: Your application was approved ...") and 68 (provider major rejection: "PIGEM: Your application was not approved ..."). Each SMS arrives on Customer A's verified mobile.
 - [ ] 97. The SMS panel (Admin → APIs) shows usage against 50/day and 300/month and the gateway heartbeat. Today's count matches the SMS sent in this test.
-
-## 11. Recovery (read, no clicking needed)
-- [ ] 111. The team knows TROUBLESHOOTING sections 1–12: SMS outage, Vercel limits, screening stuck, email, paused Supabase, rollback (Promote to Production), new worker secret, new Admin, turning SMS on, the defense-day screening check, 503 / "Secure data service unavailable", and the demo setup for the defense; and the fresh-database steps in `docs/DATABASE_RESET.md`.
 
 ---
 **Result:** ____ / 15 passed (run 4).
