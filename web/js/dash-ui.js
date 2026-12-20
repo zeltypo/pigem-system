@@ -386,10 +386,14 @@ function renderNotificationPreview(unreadCount) {
   document.getElementById("portal-notification-unread").textContent = unreadCount ? unreadCount + " unread" : "";
   var markAll = document.getElementById("portal-notification-read");
   var viewAll = document.getElementById("portal-notification-all");
-  if (unreadCount === 0 && document.activeElement === markAll) viewAll.focus();
+  if (unreadCount === 0 && document.activeElement === markAll) (viewAll.hidden ? preview : viewAll).focus();
   markAll.hidden = unreadCount === 0;
+  // Customers have no Notification Center page: the bell shows a longer, scrollable list instead.
+  var customer = dashCurrentUser?.role === "customer";
+  viewAll.hidden = customer;
+  preview.classList.toggle("portal-notification-scroll", customer);
   var focusedId = preview.contains(document.activeElement) ? document.activeElement.dataset.notificationId : null;
-  var html = dashNotifItems.slice(0, 5).map(function (item, index) {
+  var html = dashNotifItems.slice(0, customer ? 20 : 5).map(function (item, index) {
     var date = item.created_at ? '<small>' + escapeHtml(formatDate(item.created_at)) + '</small>' : '';
     var data = ' data-notification-index="' + index + '" data-notification-id="' + escapeHtml(String(item.id ?? index)) + '"';
     return '<div class="portal-notification-item"><button type="button" class="portal-panel-action"' + data + '>' +
@@ -408,7 +412,7 @@ function renderNotificationPreview(unreadCount) {
   preview.innerHTML = html;
   if (focusedId != null) {
     var match = Array.from(preview.querySelectorAll("button")).find(button => button.dataset.notificationId === focusedId);
-    (match || viewAll).focus({ preventScroll: true });
+    (match || (viewAll.hidden ? bell : viewAll)).focus({ preventScroll: true });
   }
 }
 
@@ -553,8 +557,10 @@ function toggleProfileDrawer(trigger, section = "settings") {
   workspace.dataset.section = section;
   workspace.classList.remove("hidden");
   workspace.parentElement.classList.add("account-workspace-open");
+  // Edit profile has no own entry for customers; it belongs under My profile.
+  const shown = workspace.querySelector('[data-account-section="' + section + '"]') ? section : "summary";
   workspace.querySelectorAll("[data-account-section]").forEach(button => {
-    if (button.dataset.accountSection === section) button.setAttribute("aria-current", "page");
+    if (button.dataset.accountSection === shown) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   reflectAccountSection();
@@ -571,7 +577,8 @@ function reflectAccountSection() {
   if (!workspace) return;
   const section = workspace.dataset.section || "summary";
   workspace.querySelectorAll("[data-account-panel]").forEach(panel => { panel.hidden = panel.dataset.accountPanel !== section; });
-  document.getElementById("account-notifications").hidden = section !== "notifications";
+  const notifications = document.getElementById("account-notifications");
+  if (notifications) notifications.hidden = section !== "notifications";
 }
 
 function closeAccountWorkspace() {
@@ -624,9 +631,9 @@ function renderProfileDrawer(user) {
     // Extract the inner content from the communication panel and merge with appearance
     var channelContent = channelSettings.replace(/^<section[^>]*>/, "").replace(/<\/section>$/, "");
     settingsPanel = '<section class="card account-panel" data-account-panel="settings">' +
-      '<h3 tabindex="-1">Contact Verification, Notifications &amp; Appearance</h3>' +
+      '<h2 tabindex="-1">Personal preferences</h2>' +
       channelContent +
-      '<h3 id="profile-appearance" tabindex="-1" style="margin-top:24px">Appearance</h3>' +
+      '<h3 id="profile-appearance" class="preference-heading">Appearance</h3>' +
       '<div class="profile-themes" role="group" aria-labelledby="profile-appearance">' + themeButtons + '</div>' +
     '</section>';
   } else {
@@ -645,12 +652,14 @@ function renderProfileDrawer(user) {
         '<p class="profile-role">' + role + '</p>' +
         (user.intro ? '<p class="small">' + escapeHtml(user.intro) + '</p>' : '') +
       '</div>' +
-    '</div></section>' +
+    '</div>' +
+    (user.role === "customer" ? '<div class="row mt"><button type="button" class="btn btn-outline btn-sm" onclick="toggleProfileDrawer(this, \'personal\')">Edit profile</button></div>' : '') +
+    '</section>' +
 
     settingsPanel +
 
     '<section class="card account-panel" data-account-panel="personal">' +
-      '<h3 tabindex="-1">Personal Information</h3><p class="muted small">Your account role and sign-in email are shown in My Profile.</p>' +
+      '<h3 tabindex="-1">Edit profile</h3><p class="muted small">Your account role and sign-in email are shown in My profile.</p>' +
       '<div id="prof-msg" class="msg" role="status"></div>' +
       '<div class="field"><label for="prof-name">Display Name</label><input id="prof-name" type="text" value="' + escapeHtml(user.full_name || "") + '" /></div>' +
       '<div class="field"><label for="prof-username">Username</label><input id="prof-username" type="text" minlength="3" maxlength="30" value="' + escapeHtml(user.username || "") + '" placeholder="username" /></div>' +

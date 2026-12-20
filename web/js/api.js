@@ -17,15 +17,6 @@ function _apiEndpoint(path) {
   return base.replace(/\/$/, "") + path;
 }
 
-function generateOtpRefTag() {
-  var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  var tag = "";
-  for (var i = 0; i < 4; i++) {
-    tag += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return tag;
-}
-
 async function apiVerifyCaptcha(token, applicationIntake) {
   var clean = String(token || "").trim();
   if (!clean) return { verified: false };
@@ -277,132 +268,6 @@ async function analyzeClientIdQuality(fileObj) {
   });
 }
 
-async function apiSendEmail(toEmail, subjectText, messageText, options) {
-  options = options || {};
-  if (typeof options === "string") {
-    options = { template_type: options };
-  }
-  var templateType = options.template_type || "general";
-  var payload = options.payload || null;
-  var htmlContent = options.html_content || null;
-
-  try {
-    var headers = { "Content-Type": "application/json" };
-    if (typeof dbGetToken === "function") {
-      var token = await dbGetToken();
-      if (token) headers["Authorization"] = "Bearer " + token;
-    }
-
-    var res = await fetch(_apiEndpoint("/notify"), {
-      method: "POST",
-      headers: headers,
-      keepalive: true,
-      body: JSON.stringify({
-        to: toEmail,
-        subject: subjectText,
-        message: messageText || "",
-        template_type: templateType,
-        payload: payload,
-        html_content: htmlContent
-      })
-    });
-
-    if (res.ok) {
-      var data = await res.json();
-      return {
-        sent: data.sent === true,
-        id: data.id,
-        unconfigured: Boolean(data.unconfigured),
-        sandbox_restricted: Boolean(data.sandbox_restricted),
-        reason: data.reason || data.error || ""
-      };
-    }
-
-    var errData = {};
-    try { errData = await res.json(); } catch (e) {}
-    return {
-      sent: false,
-      status: res.status,
-      reason: errData.reason || errData.detail || errData.error || "Server error",
-      unconfigured: Boolean(errData.unconfigured),
-      sandbox_restricted: Boolean(errData.sandbox_restricted)
-    };
-  } catch (error) {
-    return { sent: false, offline: true, reason: error.message };
-  }
-}
-
-async function apiSendOtpEmail(toEmail, code, purpose, recipientName, refTag) {
-  var pName = recipientName || "Valued Subscriber";
-  var tag = refTag || generateOtpRefTag();
-  var purposeLabel = purpose || "verify your contact details and continue your transaction";
-  var subj = "PIGEM Verification Code (Ref no: " + tag + ")";
-  var msg =
-    "NEVER SHARE YOUR OTP especially on social media and SMS or email links. Your code is for your eyes only.\n\n" +
-    "Your OTP to " + purposeLabel + " is " + code + ". Ref no: " + tag + ". This code is only valid for 5 minutes upon receiving this email.";
-  return await apiSendEmail(toEmail, subj, msg, {
-    template_type: "otp",
-    payload: {
-      otp_code: String(code),
-      code: String(code),
-      purpose_label: purposeLabel,
-      customer_name: pName,
-      ref_tag: tag
-    }
-  });
-}
-
-async function apiSendApplicationConfirmationEmail(toEmail, customerName, refNo, planObj, addressStr, accountInfo) {
-  var p = planObj || {};
-  var tag = generateOtpRefTag();
-  var subj = "PIGEM Application Received - Reference No. " + refNo + " (Ref no: " + tag + ")";
-  var actCode = (accountInfo && accountInfo.code) ? String(accountInfo.code).trim() : "";
-  var isExisting = Boolean(accountInfo && accountInfo.status === "active" && !actCode);
-  var username = (accountInfo && accountInfo.user && accountInfo.user.username) ? String(accountInfo.user.username) : "";
-  var baseUrl = _getPortalBaseUrl();
-  var actLink = baseUrl + "/activate.html?email=" + encodeURIComponent(toEmail) + (actCode ? "&code=" + encodeURIComponent(actCode) : "");
-  var portalLink = baseUrl + "/login.html";
-  var msg = isExisting
-    ? ("Thank you for applying. Reference No: " + refNo + ". Sign in to check your status at " + portalLink)
-    : ("Thank you for applying. Reference No: " + refNo + ". One-Time Activation Code: " + actCode + ". Create your password once at " + actLink);
-
-  return await apiSendEmail(toEmail, subj, msg, {
-    template_type: "activation",
-    payload: {
-      ref_no: refNo,
-      ref_tag: tag,
-      customer_name: customerName || "Valued Subscriber",
-      customer_email: toEmail,
-      username: username,
-      plan_name: p.name ? ("Red Fiber " + p.name) : "Red Fiber Plan",
-      speed: p.speed ? (p.speed + " Mbps") : "Standard Speed",
-      price: p.price ? ("₱" + Number(p.price).toLocaleString("en-PH")) : "₱1,400",
-      address: addressStr || "Dasmariñas City, Cavite",
-      activation_link: actLink,
-      portal_link: portalLink,
-      activation_code: actCode,
-      is_existing_account: isExisting
-    }
-  });
-}
-
-async function apiSendCorrectionEmail(toEmail, customerName, refNo, remarks, targetSummary) {
-  var tag = generateOtpRefTag();
-  var subj = "PIGEM Action Needed - Reference No. " + refNo + " (Ref no: " + tag + ")";
-  var msg = remarks || ("Action needed on your application " + refNo + ". Please sign in to your Customer Portal to submit the requested update.");
-  return await apiSendEmail(toEmail, subj, msg, {
-    template_type: "correction",
-    payload: {
-      ref_no: refNo,
-      ref_tag: tag,
-      customer_name: customerName,
-      remarks: remarks || "",
-      portal_link: _getPortalBaseUrl() + "/login.html",
-      target_summary: targetSummary || "Information / Document Clarification Required"
-    }
-  });
-}
-
 function getApplicationStatusNotice(status, remarks) {
   var message = String(remarks || "").trim();
   if (message) return message;
@@ -413,49 +278,6 @@ function getApplicationStatusNotice(status, remarks) {
     return "Your application was not approved. Sign in to view the update or contact PIGEM for help.";
   }
   return "Sign in to your account to see the latest update.";
-}
-
-async function apiSendStatusEmail(toEmail, customerName, refNo, status, remarks, targetSummary) {
-  var st = String(status || "").trim().toLowerCase();
-  if (st === "needs correction") {
-    return await apiSendCorrectionEmail(toEmail, customerName, refNo, remarks, targetSummary);
-  }
-
-  var statuses = { approved: "Approved", rejected: "Rejected" };
-  var customerStatus = statuses[st] || "Processing";
-  var notice = getApplicationStatusNotice(customerStatus, remarks);
-
-  var tag = generateOtpRefTag();
-  var subj = "PIGEM Application Update - Reference No. " + refNo + " [" + customerStatus + "]";
-  var msg = "Application " + refNo + " status: " + customerStatus + "\n\n" + notice;
-  return await apiSendEmail(toEmail, subj, msg, {
-    template_type: "status_update",
-    payload: {
-      ref_no: refNo,
-      ref_tag: tag,
-      customer_name: customerName,
-      status_label: customerStatus,
-      status: customerStatus,
-      remarks: notice,
-      portal_link: _getPortalBaseUrl() + "/login.html"
-    }
-  });
-}
-
-async function apiSendPromotionalEmail(toEmail, customerName, headline, bodyText, promoPlans) {
-  var tag = generateOtpRefTag();
-  var subj = headline + " - PIGEM Support Services";
-  return await apiSendEmail(toEmail, subj, bodyText, {
-    template_type: "promo",
-    payload: {
-      ref_tag: tag,
-      customer_name: customerName,
-      promo_title: headline,
-      headline: headline,
-      body: bodyText,
-      promo_plans: promoPlans || []
-    }
-  });
 }
 
 async function apiCheckHealth() {

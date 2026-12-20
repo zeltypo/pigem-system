@@ -750,15 +750,6 @@ class ScreeningIntake(BaseModel):
     resubmission: bool = False
 
 
-class EmailRequest(BaseModel):
-    to: str
-    subject: str
-    message: Optional[str] = ""
-    html_content: Optional[str] = None
-    template_type: Optional[str] = "general"
-    payload: Optional[Dict[str, Any]] = None
-
-
 class PoliteRemarkRequest(BaseModel):
     raw_remark: str
     chosen_field: Optional[str] = "auto"
@@ -1082,29 +1073,6 @@ def document_screening_async_notice():
         "screened": False,
         "reason": "Document screening runs through the conditional background queue or when an authorized Agent opens an application.",
     }
-
-
-@app.post("/api/notify")
-@app.post("/notify")
-def send_notification(data: EmailRequest, request: Request):
-    if getenv("PIGEM_PAUSE_NOTIFICATION_API", "").strip() == "1":
-        raise HTTPException(503, "Email notifications are temporarily paused.")
-    actor = access.verified_actor(request.headers.get("authorization", ""))
-    if actor.role not in {"agent", "manager"}:
-        raise HTTPException(403, "Notification unavailable.")
-    payload = data.payload or {}
-    app_id = payload.get("application_id")
-    reference = app_id if app_id is not None else payload.get("ref_no")
-    if not isinstance(reference, str) or not reference or len(reference) > 128:
-        raise HTTPException(422, "Application reference required.")
-    if data.html_content or data.template_type not in {"correction", "status_update"}:
-        raise HTTPException(403, "Notification unavailable.")
-    application = access.application_for(actor, reference, by_public_reference=app_id is None)
-    status = application["status"]
-    if ((data.template_type == "correction" and status != "Rejected")
-            or status not in {"Approved", "Rejected", "Encoding"}):
-        raise HTTPException(403, "Notification unavailable.")
-    return {"queued": True}
 
 
 @app.post("/api/polite-remark")

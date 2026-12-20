@@ -8,12 +8,12 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css?v=b2-1220" />
+  <link rel="stylesheet" href="../css/main.css?v=b3-1220" />
 </head>
 <body class="customer-portal portal-page">
 
   <a class="skip-link no-print" href="#main-content">Skip to content</a>
-  <div class="portal-shell" data-workspace="Customer" data-calendar="tab-calendar">
+  <div class="portal-shell" data-workspace="Customer">
     <header class="portal-header no-print"></header>
     <nav id="dash-navigation" class="dash-side" aria-label="Customer navigation">
       <a href="#main-content" id="nav-overview" data-nav-target="overview" class="active" aria-current="page" onclick="return goToPortalOverview()">
@@ -25,9 +25,6 @@
       <a href="apply.html?customer=1" data-nav-target="new-application">
         <span class="portal-nav-label" data-icon="applications">New Application</span>
       </a>
-      <button type="button" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this, 'notifications')">
-        <span class="portal-nav-label" data-icon="bell">Notifications</span>
-      </button>
       <button class="dash-settings" type="button" data-nav-label="Settings and Theme" data-nav-target="settings" aria-controls="profile-drawer" onclick="toggleProfileDrawer(this)">
         <span class="portal-nav-label" data-icon="settings">Settings</span>
       </button>
@@ -36,21 +33,13 @@
         <section id="site-announcements" class="site-announcements notice" aria-label="Announcements" hidden></section>
       <section id="customer-overview" class="customer-overview" aria-labelledby="customer-progress-title">
         <h2 id="customer-progress-title" class="portal-sr-only">Application progress</h2>
-        <section id="contact-reminder" class="notice" aria-label="Recovery contacts" hidden>
-          <p>Review your account recovery contacts in Settings.</p>
-          <p data-contact-status role="status"></p>
-          <button type="button" data-contact-choice="later">Verify Later</button>
-          <button type="button" data-contact-choice="dismissed">Dismiss Reminder</button>
-          <button type="button" data-contact-choice="never">Don't Show This Reminder Again</button>
-        </section>
         <p class="overview-state" data-overview-state role="status">Loading your applications…</p>
         <div id="customer-progress-summary"></div>
         <section id="customer-quick-actions" class="card overview-panel" aria-label="Quick actions" hidden>
           <h3>Quick Actions</h3>
           <div class="row" style="gap:8px; flex-wrap:wrap;">
             <a href="apply.html?customer=1" class="btn btn-primary" data-nav-target="new-application">New Application</a>
-            <button type="button" class="btn btn-outline" onclick="document.querySelector('[data-nav-target=\"applications\"]').click()">View All Applications</button>
-            <a href="index.html#faq" target="_blank" rel="noopener" class="btn btn-outline">Help &amp; Support</a>
+            <button type="button" class="btn btn-outline" onclick="openCustomerApplications()">View All Applications</button>
           </div>
         </section>
       </section>
@@ -60,33 +49,26 @@
       </section>
       <section id="profile-drawer" class="account-workspace hidden" aria-label="Account workspace">
         <nav class="account-sections" aria-label="Account sections">
-          <button type="button" data-account-section="summary">My Profile</button>
-          <button type="button" data-account-section="personal">Edit Profile</button>
-          <button type="button" data-account-section="password">Change Password</button>
-          <button type="button" data-account-section="settings">Contact Verification, Notifications &amp; Appearance</button>
-          <button type="button" data-account-section="notifications">Notification Center</button>
-          <a href="index.html#faq" target="_blank" rel="noopener">Help and Support</a>
+          <button type="button" data-account-section="summary">My profile</button>
+          <button type="button" data-account-section="settings">Personal preferences</button>
+          <button type="button" data-account-section="password">Change password</button>
+          <button type="button" onclick="openSupportPopup()">Help and Support</button>
         </nav>
         <div class="account-content">
           <div id="profile-drawer-body"></div>
-          <section id="account-notifications" class="card account-panel" hidden>
-            <h2 tabindex="-1">Notification Center</h2>
-            <p class="muted small">Review your recent notifications and open available records.</p>
-            <div id="notif-list" aria-live="polite"></div>
-          </section>
         </div>
       </section>
     </main>
   </div>
 
   <dialog id="customer-notification-detail" class="customer-notification-detail" aria-labelledby="customer-notification-title">
-    <form method="dialog"><button type="submit" class="btn btn-outline btn-sm" autofocus>Close</button></form>
     <h2 id="customer-notification-title"></h2>
     <time class="muted small"></time>
     <p data-notification-reference class="small" hidden></p>
     <div data-notification-status></div>
     <p data-notification-message></p>
-    <button type="button" class="btn btn-primary" data-notification-action hidden></button>
+    <form method="dialog" class="row mt customer-notification-actions"><button type="submit" class="btn btn-outline" autofocus>Close</button>
+    <button type="button" class="btn btn-primary" data-notification-action hidden></button></form>
   </dialog>
 
 
@@ -99,22 +81,22 @@ window.SYSTEM = "customer";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=a3b-1220"></script>
+  <script src="../js/config.js?v=b3-1220"></script>
 
   <script src="../js/secure-access.js?v=ownership-1"></script>
-  <script src="../js/db.js?v=a2-1220"></script>
+  <script src="../js/db.js?v=b3-1220"></script>
 
-  <script src="../js/api.js"></script>
+  <script src="../js/api.js?v=b3-1220"></script>
 
-  <script src="../js/portal-shell.js?v=b1-1220"></script>
-  <script src="../js/dash-ui.js?v=b1-1220"></script>
+  <script src="../js/portal-shell.js?v=b3-1220"></script>
+  <script src="../js/dash-ui.js?v=b3-1220"></script>
   <script src="../js/portal-overview.js?v=b2-1220"></script>
   <script src="../js/application-workspace.js?v=b2-1220"></script>
 
-  <script src="../js/phone-transfer.js"></script>
-  <script src="../js/customer.js?v=ownership-1"></script>
+  <script src="../js/phone-transfer.js?v=b3-1220"></script>
+  <script src="../js/customer.js?v=b3-1220"></script>
   <script src="../js/back-to-top.js"></script>
-  <script src="../js/site-content.js?v=a3b-1220"></script>
-  <script src="../js/account-channels.js?v=a2-1220"></script>
+  <script src="../js/site-content.js?v=b3-1220"></script>
+  <script src="../js/account-channels.js?v=b3-1220"></script>
 </body>
 </html>

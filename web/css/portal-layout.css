@@ -658,3 +658,28 @@ button.overview-record { cursor: pointer; }
 .overview-panel[data-open-section]:hover { border-color: var(--accent); }
 .overview-panel[data-open-section]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .overview-open-hint { color: var(--accent); font-size: 12px; font-weight: 650; white-space: nowrap; }
+
+/* B3: Customer overview status cards and next step */
+.customer-status-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 12px; margin-bottom: 12px; }
+.customer-status-card { display: grid; justify-items: start; gap: 6px; padding: 14px 16px; text-align: start; font: inherit; color: var(--text); cursor: pointer; border-inline-start: 4px solid var(--line); transition: border-color .15s, box-shadow .15s; }
+.customer-status-card:hover, .customer-status-card:focus-visible { box-shadow: 0 2px 10px rgba(16, 24, 40, .08); }
+.customer-status-card small { color: var(--muted); }
+.customer-status-count { font-size: 1.75rem; font-weight: 800; line-height: 1; }
+.status-card-processing { border-inline-start-color: var(--status-amber); }
+.status-card-approved { border-inline-start-color: var(--status-green); }
+.status-card-rejected { border-inline-start-color: var(--status-red); }
+.customer-next-card .overview-panel-head { flex-wrap: wrap; align-items: center; }
+.customer-next-card.is-rejected { border-inline-start: 4px solid var(--status-red); }
+.customer-next-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.customer-next-choice { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; max-width: 100%; }
+.customer-next-choice select { margin: 0; max-width: 100%; min-width: 0; }
+.customer-next-actions, .customer-notification-actions { flex-wrap: wrap; gap: 8px; }
+.customer-next-actions .btn { flex: 0 1 auto; }
+.preference-heading { margin: 20px 0 8px; font-size: 15px; }
+.account-panel h2 + .preference-heading, .account-panel h2 + section .preference-heading { margin-top: 8px; }
+.portal-notification-scroll { max-height: min(60vh, 28rem); overflow-y: auto; }
+@media (max-width: 480px) {
+  .customer-next-actions .btn { flex: 1 1 100%; }
+  .customer-next-choice { width: 100%; }
+  .customer-next-choice select { flex: 1; }
+}

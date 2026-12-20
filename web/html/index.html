@@ -8,7 +8,7 @@
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
   <title>Combined Facilities Support Services</title>
 
-  <link rel="stylesheet" href="../css/main.css?v=b2-1220">
+  <link rel="stylesheet" href="../css/main.css?v=b3-1220">
 
 </head>
 <body class="public-page">
@@ -18,7 +18,7 @@
     <div class="container">
       <a class="logo" href="index.html" aria-label="PIGEM home">
         <img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="">
-        <span>Combined Facilities Support Services</span>
+        <span class="logo-name">PIGEM <span class="logo-name-rest">Combined Facilities Support Services</span></span>
       </a>
 
       <nav class="menu" aria-label="Main navigation">
@@ -104,7 +104,7 @@
       <div class="container faq">
         <div>
           <h2 id="faq-title">Frequently Asked Questions</h2>
-          <p class="muted mt">Find out how to apply, track your application, or get <a href="#customer-contact">help from PIGEM</a>.</p>
+          <p class="muted mt">Find out how to apply, track your application, or get <button type="button" class="link-btn faq-help-btn" onclick="openSupportPopup()">help from PIGEM</button>.</p>
         </div>
         <div>
           <details>
@@ -126,11 +126,11 @@
           </details>
           <details id="account-help">
             <summary>How do I get a customer account?</summary>
-            <p>After you apply, open the activation email sent to your verified Gmail address and set your password. Check Spam if you don't see the email.</p>
+            <p>Open <a href="login.html">Customer Login</a> and choose Register. Use the same Gmail address you used to apply. Your applications appear in your account automatically.</p>
           </details>
           <details>
             <summary>Why can’t I sign in?</summary>
-            <p>Activate your account from the email first. If you already did, sign in with your username or the Gmail address used to apply. Use <a href="login.html">Forgot Username or Password</a> on the sign-in page if you need help.</p>
+            <p>Register first with the Gmail address you used to apply. If you already registered, sign in with your username or that Gmail address. Use <a href="login.html">Sign-in problems?</a> on the sign-in page to reset your password.</p>
           </details>
         </div>
       </div>
@@ -167,14 +167,14 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=a3b-1220"></script>
+  <script src="../js/config.js?v=b3-1220"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
-  <script src="../js/db.js?v=a2-1220"></script>
+  <script src="../js/db.js?v=b3-1220"></script>
   <script src="../js/public-customer.js?v=1"></script>
 
-  <script src="../js/home.js?v=communications-1"></script>
+  <script src="../js/home.js?v=b3-1220"></script>
   <script src="../js/back-to-top.js" data-phone-only></script>
-  <script src="../js/site-content.js?v=a3b-1220"></script>
+  <script src="../js/site-content.js?v=b3-1220"></script>
 </body>
 </html>

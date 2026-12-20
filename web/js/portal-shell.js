@@ -78,7 +78,6 @@ function initPortalShell(shell) {
           '<button type="button" class="portal-panel-action" data-open-profile="personal">' + portalIcon("users") + 'Edit profile</button>' +
           '<button type="button" class="portal-panel-action" data-open-profile="password">' + portalIcon("settings") + 'Change password</button>' +
           '<a class="portal-panel-action" href="index.html" target="_blank" rel="noopener">' + portalIcon("home") + 'Go to public website</a>' +
-          (customer ? '<a class="portal-panel-action" href="index.html#faq" target="_blank" rel="noopener">' + portalIcon("content") + 'Help and Support</a>' : '') +
           '<button type="button" class="portal-panel-action portal-logout" id="portal-logout">' + portalIcon("close") + 'Log out</button>' +
         '</section>' +
       '</div>' +

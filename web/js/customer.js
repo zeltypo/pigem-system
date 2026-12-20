@@ -15,34 +15,6 @@ function previousCustomerSubmissions(latest, currentScreening) {
 
 var currentCustomer = null;
 
-async function loadContactReminder() {
-  const panel = document.getElementById("contact-reminder");
-  if (!panel) return;
-  try {
-    const state = await securedContent("communication/contact-status");
-    panel.hidden = state.reminder !== "show" || state.overall === "Fully Verified";
-    if (panel.hidden) return;
-    const message = panel.querySelector("[data-contact-status]");
-    message.textContent = "Account email: " + state.email + ". Recovery mobile: " + state.phone + ". " +
-      (state.phone_available ? "Mobile verification is configured." : "Mobile verification is currently unavailable.");
-    panel.hidden = false;
-    for (const button of panel.querySelectorAll("[data-contact-choice]")) {
-      button.onclick = async () => {
-        button.disabled = true;
-        try {
-          await securedContent("communication/contact-reminder", {choice: button.dataset.contactChoice});
-          panel.hidden = true;
-        } catch {
-          message.textContent = "Could not save your preference. Please try again.";
-        } finally {
-          button.disabled = false;
-        }
-      };
-    }
-  } catch {
-    // Account recovery settings remain available independently of the reminder.
-  }
-}
 var myApps = [];
 var selectedAppId = null;
 
@@ -192,7 +164,7 @@ async function checkCustomerFixPhotoQuality(side, file) {
   box.className = "notice mt " + (result.passed ? "ok" : "warn");
   box.textContent = result.passed
     ? "Photo quality check passed. Check that all printed details are visible."
-    : "Early quality warning: " + result.issues.join(" ") + " You can upload a clearer photo now or continue resubmitting.";
+    : "Photo check: " + result.issues.join(" ") + " You can upload a clearer photo or continue.";
   var front = custQrFrontFile || document.getElementById("fix-file")?.files?.[0];
   var back = custQrBackFile || document.getElementById("fix-file-back")?.files?.[0];
   var duplicateBox = document.getElementById("fix-duplicate-warning");
@@ -285,8 +257,7 @@ function showCustomerNotificationDetail(item, opener) {
   };
   dialog.addEventListener("close", () => {
     if (navigating) return;
-    const target = opener?.isConnected && opener.getClientRects().length ? opener :
-      document.querySelector("#account-notifications:not([hidden]) button") || document.getElementById("notif-btn");
+    const target = opener?.isConnected && opener.getClientRects().length ? opener : document.getElementById("notif-btn");
     target?.focus();
   }, { once: true });
   dialog.onkeydown = event => {
@@ -305,7 +276,6 @@ window.addEventListener("DOMContentLoaded", async function () {
   window.addEventListener("resize", updateCustomerQrButtonVisibility);
 
   await loadMyApplications();
-  if (currentCustomer) void loadContactReminder();
 
   setInterval(async function () {
     if (document.hidden || navigator.onLine === false || document.getElementById("popup-modal")) return;
@@ -317,7 +287,7 @@ window.addEventListener("DOMContentLoaded", async function () {
         document.getElementById("fix-file")?.files?.length ||
         document.getElementById("fix-file-back")?.files?.length ||
         document.getElementById("btn-fix")?.disabled) return;
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) || document.activeElement?.closest("#my-applications, #profile-drawer, #notif-modal")) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) || document.activeElement?.closest("#my-applications, #profile-drawer")) return;
     await loadMyApplications();
     if (typeof refreshNotifBell === "function") refreshNotifBell(currentCustomer);
   }, 8000);
@@ -333,8 +303,8 @@ function showCustomerLoginUpdates() {
   }).join("");
   openPopup(
     '<h2>Application updates</h2><ul class="customer-update-list">' + items + '</ul>' +
-    '<div class="row mt"><button class="btn btn-red" type="button" onclick="closePopup()">View applications</button></div>',
-    { showCloseX: true, closeOnBackdrop: true, closeOnEscape: true }
+    '<div class="row mt" style="justify-content:flex-end"><button class="btn btn-red" type="button" onclick="closePopup()">View applications</button></div>',
+    { showCloseX: false, closeOnBackdrop: true, closeOnEscape: true }
   );
 }
 
@@ -352,8 +322,8 @@ let monitoredApplicationId = "";
 let customerOverviewMarkup = "";
 
 function customerNextStep(app) {
-  if (canCustomerCorrect(app)) return "Your application was rejected, but you can fix it. Read the reason, then choose Correct and resubmit.";
-  if (app.status === "Rejected") return "This application cannot be corrected. Please contact PIGEM or submit a new application.";
+  if (canCustomerCorrect(app)) return "Your application needs a small fix. Read the reason, then choose Correct and resubmit.";
+  if (app.status === "Rejected") return "This cannot be corrected. Contact PIGEM or submit a new application.";
   return {
     Processing: "We are reviewing your application. Check here for updates.",
     Approved: "The provider approved your application. Open its details for any instructions and keep your registered phone available."
@@ -364,47 +334,66 @@ function rejectionReasonText(app) {
   return app.rejection_reason || app.agent_remarks || "";
 }
 
+var CUSTOMER_STATUSES = ["Processing", "Approved", "Rejected"];
+
+// Opens My Applications, optionally filtered to one customer status.
+function openCustomerApplications(status) {
+  document.querySelector('.dash-side [data-nav-target="applications"]').click();
+  const state = document.getElementById("cust-app-list").applicationList;
+  if (state?.status) {
+    state.status.value = status || "";
+    state.status.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
+
 function renderCustomerProgress() {
   const box = document.getElementById("customer-progress-summary");
   const recent = [...myApps].sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
-  const app = myApps.find(item => item.id === monitoredApplicationId) ||
-    recent.find(item => canCustomerCorrect(item)) || recent[0];
-  if (!app) {
-    box.innerHTML = '<section class="card overview-panel"><h2>Track an application</h2><p class="muted">Your application status and next steps will appear here after you submit.</p><a href="apply.html">Apply for internet service</a> · <a href="index.html#faq">Help and support</a></section>';
-    customerOverviewMarkup = "";
+  if (!recent.length) {
+    const empty = '<section class="card overview-panel customer-next-card"><h2>Apply for internet service</h2>' +
+      '<p class="muted mt">You have no applications yet. When you apply, your status and next steps appear here.</p>' +
+      '<div class="row mt"><a class="btn btn-primary" href="apply.html?customer=1">Apply now</a></div></section>';
+    if (customerOverviewMarkup !== empty) {
+      box.innerHTML = empty;
+      customerOverviewMarkup = empty;
+    }
     return;
   }
+  const counts = {Processing: 0, Approved: 0, Rejected: 0};
+  recent.forEach(item => { counts[customerApplicationStatus(item)]++; });
+  const app = myApps.find(item => item.id === monitoredApplicationId) ||
+    recent.find(item => canCustomerCorrect(item)) || recent[0];
   monitoredApplicationId = app.id;
   const status = customerApplicationStatus(app);
   const ref = item => escapeHtml(item.reference_no || item.ref_no || "Application");
-  const stamp = item => escapeHtml(formatDate(item.updated_at || item.created_at));
-  const requirements = [
-    ["Front ID photo", app.id_image_url || app.id_front_path || app.id_front_url],
-    ["Back ID photo", app.id_back_image_url || app.id_back_path || app.id_back_url]
-  ];
-  const selection = recent.length > 1 ? '<label>Choose an application <select data-monitor-choice>' +
-    recent.map((item, i) => '<option value="' + i + '"' + (item.id === app.id ? ' selected' : '') + '>' + ref(item) + '</option>').join("") + '</select></label>' : "";
-  const html = '<div class="customer-monitor-grid"><div class="overview-primary"><section class="card overview-panel">' +
-    selection + '<div class="overview-panel-head"><div><h2>' + ref(app) + '</h2><p class="muted">' +
-    escapeHtml(app.plan_name || "Internet service application") + '</p></div>' +
-    statusBadge(app.status, status) +
-    '</div><h3>Application timeline</h3><ol class="customer-timeline"><li><strong>Application submitted</strong><small>' +
-    escapeHtml(formatDate(app.created_at)) + '</small></li><li aria-current="step"><strong>' +
-    escapeHtml(status) + '</strong><small>Last recorded update ' + stamp(app) + '</small></li></ol>' +
-    '<div class="customer-next-step' + (status === "Rejected" ? ' notice warn' : '') + '"><h3>Next step</h3><p>' +
-    escapeHtml(customerNextStep(app)) + '</p>' +
-    (status === "Rejected" && rejectionReasonText(app) ? '<p><b>Reason:</b> ' + escapeHtml(rejectionReasonText(app)) + '</p>' : '') +
-    '<div class="row"><button class="btn btn-outline" type="button" data-monitor-details>View application details</button>' +
-    (canCustomerCorrect(app) ? '<button class="btn btn-primary" type="button" data-monitor-correct>Correct and resubmit</button>' : '') +
-    '</div></div></section></div><aside class="overview-widgets"><section class="card overview-panel"><h2>Submitted requirements</h2><ul>' +
-    requirements.map(([label, value]) => '<li>' + label + ' · ' + (value ? 'On file' : 'No upload recorded') + '</li>').join("") +
-    '</ul></section><section class="card overview-panel"><h2>Recent application updates</h2><ul>' +
-    recent.slice(0, 3).map(item => '<li><strong>' + ref(item) + '</strong> · ' + escapeHtml(customerApplicationStatus(item)) + '<small>' + stamp(item) + '</small></li>').join("") +
-    '</ul><a href="#my-applications" data-monitor-applications>My Applications</a> · <a href="index.html#faq">Help and support</a></section></aside></div>';
+  const hints = {Processing: "We are reviewing these", Approved: "Ready for installation", Rejected: "Open to see why"};
+  const cards = '<div class="customer-status-cards" role="group" aria-label="Applications by status">' +
+    CUSTOMER_STATUSES.map(name => '<button type="button" class="card customer-status-card status-card-' + name.toLowerCase() +
+      '" data-status-card="' + name + '"><span class="customer-status-count">' + counts[name] + '</span>' +
+      customerStatusBadge(name) + '<small>' + hints[name] + '</small></button>').join("") + '</div>';
+  const selection = recent.length > 1 ? '<label class="customer-next-choice">Application <select data-monitor-choice>' +
+    recent.map((item, i) => '<option value="' + i + '"' + (item.id === app.id ? ' selected' : '') + '>' + ref(item) + ' · ' +
+      escapeHtml(customerApplicationStatus(item)) + '</option>').join("") + '</select></label>' : "";
+  const major = app.status === "Rejected" && !canCustomerCorrect(app);
+  const reason = status === "Rejected" && rejectionReasonText(app) ? '<p class="mt"><b>Reason:</b> ' + escapeHtml(rejectionReasonText(app)) + '</p>' : '';
+  const actions = '<div class="row mt customer-next-actions"><button class="btn btn-outline" type="button" data-monitor-details>View details</button>' +
+    (canCustomerCorrect(app) ? '<button class="btn btn-red" type="button" data-monitor-correct>Correct and resubmit</button>' : '') +
+    (major ? '<a class="btn btn-primary" href="apply.html?customer=1">New application</a><button class="btn btn-outline" type="button" onclick="openSupportPopup()">Contact PIGEM</button>' : '') +
+    '</div>';
+  const next = '<section class="card overview-panel customer-next-card' + (status === "Rejected" ? ' is-rejected' : '') + '">' +
+    '<div class="overview-panel-head"><h2>What to do next</h2>' + selection + '</div>' +
+    '<div class="customer-next-head"><div><strong>' + ref(app) + '</strong><p class="muted small">' +
+    escapeHtml(app.plan_name || "Internet service application") + ' · Updated ' + escapeHtml(formatDate(app.updated_at || app.created_at)) +
+    '</p></div>' + customerStatusBadge(app.status) + '</div>' +
+    '<p class="mt">' + escapeHtml(customerNextStep(app)) + '</p>' + reason + actions + '</section>';
+  const html = cards + next;
   if (customerOverviewMarkup !== html) {
     box.innerHTML = html;
     customerOverviewMarkup = html;
   }
+  box.querySelectorAll("[data-status-card]").forEach(card => {
+    card.onclick = () => openCustomerApplications(card.dataset.statusCard);
+  });
   const choice = box.querySelector("[data-monitor-choice]");
   if (choice) choice.onchange = () => {
     monitoredApplicationId = recent[Number(choice.value)].id;
@@ -412,10 +401,6 @@ function renderCustomerProgress() {
     box.querySelector("[data-monitor-choice]").focus();
   };
   box.querySelector("[data-monitor-details]").onclick = () => selectMyApp(app.id, true);
-  box.querySelector("[data-monitor-applications]").onclick = event => {
-    event.preventDefault();
-    document.querySelector('.dash-side [data-nav-target="applications"]').click();
-  };
   const correct = box.querySelector("[data-monitor-correct]");
   if (correct) correct.onclick = () => openCustomerCorrection(app.id);
 }
@@ -424,7 +409,7 @@ function renderAppList() {
   var listEl = document.getElementById("cust-app-list");
   if (!listEl) return;
   renderCustomerProgress();
-  const visibleApps = applicationListPage(listEl, myApps, renderAppList, {status: customerApplicationStatus});
+  const visibleApps = applicationListPage(listEl, myApps, renderAppList, {status: customerApplicationStatus, statusOptions: CUSTOMER_STATUSES});
   if (visibleApps.length === 0) {
     listEl.innerHTML =
       '<div class="muted" style="padding:18px 0; text-align:center">' +
@@ -437,7 +422,7 @@ function renderAppList() {
     var id = escapeHtml(app.id);
     var status = customerApplicationStatus(app);
     var needsFix = canCustomerCorrect(app);
-    var badge = statusBadge(app.status, status);
+    var badge = customerStatusBadge(app.status);
     return '<div class="q-card customer-application-row">' +
       '<div class="q-head"><div><div class="q-name">' + escapeHtml(app.plan_name || "Internet application") + '</div>' +
       '<div class="small muted"><span data-customer-reference="' + id + '"></span> ' + formatDate(app.created_at) + '</div>' +
@@ -477,7 +462,6 @@ async function loadMyApplications() {
   else {
     overviewStatus();
     showApplicationListError(false);
-    overviewCalendar?.update(myApps, id => selectMyApp(id, true));
   }
   showCustomerLoginUpdates();
 }
@@ -546,8 +530,9 @@ async function selectMyApp(id, showModal) {
               (backImg ? '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;"><div style="font-size:11px;font-weight:700;margin-bottom:4px;">Back of Valid ID</div><img src="' + escapeHtml(backImg) + '" alt="Back ID" style="max-height:120px;margin:0 auto;border-radius:6px;object-fit:contain;" /></div>' : '') +
             '</div></section>'
           : '') +
+        '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-outline" onclick="closePopup()">Close</button></div>' +
       '</div>';
-    openPopup(modalHtml, { closeOnBackdrop: true, closeOnEscape: true });
+    openPopup(modalHtml, { closeOnBackdrop: true, closeOnEscape: true, showCloseX: false });
     document.getElementById("popup-modal").addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -678,12 +663,14 @@ function openCustomerCorrection(id) {
           '<div class="tiny muted" style="margin-top:3px">Clear, well-lit photo of the Back side of the same Valid ID card.</div>' +
         '</div>' +
       '</div>' +
-      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">' +
-        '<button id="btn-fix" type="button" class="btn btn-red" style="flex:1 1 220px;min-width:0" onclick="submitCustomerCorrection(\'' + escapeHtml(app.id) + '\')">Resubmit Application</button>' +
+      '<div class="row mt" style="justify-content:flex-end;gap:10px;flex-wrap:wrap;">' +
+        '<button type="button" class="btn btn-outline" onclick="cancelCustomerCorrection()">Cancel</button>' +
+        '<button id="btn-fix" type="button" class="btn btn-red" onclick="confirmCustomerCorrection(\'' + escapeHtml(app.id) + '\')">Resubmit application</button>' +
       '</div>' +
     '</div>';
 
-  openPopup(html, { wide: true, showCloseX: true, closeOnBackdrop: false, closeOnEscape: true });
+  openPopup(html, { wide: true, showCloseX: false, closeOnBackdrop: false, closeOnEscape: false });
+  correctionStartValues = correctionFormValues();
   if (fields.length) {
     const correctionInputs = {
       name: ["fix-fname", "fix-mname", "fix-lname"],
@@ -704,6 +691,55 @@ function openCustomerCorrection(id) {
     }
   }
   updateCustomerQrButtonVisibility();
+}
+
+var correctionStartValues = "";
+
+function correctionFormValues() {
+  return JSON.stringify(Array.from(document.querySelectorAll("#popup-modal input:not([type=file]), #popup-modal select"), el => el.value)) +
+    Boolean(custQrFrontFile || custQrBackFile || document.getElementById("fix-file")?.files?.length || document.getElementById("fix-file-back")?.files?.length);
+}
+
+function cancelCustomerCorrection() {
+  if (correctionFormValues() === correctionStartValues) {
+    stopCustomerPhoneQrPolling();
+    closePopup();
+    return;
+  }
+  // The question replaces the form, so keep it until the customer decides.
+  const form = document.querySelector("#popup-modal .popup-content");
+  const question = document.createElement("div");
+  question.className = "notice warn mt";
+  question.setAttribute("role", "alertdialog");
+  question.innerHTML = '<b>Discard your changes?</b><div class="row mt" style="justify-content:flex-end;gap:8px">' +
+    '<button type="button" class="btn btn-outline" data-keep>Keep editing</button>' +
+    '<button type="button" class="btn btn-red" data-discard>Discard</button></div>';
+  form.append(question);
+  question.querySelector("[data-keep]").onclick = () => question.remove();
+  question.querySelector("[data-discard]").onclick = () => {
+    stopCustomerPhoneQrPolling();
+    closePopup();
+  };
+  question.querySelector("[data-keep]").focus();
+}
+
+function confirmCustomerCorrection(appId) {
+  const button = document.getElementById("btn-fix");
+  if (!button || button.disabled) return;
+  if (document.getElementById("fix-resubmit-confirm")) return;
+  const question = document.createElement("div");
+  question.id = "fix-resubmit-confirm";
+  question.className = "notice mt";
+  question.innerHTML = '<b>Resubmit this application?</b><p class="small">Your updates go back to PIGEM for review.</p>' +
+    '<div class="row mt" style="justify-content:flex-end;gap:8px"><button type="button" class="btn btn-outline" data-no>Not yet</button>' +
+    '<button type="button" class="btn btn-red" data-yes>Resubmit</button></div>';
+  button.parentElement.after(question);
+  question.querySelector("[data-no]").onclick = () => { question.remove(); button.focus(); };
+  question.querySelector("[data-yes]").onclick = () => {
+    question.remove();
+    submitCustomerCorrection(appId);
+  };
+  question.querySelector("[data-yes]").focus();
 }
 
 async function submitCustomerCorrection(appId) {
@@ -1001,6 +1037,6 @@ async function submitCustomerCorrection(appId) {
     showMsg("fix-msg", "error", err.message || "Could not submit update.");
   } finally {
     btn.disabled = false;
-    btn.textContent = "Resubmit Application";
+    btn.textContent = "Resubmit application";
   }
 }

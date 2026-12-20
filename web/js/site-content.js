@@ -45,8 +45,8 @@ function renderPublishedForm(form) {
   publishedApplicationForm = form;
   const definition = form.definition;
   const intro = document.getElementById("published-form-info");
-  intro.innerHTML = definition.title ? '<h1>' + escapeHtml(definition.title) + '</h1>' +
-    (definition.description ? '<p>' + escapeHtml(definition.description) + '</p>' : '') : '';
+  // No big form title on the Apply page; only the manager's short description, if any.
+  intro.innerHTML = definition.description ? '<p class="muted">' + escapeHtml(definition.description) + '</p>' : '';
   for (const [name, label] of Object.entries(definition.labels || {})) {
     const element = document.querySelector('label[for="' + name + '"]');
     if (element) {
@@ -57,7 +57,7 @@ function renderPublishedForm(form) {
   }
   for (const [index, label] of Object.entries(definition.sections || {})) {
     SECTION_TITLES[Number(index)] = label;
-    const heading = document.querySelector("#panel-" + index + " h2");
+    const heading = document.querySelector("#panel-" + index + " h3");
     if (heading) heading.textContent = label;
   }
   document.getElementById("published-document-help").textContent = definition.document_help || "";

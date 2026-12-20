@@ -1161,8 +1161,10 @@ function getCustomerStatus(rawStatus) {
 }
 
 // Customers see only Processing, Approved or Rejected.
+// Same colours everywhere for customers: amber waiting, green approved, red rejected.
 function customerStatusBadge(rawStatus) {
-  return statusBadge(rawStatus, getCustomerStatus(rawStatus));
+  const label = getCustomerStatus(rawStatus);
+  return workflowBadge(label, {Processing: "amber", Approved: "green", Rejected: "red"}[label]);
 }
 
 // Staff label for a rejection, e.g. "Rejected · Provider · Major".

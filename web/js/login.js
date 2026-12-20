@@ -39,31 +39,10 @@ function showLoginLockout(until, popup) {
   lockoutTimer = setInterval(tick, 1000);
 }
 
-var _recoveryState = {
-  tab: "password",
-  query: "",
-  channel: "email",
-  account: null,
-  timerId: null,
-  remainingSec: 300
-};
-
-window.onLoginCaptchaVerified = async function (token) {
-  var version = ++loginCaptchaVersion;
-  loginCaptchaVerified = false;
-  if (secureAccountSessions) {
-    secureLoginCaptchaToken = token || "";
-    loginCaptchaVerified = Boolean(secureLoginCaptchaToken);
-    return;
-  }
-  if (!token || typeof apiVerifyCaptcha !== "function") return;
-  var status = document.getElementById("login-captcha-status");
-  if (status) status.textContent = "Checking…";
-  var result = await apiVerifyCaptcha(token);
-  if (version !== loginCaptchaVersion) return;
-  loginCaptchaVerified = Boolean(result && result.verified === true);
-  if (status) status.textContent = loginCaptchaVerified ? "" : "Security check failed. Try the checkbox again.";
-  if (!loginCaptchaVerified && loginCaptchaWidget != null) grecaptcha.reset(loginCaptchaWidget);
+window.onLoginCaptchaVerified = function (token) {
+  loginCaptchaVersion++;
+  secureLoginCaptchaToken = token || "";
+  loginCaptchaVerified = Boolean(secureLoginCaptchaToken);
 };
 
 window.onLoginCaptchaExpired = function () {
@@ -248,9 +227,10 @@ function openStaffResetRequestModal(initialTab) {
       '<input id="staff-reset-note" type="text" placeholder="e.g. Forgot ' + tab + ' - Cavite Desk">' +
       '<div id="staff-recovery-captcha" class="mt"></div>' +
       '<div id="staff-reset-feedback" class="mt"></div>' +
-      '<button type="submit" id="btn-staff-reset-submit" class="btn btn-red btn-full mt-big">Send Request to System Admin</button>' +
+      '<div class="row mt-big" style="justify-content:flex-end;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+      '<button type="submit" id="btn-staff-reset-submit" class="btn btn-red">Send Request to System Admin</button></div>' +
     '</form>',
-    { showCloseX: true, closeOnBackdrop: true }
+    { showCloseX: false, closeOnBackdrop: true, closeOnEscape: true }
   );
   staffRecoveryCaptcha = "";
   const box = document.getElementById("staff-recovery-captcha");
@@ -407,91 +387,36 @@ async function handleLogin(event) {
   }
 }
 
-function stopRecoveryCountdown() {
-  if (_recoveryState.timerId) {
-    clearInterval(_recoveryState.timerId);
-    _recoveryState.timerId = null;
-  }
-}
-
-function openForgotModal(initialTab) {
+function openForgotModal() {
   if (window.SYSTEM !== "customer") {
     showAlert("Administrator Managed", "Internal staff credentials are managed by the System Administrator.", "warn");
     return;
   }
-  stopRecoveryCountdown();
-  _recoveryState.tab = initialTab || "password";
-  _recoveryState.query = "";
-  _recoveryState.account = null;
-  _recoveryState.channel = "email";
-  renderRecoveryStep1();
-}
-
-function switchRecoveryTab(tabName) {
-  _recoveryState.tab = tabName;
   renderRecoveryStep1();
 }
 
 function renderRecoveryStep1() {
-  if (secureAccountSessions) {
-    secureRecoveryCaptchaToken = "";
-    openPopup(
-      '<h3>Reset your password</h3><p>Use a verified recovery email. If you have no verified recovery contact, contact PIGEM support for identity review.</p>' +
-      '<label for="recovery-query-input">Account email address</label>' +
-      '<input id="recovery-query-input" type="email" autocomplete="email">' +
-      '<div id="secure-recovery-captcha" class="mt"></div>' +
-      (window.PIGEM_CONFIG.PHONE_AUTH_ENABLED ? '<p><button type="button" class="link-btn" onclick="openMobileRecovery()">Use a verified mobile number</button></p>' : '') +
-      '<button type="button" id="btn-recovery-send" class="btn btn-red mt" onclick="startRecoveryVerification()">Send reset link</button>',
-      {showCloseX: true, closeOnBackdrop: true}
-    );
-    var box = document.getElementById("secure-recovery-captcha");
-    try {
-      grecaptcha.render(box, {
-        sitekey: CONFIG.RECAPTCHA_SITE_KEY,
-        callback: token => { secureRecoveryCaptchaToken = token; },
-        "expired-callback": () => { secureRecoveryCaptchaToken = ""; }
-      });
-    } catch (error) {
-      box.textContent = "The security check could not load. Reopen password recovery to try again.";
-    }
-    return;
-  }
-  var tab = (_recoveryState.tab === "username") ? "username" : "password";
-  _recoveryState.tab = tab;
-  var isPw = tab === "password";
-  var isUser = tab === "username";
-
-  var fieldLabel = "Registered Gmail Address";
-  var fieldPlaceholder = "yourname@gmail.com";
-  var helperDesc = isPw
-    ? "Enter your registered @gmail.com email address to receive a 6-digit verification code and reset your password."
-    : "Enter your registered @gmail.com email address to verify your identity and recover your Customer Username.";
-
+  secureRecoveryCaptchaToken = "";
   openPopup(
-    '<h3>Sign-in problems?</h3>' +
-    '<p class="small muted">First time signing in? Open the activation link sent to your Gmail after you submitted an application. Check Spam if you can’t find it.</p>' +
-    '<div class="recovery-tabs mt">' +
-      '<button type="button" class="recovery-tab-btn' + (isPw ? " active" : "") + '" onclick="switchRecoveryTab(\'password\')">' +
-        '<b>Forgot Password</b><span>Reset your password via Gmail OTP</span>' +
-      '</button>' +
-      '<button type="button" class="recovery-tab-btn' + (isUser ? " active" : "") + '" onclick="switchRecoveryTab(\'username\')">' +
-        '<b>Forgot Username</b><span>Retrieve your @username</span>' +
-      '</button>' +
-    '</div>' +
-    '<div class="mt-big">' +
-      '<p class="small muted" style="margin-bottom:10px;">' + helperDesc + '</p>' +
-      '<label for="recovery-query-input">' + fieldLabel + '</label>' +
-      '<input id="recovery-query-input" type="email" placeholder="' + fieldPlaceholder + '" value="' + escapeHtml(_recoveryState.query || "") + '">' +
-    '</div>' +
-    '<div class="row between mt-big">' +
-      '<button type="button" class="btn" onclick="closePopup()">&larr; Back to Login</button>' +
-      '<button type="button" id="btn-recovery-send" class="btn btn-red" onclick="startRecoveryVerification()">Continue</button>' +
-    '</div>' +
-    '<div class="small muted mt" style="border-top:1px solid var(--line); padding-top:10px; font-size:12px;">' +
-      'Forgot or lost access to your registered Gmail address? Contact Customer Support at Tel: <b>(046) 458-0908</b> or Hotline: <b>101-733 (RED)</b>.' +
-    '</div>',
-    { showCloseX: true, closeOnBackdrop: true }
+    '<h3>Reset your password</h3><p>Use a verified recovery email. If you have no verified recovery contact, contact PIGEM support for identity review.</p>' +
+    '<label for="recovery-query-input">Account email address</label>' +
+    '<input id="recovery-query-input" type="email" autocomplete="email">' +
+    '<div id="secure-recovery-captcha" class="mt"></div>' +
+    (window.PIGEM_CONFIG.PHONE_AUTH_ENABLED ? '<p><button type="button" class="link-btn" onclick="openMobileRecovery()">Use a verified mobile number</button></p>' : '') +
+    '<div class="row mt" style="justify-content:flex-end;gap:8px"><button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+    '<button type="button" id="btn-recovery-send" class="btn btn-red" onclick="startRecoveryVerification()">Send reset link</button></div>',
+    {showCloseX: false, closeOnBackdrop: true, closeOnEscape: true}
   );
+  var box = document.getElementById("secure-recovery-captcha");
+  try {
+    grecaptcha.render(box, {
+      sitekey: CONFIG.RECAPTCHA_SITE_KEY,
+      callback: token => { secureRecoveryCaptchaToken = token; },
+      "expired-callback": () => { secureRecoveryCaptchaToken = ""; }
+    });
+  } catch (error) {
+    box.textContent = "The security check could not load. Reopen password recovery to try again.";
+  }
 }
 
 async function startRecoveryVerification() {
@@ -505,45 +430,28 @@ async function startRecoveryVerification() {
     return;
   }
 
-  _recoveryState.query = query;
   var btn = document.getElementById("btn-recovery-send");
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "Sending Verification Code...";
+    btn.textContent = "Sending…";
   }
 
   try {
-    if (secureAccountSessions) {
-      if (!secureRecoveryCaptchaToken) throw new Error("Complete the security check first.");
-      var captcha = secureRecoveryCaptchaToken;
-      secureRecoveryCaptchaToken = "";
-      await secureAccountRequest("recover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier: query, captcha })
-      });
-      showAlert("Check your email", "If the address is linked to an account, a reset link will arrive by email.", "good");
-      return;
-    }
-    var info = await dbFindAccountForRecovery(query, _recoveryState.tab);
-    _recoveryState.account = info;
-    _recoveryState.channel = "email";
-    _recoveryState.remainingSec = 300;
-
-    var emailRes = await apiSendOtpEmail(
-      info.email,
-      info.code,
-      "recover your " + _recoveryState.tab,
-      info.fullName,
-      info.refTag
-    );
-    renderRecoveryOtpPinModal(emailRes);
+    if (!secureRecoveryCaptchaToken) throw new Error("Complete the security check first.");
+    var captcha = secureRecoveryCaptchaToken;
+    secureRecoveryCaptchaToken = "";
+    await secureAccountRequest("recover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: query, captcha })
+    });
+    showAlert("Check your email", "If the address is linked to an account, a reset link will arrive by email.", "good");
   } catch (err) {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "Continue";
+      btn.textContent = "Send reset link";
     }
-    if (typeof setFieldError === "function") setFieldError("recovery-query-input", err.message || "Could not find a matching account.");
+    if (typeof setFieldError === "function") setFieldError("recovery-query-input", err.message || "Could not send the reset link.");
   }
 }
 
@@ -566,8 +474,10 @@ function openSecureRecoveryCallback() {
     '<h3>Create New Password</h3><form id="secure-recovery-form">' +
     '<label for="rec-new-pw">New Password</label><input id="rec-new-pw" type="password" autocomplete="new-password" data-pw-check="1" required>' +
     '<label for="rec-new-pw2">Confirm New Password</label><input id="rec-new-pw2" type="password" autocomplete="new-password" required>' +
-    '<p role="status" id="secure-recovery-status"></p><button class="btn btn-red" type="submit">Save New Password</button></form>',
-    {showCloseX: true, closeOnBackdrop: false, onClose: () => location.replace("login.html")}
+    '<p role="status" id="secure-recovery-status"></p><div class="row mt" style="justify-content:flex-end;gap:8px">' +
+    '<button type="button" class="btn btn-outline" onclick="location.replace(\'login.html\')">Cancel</button>' +
+    '<button class="btn btn-red" type="submit">Save New Password</button></div></form>',
+    {showCloseX: false, closeOnBackdrop: false}
   );
   const form = document.getElementById("secure-recovery-form");
   const password = document.getElementById("rec-new-pw");
@@ -577,7 +487,7 @@ function openSecureRecoveryCallback() {
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const button = form.querySelector("button");
+    const button = form.querySelector("button[type=submit]");
     if (button.disabled || !password.value || !confirm.value ||
         !validateRecoveryPasswordConfirmation(password, confirm)) return;
     const newPassword = password.value;
@@ -634,187 +544,6 @@ function openSecureRecoveryCallback() {
 
 document.addEventListener("DOMContentLoaded", openSecureRecoveryCallback);
 
-function renderRecoveryOtpPinModal(emailRes) {
-  var info = _recoveryState.account;
-  if (!info) return;
-  var sentOk = !(emailRes && emailRes.sent === false);
-  var deliveryBanner = sentOk
-    ? '<p class="small" style="color:var(--text); line-height:1.5;">We\'ve sent a verification code to your email <b>' + escapeHtml(info.maskedEmail) + '</b></p>'
-    : '<p class="small" style="color:#dc2626; line-height:1.5;"><b>Delivery notice:</b> ' + escapeHtml((emailRes && emailRes.reason) || "Could not send email right now. Click Resend OTP below.") + '</p>';
-
-  openPopup(
-    '<div class="row between" style="margin-bottom:6px;">' +
-      '<h3 style="margin:0;">Verification Code</h3>' +
-      '<button type="button" class="btn btn-small" onclick="stopRecoveryCountdown(); renderRecoveryStep1();">&larr; Back</button>' +
-    '</div>' +
-    deliveryBanner +
-    '<div class="small muted mt" style="font-size:12px;">Ref no: <b>' + escapeHtml(info.refTag) + '</b>. Code will expire in 5 minutes.</div>' +
-    '<div class="otp-squares mt-big" id="recovery-otp-squares">' +
-      '<input type="text" maxlength="1" inputmode="numeric" class="otp-sq" data-sq="0" oninput="handleOtpSquareInput(this, 0)" onkeydown="handleOtpSquareKey(event, 0)">' +
-      '<input type="text" maxlength="1" inputmode="numeric" class="otp-sq" data-sq="1" oninput="handleOtpSquareInput(this, 1)" onkeydown="handleOtpSquareKey(event, 1)">' +
-      '<input type="text" maxlength="1" inputmode="numeric" class="otp-sq" data-sq="2" oninput="handleOtpSquareInput(this, 2)" onkeydown="handleOtpSquareKey(event, 2)">' +
-      '<input type="text" maxlength="1" inputmode="numeric" class="otp-sq" data-sq="3" oninput="handleOtpSquareInput(this, 3)" onkeydown="handleOtpSquareKey(event, 3)">' +
-      '<input type="text" maxlength="1" inputmode="numeric" class="otp-sq" data-sq="4" oninput="handleOtpSquareInput(this, 4)" onkeydown="handleOtpSquareKey(event, 4)">' +
-      '<input type="text" maxlength="1" inputmode="numeric" class="otp-sq" data-sq="5" oninput="handleOtpSquareInput(this, 5)" onkeydown="handleOtpSquareKey(event, 5)">' +
-    '</div>' +
-    '<div class="center mt" id="recovery-timer-box" style="font-size:13px; min-height:22px;"></div>' +
-    '<div class="mt-big">' +
-      '<button type="button" id="btn-verify-pin" class="btn btn-red btn-full" onclick="verifyRecoveryPinCode()">Continue</button>' +
-    '</div>' +
-    '<div class="small muted mt-big" style="border-top:1px solid var(--line); padding-top:10px; font-size:12px; text-align:center;">' +
-      'Outdated email address? Call our hotline at <b>(046) 458-0908</b> or <b>101-733 (RED)</b> for assistance.' +
-    '</div>'
-  );
-
-  startRecoveryCountdownTimer();
-  var firstSq = document.querySelector('#recovery-otp-squares .otp-sq[data-sq="0"]');
-  if (firstSq) firstSq.focus();
-}
-
-function handleOtpSquareInput(el, idx) {
-  var val = String(el.value || "").replace(/\D/g, "");
-  el.value = val ? val.slice(-1) : "";
-  if (el.value && idx < 5) {
-    var next = document.querySelector('#recovery-otp-squares .otp-sq[data-sq="' + (idx + 1) + '"]');
-    if (next) next.focus();
-  }
-}
-
-function handleOtpSquareKey(ev, idx) {
-  if (ev.key === "Backspace" && !ev.target.value && idx > 0) {
-    var prev = document.querySelector('#recovery-otp-squares .otp-sq[data-sq="' + (idx - 1) + '"]');
-    if (prev) {
-      prev.value = "";
-      prev.focus();
-    }
-  }
-}
-
-function getEnteredOtpSquaresCode() {
-  var boxes = document.querySelectorAll("#recovery-otp-squares .otp-sq");
-  var code = "";
-  for (var i = 0; i < boxes.length; i++) {
-    code += String(boxes[i].value || "").trim();
-  }
-  return code;
-}
-
-function formatTimerMMSS(sec) {
-  var m = Math.floor(sec / 60);
-  var s = sec % 60;
-  return (m < 10 ? "0" + m : String(m)) + ":" + (s < 10 ? "0" + s : String(s));
-}
-
-function startRecoveryCountdownTimer() {
-  stopRecoveryCountdown();
-  var timerBox = document.getElementById("recovery-timer-box");
-  if (!timerBox) return;
-
-  function renderTick() {
-    var box = document.getElementById("recovery-timer-box");
-    if (!box) {
-      stopRecoveryCountdown();
-      return;
-    }
-    if (_recoveryState.remainingSec > 0) {
-      box.innerHTML = '<span class="muted">Resend code in <b>' + formatTimerMMSS(_recoveryState.remainingSec) + '</b></span>';
-      _recoveryState.remainingSec--;
-    } else {
-      stopRecoveryCountdown();
-      box.innerHTML = '<a href="#" class="resend-otp-link" onclick="resendRecoveryOtpCode(); return false;">Resend OTP</a>';
-    }
-  }
-
-  renderTick();
-  _recoveryState.timerId = setInterval(renderTick, 1000);
-}
-
-async function resendRecoveryOtpCode() {
-  var box = document.getElementById("recovery-timer-box");
-  if (box) {
-    box.innerHTML = '<span class="muted"><span class="inline-spinner"></span> Sending new OTP...</span>';
-  }
-  try {
-    var info = await dbFindAccountForRecovery(_recoveryState.account.email, _recoveryState.tab);
-    _recoveryState.account = info;
-    _recoveryState.remainingSec = 300;
-    var emailRes = await apiSendOtpEmail(
-      info.email,
-      info.code,
-      "recover your " + _recoveryState.tab,
-      info.fullName,
-      info.refTag
-    );
-    renderRecoveryOtpPinModal(emailRes);
-  } catch (err) {
-    if (box) {
-      box.innerHTML = '<a href="#" class="resend-otp-link" onclick="resendRecoveryOtpCode(); return false;">Resend OTP</a>';
-    }
-  }
-}
-
-function verifyRecoveryPinCode() {
-  if (typeof clearFieldError === "function") clearFieldError("recovery-otp-msg-anchor");
-  var entered = getEnteredOtpSquaresCode();
-  var timerBox = document.getElementById("recovery-timer-box");
-  if (entered.length < 6) {
-    if (timerBox) timerBox.innerHTML = '<div class="field-error" style="text-align:center;">Please enter all 6 digits of your verification code.</div>';
-    return;
-  }
-  var info = _recoveryState.account;
-  if (!info) return;
-
-  var check = typeof verifySecuredOtp === "function"
-    ? verifySecuredOtp("recovery_" + info.email, entered)
-    : { valid: entered === String(info.code) };
-
-  if (!check.valid) {
-    if (timerBox) timerBox.innerHTML = '<div class="field-error" style="text-align:center;">' + escapeHtml(check.reason || "The 6-digit verification code is incorrect.") + '</div>';
-    return;
-  }
-
-  stopRecoveryCountdown();
-
-  if (_recoveryState.tab === "username") {
-    openPopup(
-      "<h3>Username Recovered</h3>" +
-      '<div class="notice good mt">' +
-        "Your registered Customer Username is:<br>" +
-        '<div style="font-size:20px;font-weight:800;margin-top:6px;">@' + escapeHtml(info.username) + "</div>" +
-      "</div>" +
-      '<div class="row between mt-big">' +
-        '<button type="button" class="btn" onclick="closePopup()">Close</button>' +
-        '<button type="button" class="btn btn-red" onclick="fillRecoveredLogin(\'' + escapeHtml(info.username) + '\')">Use Username to Sign In</button>' +
-      "</div>",
-      { showCloseX: true, closeOnBackdrop: true }
-    );
-    return;
-  }
-
-  openPopup(
-    "<h3>Create New Password</h3>" +
-    '<p class="small muted mt">Identity verified for <b>' + escapeHtml(info.maskedEmail) + "</b>. Enter your new password below.</p>" +
-    '<div class="mt">' +
-      '<label for="rec-new-pw">New Password</label>' +
-      '<input id="rec-new-pw" type="password" autocomplete="new-password" data-pw-check="1" placeholder="Create strong password">' +
-    "</div>" +
-    '<div class="mt">' +
-      '<label for="rec-new-pw2">Confirm New Password</label>' +
-      '<input id="rec-new-pw2" type="password" autocomplete="new-password" placeholder="Repeat new password">' +
-    "</div>" +
-    '<div class="row between mt-big">' +
-      '<button type="button" class="btn" onclick="closePopup()">Cancel</button>' +
-      '<button type="button" class="btn btn-red" onclick="confirmResetPassword()">Save New Password</button>' +
-    "</div>",
-    { showCloseX: true, closeOnBackdrop: true }
-  );
-  const password = document.getElementById("rec-new-pw");
-  const confirmation = document.getElementById("rec-new-pw2");
-  [password, confirmation].forEach(input => input.addEventListener("input", () => {
-    validateRecoveryPasswordConfirmation(password, confirmation);
-  }));
-}
-
 function validateRecoveryPasswordConfirmation(password, confirmation) {
   if (confirmation.value && confirmation.value !== password.value) {
     setFieldError(confirmation, "Passwords do not match.");
@@ -822,39 +551,4 @@ function validateRecoveryPasswordConfirmation(password, confirmation) {
   }
   clearFieldError(confirmation);
   return true;
-}
-
-function fillRecoveredLogin(val) {
-  closePopup();
-  var emailEl = document.getElementById("email");
-  if (emailEl) emailEl.value = val;
-}
-
-async function confirmResetPassword() {
-  if (typeof clearFieldError === "function") {
-    clearFieldError("rec-new-pw");
-    clearFieldError("rec-new-pw2");
-  }
-  var info = _recoveryState.account;
-  if (!info) return;
-  var password = document.getElementById("rec-new-pw");
-  var confirmation = document.getElementById("rec-new-pw2");
-  var pw = password.value;
-  if (!confirmation.value) {
-    setFieldError(confirmation, "Confirm your new password.");
-    return;
-  }
-  if (!validateRecoveryPasswordConfirmation(password, confirmation)) return;
-
-  if (typeof isStrongPassword === "function" && !isStrongPassword(pw)) {
-    if (typeof setFieldError === "function") setFieldError("rec-new-pw", "Password must be at least 8 characters with uppercase, lowercase, number, and special symbol.");
-    return;
-  }
-  try {
-    await dbFinishPasswordReset(info.email, info.code, pw);
-    loginAttempts = 0;
-    showAlert("Password Updated", "Your password has been updated. You can now sign in with your username or email.", "good");
-  } catch (err) {
-    if (typeof setFieldError === "function") setFieldError("rec-new-pw", err.message || "Could not update password.");
-  }
 }

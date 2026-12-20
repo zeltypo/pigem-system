@@ -123,7 +123,6 @@ function refreshApplicationHandoffButtons(hideNavigation) {
   hideNavigation = hideNavigation || params.get("phone_returned") === "1";
   var editingRemotely = !correctionUpload && Boolean(sessionStorage.getItem(APPLICATION_HANDOFF_EDIT));
   var monitoring = !correctionUpload && Boolean(sessionStorage.getItem(APPLICATION_HANDOFF_WATCH));
-  document.getElementById("btn-back-website").hidden = Boolean(hideNavigation || editingRemotely || monitoring);
   document.getElementById("btn-return-desktop").hidden = Boolean(hideNavigation || !editingRemotely);
   if (hideNavigation || correctionUpload || editingRemotely || monitoring) document.getElementById("btn-phone-qr").hidden = true;
 }
@@ -277,7 +276,6 @@ function showApplicationSubmissionReceipt() {
   var message = reference ? "Reference number: " + reference : "Your application was received.";
   document.getElementById("application-handoff-progress").hidden = true;
   document.getElementById("application-handoff-home").hidden = false;
-  document.getElementById("btn-back-website").hidden = true;
   showApplicationHandoff("Your submission is complete", message, true);
 }
 

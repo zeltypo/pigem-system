@@ -90,3 +90,20 @@
 @media (max-width: 640px) {
   .customer-status-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* B3: Apply form 6-digit Gmail code (3 + 3 boxes) */
+.otp-boxes { border: 0; padding: 0; margin-inline: 0; }
+.otp-boxes legend { margin-bottom: 6px; font-weight: 600; }
+.otp-box-row { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.otp-box { width: 2.6rem; height: 3rem; padding: 0; text-align: center; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.otp-box-sep { color: var(--muted); padding-inline: 4px; }
+.apply-otp-actions { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.apply-otp-main { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.apply-why-verify { line-height: 1.5; }
+#published-form-info:empty { display: none; }
+@media (max-width: 400px) {
+  .otp-box { width: 2.2rem; height: 2.7rem; font-size: 1.15rem; }
+  .otp-box-row { gap: 4px; }
+  .apply-otp-actions, .apply-otp-main { width: 100%; }
+  .apply-otp-actions .btn { flex: 1 1 auto; }
+}

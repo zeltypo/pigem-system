@@ -10,6 +10,14 @@
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .logo img { height: 42px; width: auto; }
 .logo span { font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.2; max-width: 190px; }
+/* Public top bar: one continuous name, never split over lines. */
+.site-header .logo { min-width: 0; }
+.site-header .menu { flex-shrink: 0; }
+.site-header .logo .logo-name { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.site-header .logo .logo-name-rest { font: inherit; color: inherit; max-width: none; }
+@media (max-width: 900px) { .site-header .logo .logo-name { font-size: 14px; } }
+@media (max-width: 640px) { .site-header .logo .logo-name { font-size: 15px; max-width: none; } }
+@media (max-width: 480px) { .site-header .logo .logo-name-rest { display: none; } }
 
 .menu { display: flex; align-items: center; gap: 6px; }
 .menu a { padding: 8px 12px; border-radius: var(--radius); text-decoration: none; font-weight: 600; font-size: 15px; }
@@ -182,3 +190,11 @@ details p { margin-top: 10px; color: var(--muted); font-size: 15px; }
 .page-text { max-width: 820px; margin: 0 auto; padding: 48px 20px; }
 .page-text h2 { font-size: 20px; margin-top: 24px; }
 .page-text p, .page-text li { margin-top: 10px; color: var(--muted); }
+
+/* B3: Help from PIGEM pop-up and empty slots */
+.faq-help-btn { font-size: inherit; padding: 0; vertical-align: baseline; }
+.support-contact-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.support-contact-list li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.support-contact-list small { color: var(--muted); }
+.support-contact-list a { overflow-wrap: anywhere; font-weight: 600; }
+.logos:empty, .strip:empty { display: none; }

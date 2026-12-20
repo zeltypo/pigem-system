@@ -4,7 +4,7 @@ async function checkSignedInApplicant() {
   signedInApplicant = Boolean(profile);
   if (!signedInApplicant) return;
   document.getElementById("btn-send-otp").hidden = true;
-  document.getElementById("apply-contact-instruction").textContent = "Enter your contact information for this application.";
+  document.getElementById("apply-contact-instruction").textContent = "Enter your contact details for this application.";
   const email = document.getElementById("email");
   if (signedInApplicant && profile.email && !email.value) email.value = profile.email;
 }
@@ -25,7 +25,7 @@ var verifiedEmailAddress = "";
 var SECTION_TITLES = [
   "Select Your Plan",
   "Personal Information",
-  "Contact Information",
+  "Contact details",
   "Installation Location",
   "Valid ID Documents",
   "Subscriber Declaration and Consent"
@@ -219,6 +219,9 @@ async function initApplyPage() {
     await restoreApplicationHandoffPhotos();
   }
   updateContactOtpButton(document.getElementById("email").value.trim().toLowerCase());
+  // The security check comes first, before the slower content sync.
+  if (!desktopWatch) showApplyCaptcha();
+  guardApplicationNavigation();
 
   document.addEventListener("input", function (ev) {
     if (ev && ev.target && ev.target.id) saveApplyDraftState();
@@ -239,7 +242,6 @@ async function initApplyPage() {
     window._latestWebsiteContent = liveContent;
     renderPlanChoices();
   } catch (e) {}
-  if (!desktopWatch) showApplyCaptcha();
 }
 
 function attachApplyLiveValidation() {
@@ -463,31 +465,78 @@ async function sendMobileCorrectionPhotos(button) {
   }
 }
 
+var applyLeaving = false;
+
+// True while the main form holds details the visitor typed or photos they chose.
+function applyFormHasData() {
+  if (applyLeaving || applicationSubmissionRunning) return false;
+  if (sessionStorage.getItem(APPLICATION_HANDOFF_WATCH) || sessionStorage.getItem(APPLICATION_HANDOFF_EDIT)) return false;
+  if (!document.getElementById("panel-qr-mobile").hidden) return false;
+  if (!document.getElementById("application-handoff").hidden) return false;
+  var hasDetails = APPLY_DRAFT_FIELDS.some(function (key) {
+    var field = document.getElementById(key);
+    return field && field.value.trim() !== field.defaultValue && field.value.trim() !== "";
+  });
+  return hasDetails || Boolean(selectedFrontFile || selectedBackFile);
+}
+
+function askBeforeLeavingApplication(onKeepEditing) {
+  openPopup(
+    '<h2>Leave the application form?</h2><p class="muted mt">You can keep your filled-in details for this tab. Choose your ID photos again when you return.</p>' +
+    '<div class="row mt apply-leave-actions">' +
+    '<button type="button" class="btn btn-outline" data-keep-editing>Keep editing</button>' +
+    '<button type="button" class="btn btn-outline" onclick="exitApplicationForm(false)">Leave without saving</button>' +
+    '<button type="button" class="btn btn-red" onclick="exitApplicationForm(true)">Save and leave</button></div>',
+    { closeOnBackdrop: false, closeOnEscape: true, showCloseX: false, onClose: onKeepEditing }
+  );
+  document.querySelector("#popup-modal [data-keep-editing]").onclick = function () {
+    closePopup();
+    if (onKeepEditing) onKeepEditing();
+  };
+}
+
 function leaveApplicationForm(event) {
   if (sessionStorage.getItem(APPLICATION_HANDOFF_EDIT)) {
     event.preventDefault();
     returnApplicationToDesktop();
     return false;
   }
-  if (!document.getElementById("panel-qr-mobile").hidden) return true;
-  var hasDetails = APPLY_DRAFT_FIELDS.some(function (key) {
-    var field = document.getElementById(key);
-    return field && field.value.trim() !== field.defaultValue && field.value.trim() !== "";
-  });
-  if (!hasDetails && !selectedFrontFile && !selectedBackFile) return true;
+  if (!applyFormHasData()) return true;
   event.preventDefault();
-  openPopup(
-    '<h2>Go back to the website?</h2><p class="muted mt">You can keep your filled-in details for this tab. Choose your ID photos again when you return.</p>' +
-    '<div class="row mt apply-leave-actions">' +
-    '<button type="button" class="btn btn-outline" onclick="closePopup()">Keep editing</button>' +
-    '<button type="button" class="btn btn-outline" onclick="exitApplicationForm(false)">Leave without saving</button>' +
-    '<button type="button" class="btn btn-red" onclick="exitApplicationForm(true)">Save and leave</button></div>',
-    { closeOnBackdrop: true, closeOnEscape: true }
-  );
+  askBeforeLeavingApplication();
   return false;
 }
 
+// Browser Back and closing the tab ask before unsaved details are lost.
+function guardApplicationNavigation() {
+  history.pushState({ pigemApplyGuard: true }, "", location.href);
+  window.addEventListener("popstate", function () {
+    if (applyLeaving) return;
+    if (sessionStorage.getItem(APPLICATION_HANDOFF_EDIT)) {
+      history.pushState({ pigemApplyGuard: true }, "", location.href);
+      returnApplicationToDesktop();
+      return;
+    }
+    if (!applyFormHasData()) {
+      applyLeaving = true;
+      history.back();
+      return;
+    }
+    askBeforeLeavingApplication(function () {
+      history.pushState({ pigemApplyGuard: true }, "", location.href);
+      if (!applyCaptchaVerified) showApplyCaptcha();
+    });
+  });
+  window.addEventListener("beforeunload", function (event) {
+    if (!applyFormHasData()) return;
+    saveApplyDraftState();
+    event.preventDefault();
+    event.returnValue = "";
+  });
+}
+
 function exitApplicationForm(save) {
+  applyLeaving = true;
   if (save) saveApplyDraftState();
   else {
     sessionStorage.removeItem(APPLY_DRAFT_KEY);
@@ -503,10 +552,19 @@ function showApplyCaptcha() {
   openPopup(
     '<h2>Security check</h2><p class="muted mt">Complete the checkbox to continue your application.</p>' +
     '<div class="captcha-inline mt"><div id="apply-captcha-box"></div>' +
-    '<p id="apply-captcha-status" class="small" role="status"></p></div>',
-    { showCloseX: true, closeOnBackdrop: false, closeOnEscape: true }
+    '<p id="apply-captcha-status" class="small" role="status"></p></div>' +
+    '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-outline" onclick="cancelApplyCaptcha()">Cancel</button></div>',
+    { showCloseX: false, closeOnBackdrop: false, closeOnEscape: true, onClose: cancelApplyCaptcha }
   );
   renderApplyCaptchaBox();
+}
+
+// Closing the security check without passing it returns to Home.
+function cancelApplyCaptcha() {
+  closePopup();
+  if (applyCaptchaVerified) return;
+  applyLeaving = true;
+  window.location.assign("index.html");
 }
 
 function requireApplyCaptcha() {
@@ -711,16 +769,62 @@ function updateContactOtpButton(email) {
 
 function openContactOtpPopup(pending) {
   openPopup(
-    '<h2>Verify your email</h2><p class="muted mt">Enter the 6-digit code sent to ' + escapeHtml(pending.email) + '.</p>' +
-    '<div class="mt"><label for="contact-otp-code">Email verification code</label>' +
-    '<input id="contact-otp-code" class="apply-otp-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-describedby="contact-otp-timer"></div>' +
+    '<h2>Verify your Gmail</h2><p class="muted mt">Enter the 6-digit code we sent to ' + escapeHtml(pending.email) + '. You can paste the whole code into the first box.</p>' +
+    '<fieldset id="contact-otp-boxes" class="otp-boxes mt" aria-describedby="contact-otp-timer"><legend class="small">Email verification code</legend>' +
+    '<div class="otp-box-row">' + [0, 1, 2, 3, 4, 5].map(function (i) {
+      return (i === 3 ? '<span class="otp-box-sep" aria-hidden="true">–</span>' : '') +
+        '<input class="otp-box" data-otp-box="' + i + '" inputmode="numeric" maxlength="6" aria-label="Digit ' + (i + 1) + ' of 6"' +
+        (i === 0 ? ' autocomplete="one-time-code"' : ' autocomplete="off"') + '>';
+    }).join("") + '</div><input id="contact-otp-code" type="hidden"></fieldset>' +
     '<p id="contact-otp-timer" class="small muted mt" role="timer"></p>' +
     '<p id="contact-otp-status" class="small mt" role="status"></p>' +
-    '<div class="row between mt"><button type="button" id="contact-otp-resend" class="btn btn-outline" onclick="sendContactOtp(true)">Resend code</button>' +
-    '<button type="button" id="contact-otp-verify" class="btn btn-red" onclick="verifyContactOtp()">Verify email</button></div>',
-    { showCloseX: true, closeOnBackdrop: true, closeOnEscape: true }
+    '<div class="row mt apply-otp-actions"><button type="button" id="contact-otp-resend" class="btn btn-outline" onclick="sendContactOtp(true)">Resend code</button>' +
+    '<span class="apply-otp-main"><button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+    '<button type="button" id="contact-otp-verify" class="btn btn-red" onclick="verifyContactOtp()">Verify email</button></span></div>',
+    { showCloseX: false, closeOnBackdrop: false, closeOnEscape: true }
   );
   var input = document.getElementById("contact-otp-code");
+  var boxes = Array.from(document.querySelectorAll("#popup-modal [data-otp-box]"));
+  // The hidden input keeps the joined code; it also carries the disabled state.
+  function syncCode() {
+    input.value = boxes.map(function (box) { return box.value; }).join("");
+    boxes.forEach(function (box) { box.disabled = input.disabled; });
+  }
+  function fillFrom(index, digits) {
+    digits.split("").slice(0, 6 - index).forEach(function (digit, offset) { boxes[index + offset].value = digit; });
+    syncCode();
+    var next = boxes[Math.min(5, index + digits.length)];
+    next.focus();
+    next.select();
+  }
+  boxes.forEach(function (box, index) {
+    box.addEventListener("input", function () {
+      var digits = box.value.replace(/[^0-9]/g, "");
+      box.value = "";
+      if (digits) fillFrom(index, digits);
+      else syncCode();
+      clearFieldError(boxes[0].closest("fieldset"));
+    });
+    box.addEventListener("paste", function (event) {
+      var digits = (event.clipboardData || window.clipboardData).getData("text").replace(/[^0-9]/g, "");
+      if (!digits) return;
+      event.preventDefault();
+      fillFrom(index, digits);
+    });
+    box.addEventListener("keydown", function (event) {
+      if (event.key === "Backspace" && !box.value && index > 0) {
+        event.preventDefault();
+        boxes[index - 1].value = "";
+        boxes[index - 1].focus();
+        syncCode();
+      } else if (event.key === "ArrowLeft" && index > 0) boxes[index - 1].focus();
+      else if (event.key === "ArrowRight" && index < 5) boxes[index + 1].focus();
+      else if (event.key === "Enter") {
+        event.preventDefault();
+        verifyContactOtp();
+      }
+    });
+  });
   var timer = document.getElementById("contact-otp-timer");
   var resend = document.getElementById("contact-otp-resend");
   var verify = document.getElementById("contact-otp-verify");
@@ -740,22 +844,13 @@ function openContactOtpPopup(pending) {
     timer.textContent = "";
     document.getElementById("contact-otp-status").textContent = "This code expired. Request a new one.";
     input.disabled = true;
+    syncCode();
     verify.disabled = true;
     resend.disabled = false;
     clearInterval(interval);
   }
-  input.addEventListener("input", function () {
-    input.value = input.value.replace(/[^0-9]/g, "").slice(0, 6);
-    clearFieldError(input);
-  });
-  input.addEventListener("keydown", function (event) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      verifyContactOtp();
-    }
-  });
   tick();
-  (input.disabled ? resend : input).focus();
+  (input.disabled ? resend : boxes[0]).focus();
 }
 
 async function sendContactOtp(resend) {
@@ -801,26 +896,31 @@ async function sendContactOtp(resend) {
 async function verifyContactOtp() {
   var input = document.getElementById("contact-otp-code");
   if (!input || input.disabled || sendingContactOtp) return;
-  clearFieldError(input);
+  var codeBoxes = Array.from(document.querySelectorAll("#popup-modal [data-otp-box]"));
+  var errorTarget = codeBoxes.length ? codeBoxes[0].closest("fieldset") : input;
+  clearFieldError(errorTarget);
   var email = normalizeApplyGmail();
   var pending = pendingContactOtp(email);
   if (!pending || Date.now() >= pending.expiresAt) {
-    setFieldError(input, "This code expired. Request a new one.");
+    setFieldError(errorTarget, "This code expired. Request a new one.");
     return;
   }
   if (!isValidEmailOtp(input.value)) {
-    setFieldError(input, "Enter all 6 digits.");
+    setFieldError(errorTarget, "Enter all 6 digits.");
+    (codeBoxes.find(function (box) { return !box.value; }) || codeBoxes[0])?.focus();
     return;
   }
   input.disabled = true;
+  codeBoxes.forEach(function (box) { box.disabled = true; });
   try {
     const { error } = await supabaseClient.auth.verifyOtp({ email, token: input.value, type: "email" });
     if (error) throw error;
   } catch (error) {
-    setFieldError(input, emailOtpErrorMessage(error));
+    setFieldError(errorTarget, emailOtpErrorMessage(error));
     return;
   } finally {
     input.disabled = false;
+    codeBoxes.forEach(function (box) { box.disabled = false; });
   }
 
   sessionStorage.removeItem(APPLY_CONTACT_OTP_KEY);
@@ -921,7 +1021,7 @@ function checkSelectedIdQuality(side, file) {
       box.className = "notice mt " + (result.passed ? "ok" : "warn");
       box.textContent = result.passed
         ? "Photo quality check passed. Make sure all printed details and corners are visible."
-        : "Early quality warning (" + side + " photo): " + result.issues.join(" ") + " You may re-upload a clearer photo or continue.";
+        : "Photo check (" + side + "): " + result.issues.join(" ") + " You can upload a clearer photo or continue.";
     }
     return result;
   });
@@ -946,9 +1046,9 @@ async function validateSelectedIdQuality(submitting) {
     return isSevereIdPhoto(result) ? (index === 0 ? "front" : "back") : "";
   }).filter(Boolean);
   var warning = document.getElementById("id-screen-warn");
-  var message = samePhoto ? "Warning: Both ID photos appear identical. Please choose separate front and back photos, or continue and watch My Account for a correction request." : severe.length
-    ? "Early quality warning: The " + severe.join(" and ") + " ID photo appears blurry or unclear. You can re-upload a clearer photo now, or continue submitting for automated screening."
-    : "Early quality warning: Check the marked photo above. You can replace it or continue.";
+  var message = samePhoto ? "The front and back photos look the same. Please choose a separate photo for each side, or continue if you are sure." : severe.length
+    ? "Photo check: the " + severe.join(" and ") + " photo looks blurry or unclear. You can upload a clearer photo or continue."
+    : "Photo check: please look at the note above the photo. You can upload a clearer photo or continue.";
   if (warning) {
     warning.hidden = !samePhoto && checks.every(function (result) { return result.passed; });
     warning.textContent = message;
@@ -1796,25 +1896,11 @@ async function performApplicationSubmission() {
     savedApplication = saved;
     completeApplicationHandoff(saved.ref_no || saved.reference_no);
     if (loadingScreen) loadingScreen.hidden = true;
-    // saved.activated = the application already belongs to this signed-in Customer account.
-    openPopup(
-      '<div class="center">' +
-        '<h2>Application submitted</h2><p class="small muted mt">Reference number</p>' +
-        '<div id="saved-customer-reference"></div>' +
-        '<p class="small muted mt">' +
-          (saved.activated ? '<a class="btn btn-primary" href="customer.html">View My Applications</a>'
-            : 'We sent the details to your Gmail. Check your email to monitor this application.') +
-        '</p></div>',
-      { showCloseX: true, closeOnBackdrop: true, closeOnEscape: true, onClose: resetApplyWizardToStep1 }
-    );
-    document.getElementById("saved-customer-reference").replaceWith(referenceControls(saved.ref_no));
+    showApplicationReceipt(saved.ref_no || saved.reference_no);
   } catch (err) {
     if (loadingScreen) loadingScreen.hidden = true;
     if (savedApplication) {
-      openPopup('<h3>Application saved</h3><p>Your reference is <b>' +
-        escapeHtml(savedApplication.ref_no || savedApplication.reference_no) +
-        '</b>.</p><p>Check your Gmail for next steps. Contact PIGEM with your reference number if you need help.</p>',
-        { showCloseX: true, onClose: resetApplyWizardToStep1 });
+      showApplicationReceipt(savedApplication.ref_no || savedApplication.reference_no);
       return;
     }
     showPanel(err.panel || 5);
@@ -1828,6 +1914,22 @@ async function performApplicationSubmission() {
       '" alt="" width="36" height="36" style="object-fit:contain"> <span>Application could not be submitted</span></span>';
     showAlert(brand, escapeHtml(err.message || "Please try submitting again."), "bad");
   }
+}
+
+// Receipt: only the reference number and where the details went.
+function showApplicationReceipt(reference) {
+  openPopup(
+    '<div class="center"><h2>Application submitted</h2><p class="small muted mt">Reference number</p>' +
+      '<div id="saved-customer-reference"></div>' +
+      '<p class="mt">We sent the details to your Gmail.</p></div>' +
+    '<div class="row mt" style="justify-content:center"><button type="button" class="btn btn-red" data-receipt-done>Done</button></div>',
+    { showCloseX: false, closeOnBackdrop: false, closeOnEscape: true, onClose: resetApplyWizardToStep1 }
+  );
+  document.getElementById("saved-customer-reference").replaceWith(referenceControls(reference));
+  document.querySelector("#popup-modal [data-receipt-done]").onclick = function () {
+    closePopup();
+    resetApplyWizardToStep1();
+  };
 }
 
 void checkSignedInApplicant().then(initApplyPage);

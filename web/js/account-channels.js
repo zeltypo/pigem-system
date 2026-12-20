@@ -1,5 +1,5 @@
 function customerChannelSettings() {
-  return '<section class="card account-panel" data-account-panel="communication"><h3 tabindex="-1">Account Security and Notifications</h3>' +
+  return '<section class="card account-panel" data-account-panel="communication"><h3 class="preference-heading">Contact verification</h3>' +
     '<p id="customer-account-contact-status" role="status"></p>' +
     '<form id="customer-email-verification" hidden><label for="customer-verify-email">Account Gmail address</label>' +
     '<input id="customer-verify-email" type="email" autocomplete="email" required>' +
@@ -9,13 +9,14 @@ function customerChannelSettings() {
     '<input id="customer-email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>' +
     '<button class="btn btn-outline mt" type="submit">Verify Email</button></form>' +
     '<p id="customer-email-feedback" role="status"></p>' +
-    '<p>Recovery phone verification is separate from the contact number on an application.</p><p id="customer-phone-state" role="status"></p>' +
+    '<p class="small muted">Your recovery phone is separate from the contact number on an application.</p><p id="customer-phone-state" role="status"></p>' +
     '<div id="customer-phone-controls" hidden><label for="customer-recovery-phone">Recovery phone</label><input id="customer-recovery-phone" type="tel" autocomplete="tel">' +
     '<label for="customer-phone-password">Current password</label><input id="customer-phone-password" type="password" autocomplete="current-password">' +
     '<button type="button" class="btn btn-outline mt" onclick="requestCustomerPhone()">Send verification code</button>' +
     '<div id="customer-phone-verification" class="mt" hidden><label for="customer-phone-code">SMS verification code</label>' +
     '<input id="customer-phone-code" inputmode="numeric" maxlength="10" autocomplete="one-time-code">' +
     '<button type="button" class="btn btn-outline mt" onclick="confirmCustomerPhone()">Verify phone</button></div></div>' +
+    '<h3 class="preference-heading">Notification choices</h3>' +
     '<label class="check"><input type="checkbox" id="customer-email-updates"> Optional email updates</label>' +
     '<label class="check"><input type="checkbox" id="customer-sms-updates" disabled> Optional SMS updates</label>' +
     '<p class="small muted">Account security messages remain enabled.</p>' +

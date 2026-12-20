@@ -99,6 +99,9 @@ var CONFIG = {
 
   RECAPTCHA_SITE_KEY: (window.PIGEM_CONFIG || {}).RECAPTCHA_SITE_KEY || "6LeOtSQuAAAAAKT1qnD6vPQkTvXC22Zg4XgUumnq",
 
+  // Public support email shown in the "Help from PIGEM" pop-up. Empty = the email line is hidden.
+  SUPPORT_EMAIL: (window.PIGEM_CONFIG || {}).SUPPORT_EMAIL || "",
+
   PLANS: [
     { id: "1000", name: "Plan 1000", speed: 100, price: 1000, tag: "Fiber for your home", featured: false },
     { id: "1400", name: "Plan 1400", speed: 300, price: 1400, tag: "Most chosen", featured: true },
@@ -229,9 +232,27 @@ function getImageUrl(filePath) {
 function imageFallback(img, filePath) {
   if (!img) return;
   img.onerror = null;
-  if (img.classList && img.classList.contains("icon-img")) {
-    img.style.display = "none";
-  }
+  // A missing picture leaves no empty or red box behind.
+  img.style.display = "none";
+  var slide = img.closest && img.closest(".slide");
+  if (slide) slide.hidden = true;
+}
+
+function openSupportPopup() {
+  var email = String(CONFIG.SUPPORT_EMAIL || "").trim();
+  openPopup(
+    '<h2>Help from PIGEM</h2><p class="muted mt">Choose how you want to reach us.</p>' +
+    '<ul class="support-contact-list mt">' +
+      '<li><b>Hotline</b><a href="tel:101733">101-733 (RED)</a><small>Toll-free on PLDT, SMART and TNT</small></li>' +
+      '<li><b>Other networks</b><a href="tel:+63288999733">(02) 8899-9733</a></li>' +
+      '<li><b>Office</b><a href="tel:+63464580908">(046) 458-0908</a></li>' +
+      '<li><b>Facebook</b><a href="https://www.facebook.com/profile.php?id=100094348787015" target="_blank" rel="noopener">Message us on Facebook</a></li>' +
+      (email ? '<li><b>Email</b><a href="mailto:' + escapeHtml(email) + '">' + escapeHtml(email) + '</a></li>' : '') +
+      (document.getElementById("faq") ? '' : '<li><b>Common questions</b><a href="index.html#faq" target="_blank" rel="noopener">Read the FAQ</a></li>') +
+    '</ul>' +
+    '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-red" onclick="closePopup()">Close</button></div>',
+    { closeOnBackdrop: true, closeOnEscape: true, showCloseX: false }
+  );
 }
 
 function showSystemMaintenanceNotice(customMsg) {
@@ -708,31 +729,69 @@ function moveSlide(sliderId, step) {
 
 var stripTimers = {};
 
+// Auto-scrolling picture strip. The track holds the pictures twice; the
+// position wraps by exactly one copy's width, so the loop is seamless and
+// the scroll position never grows.
 function buildStrip(stripId, files, titlePrefix) {
   var box = document.getElementById(stripId);
   if (!box) return;
+  if (stripTimers[stripId]) cancelAnimationFrame(stripTimers[stripId]);
+  stripTimers[stripId] = 0;
+  files = (files || []).filter(Boolean);
+  box.hidden = !files.length;
+  if (!files.length) {
+    box.replaceChildren();
+    return;
+  }
   var altLabel = titlePrefix ? String(titlePrefix) : "Gallery Image";
   var popupTitle = titlePrefix ? String(titlePrefix) : "";
-  var html = "";
-  for (var round = 0; round < 2; round++) {
-    for (var i = 0; i < files.length; i++) {
-      html += '<img draggable="false" src="' + getImageUrl(files[i]) + '" onerror="imageFallback(this, \'' + files[i] + '\')" alt="' + altLabel + '" onclick="if(!window._stripDragged) previewImage(\'' + files[i] + "', '" + popupTitle + '\')">';
-    }
+  function images(copy) {
+    return files.map(function (file) {
+      return '<img draggable="false"' + (copy ? ' data-strip-copy aria-hidden="true"' : '') + ' src="' + getImageUrl(file) +
+        '" onerror="imageFallback(this, \'' + file + '\')" alt="' + (copy ? '' : altLabel) +
+        '" onclick="if(!window._stripDragged) previewImage(\'' + file + "', '" + popupTitle + '\')">';
+    }).join("");
   }
-  box.innerHTML = '<div class="strip-track">' + html + "</div>";
+  box.innerHTML = '<div class="strip-track">' + images(false) + images(true) + "</div>";
+  var track = box.firstElementChild;
 
   var paused = false;
   var isDown = false;
   var startX = 0;
   var scrollStart = 0;
+  var position = 0;
+  var lastTime = 0;
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Width of one copy of the pictures, including the gap before the copy.
+  // Measured from the originals so it also works while the copies are hidden.
+  function loopWidth() {
+    var originals = track.querySelectorAll("img:not([data-strip-copy])");
+    var first = originals[0];
+    var last = originals[originals.length - 1];
+    if (!first) return 0;
+    var gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+    return last.offsetLeft + last.offsetWidth - first.offsetLeft + gap;
+  }
+  function needsLoop() {
+    var width = loopWidth();
+    return width > 0 && width > box.clientWidth;
+  }
+  function wrap() {
+    var width = loopWidth();
+    if (width > 0) {
+      while (position >= width) position -= width;
+      while (position < 0) position += width;
+    }
+    box.scrollLeft = position;
+  }
 
   box.onmouseenter = function () { paused = true; };
   box.onmouseleave = function () { paused = false; isDown = false; };
   box.ontouchstart = function () { paused = true; };
   box.ontouchend = function () {
-    setTimeout(function () { paused = false; }, 1800);
+    setTimeout(function () { paused = false; position = box.scrollLeft; }, 1800);
   };
-
   box.onmousedown = function (e) {
     isDown = true;
     paused = true;
@@ -743,25 +802,33 @@ function buildStrip(stripId, files, titlePrefix) {
   box.onmousemove = function (e) {
     if (!isDown) return;
     e.preventDefault();
-    var x = e.pageX - box.offsetLeft;
-    var walk = x - startX;
+    var walk = e.pageX - box.offsetLeft - startX;
     if (Math.abs(walk) > 6) window._stripDragged = true;
-    box.scrollLeft = scrollStart - walk;
+    position = scrollStart - walk;
+    wrap();
   };
   box.onmouseup = function () {
     isDown = false;
     setTimeout(function () { window._stripDragged = false; }, 80);
   };
 
-  if (stripTimers[stripId]) clearInterval(stripTimers[stripId]);
-  stripTimers[stripId] = setInterval(function () {
-    if (paused) return;
-    box.scrollLeft += 1;
-    var half = box.scrollWidth / 2;
-    if (half > 0 && box.scrollLeft >= half) {
-      box.scrollLeft -= half;
+  function step(time) {
+    if (!box.isConnected || box.firstElementChild !== track) {
+      stripTimers[stripId] = 0;
+      return;
     }
-  }, 25);
+    var elapsed = lastTime ? Math.min(100, time - lastTime) : 0;
+    lastTime = time;
+    // Copies only show while the strip is wider than its box.
+    var loop = needsLoop();
+    track.querySelectorAll("[data-strip-copy]").forEach(function (img) { img.hidden = !loop; });
+    if (loop && !paused && !reduceMotion && !document.hidden) {
+      position += elapsed * 0.04;
+      wrap();
+    }
+    stripTimers[stripId] = requestAnimationFrame(step);
+  }
+  stripTimers[stripId] = requestAnimationFrame(step);
 }
 
 function getHomeForRole(role) {
