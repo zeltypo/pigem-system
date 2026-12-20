@@ -73,8 +73,15 @@ def check_gmail():
         server.starttls(context=ssl.create_default_context())
     try:
         server.login(env("SMTP_USER"), password)
+    except smtplib.SMTPAuthenticationError:
+        return False, "Gmail rejected SMTP_USER / SMTP_PASSWORD (use a 16-letter app password)"
+    except smtplib.SMTPException as error:
+        return False, f"Gmail login failed: {type(error).__name__}"
     finally:
-        server.quit()
+        try:
+            server.quit()
+        except smtplib.SMTPException:
+            pass
     return True, "Gmail app password accepted (no email sent)"
 
 
