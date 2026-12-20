@@ -8,7 +8,7 @@
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
   <title>Agent Registration | Combined Facilities Support Services</title>
 
-  <link rel="stylesheet" href="../css/main.css?v=communications-1">
+  <link rel="stylesheet" href="../css/main.css?v=a3b-1220">
 </head>
 <body>
 
@@ -78,6 +78,16 @@
             Complete Agent Registration
           </button>
         </form>
+        <div class="center mt">
+          <button type="button" class="btn btn-outline btn-sm" onclick="openDeclineInvitation()">Decline this invitation</button>
+        </div>
+      </div>
+
+      <div id="invite-declined-box" hidden>
+        <div class="center">
+          <h2>Invitation declined</h2>
+          <p class="muted mt">You declined this invitation. Thank you for letting us know.</p>
+        </div>
       </div>
 
       <div id="invite-loading-box" class="center muted small" style="padding:20px 0;">
@@ -93,7 +103,7 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=ids-1220"></script>
+  <script src="../js/config.js?v=a3b-1220"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
   <script src="../js/db.js?v=a2-1220"></script>
@@ -184,6 +194,48 @@ window.SYSTEM = "staff";
       } finally {
         btn.disabled = false;
         btn.textContent = "Complete Agent Registration";
+      }
+    }
+
+    var DECLINE_REASONS = ["I am not interested", "Wrong person or email", "I already have an account", "Other"];
+
+    function openDeclineInvitation() {
+      if (!activeInviteCode) return;
+      openPopup(
+        "<h3>Decline this invitation?</h3>" +
+        '<div class="field mt"><label for="decline-reason">Reason</label><select id="decline-reason">' +
+          DECLINE_REASONS.map(function (r) { return "<option>" + escapeHtml(r) + "</option>"; }).join("") +
+        "</select></div>" +
+        '<div class="field"><label for="decline-remark">Remark (optional)</label><textarea id="decline-remark" rows="3" maxlength="300"></textarea></div>' +
+        '<div id="decline-msg" class="msg"></div>' +
+        '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
+          '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+          '<button type="button" class="btn btn-red" id="btn-decline-invite" onclick="submitDeclineInvitation()">Decline invitation</button>' +
+        "</div>",
+        { showCloseX: false, closeOnEscape: true }
+      );
+    }
+
+    async function submitDeclineInvitation() {
+      var btn = document.getElementById("btn-decline-invite");
+      var remark = document.getElementById("decline-remark").value.trim();
+      if (/[<>]/.test(remark)) {
+        showMsg("decline-msg", "error", "Please remove the < and > characters from your remark.");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        await pigemRequest("agent/invitation/decline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: activeInviteCode, reason: document.getElementById("decline-reason").value, remark: remark })
+        });
+        closePopup();
+        document.getElementById("invite-form-box").hidden = true;
+        document.getElementById("invite-declined-box").hidden = false;
+      } catch (err) {
+        showMsg("decline-msg", "error", err.message || "Could not decline the invitation. Please try again.");
+        btn.disabled = false;
       }
     }
 

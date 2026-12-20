@@ -282,6 +282,7 @@
 .msg.error { background: var(--bad-soft); color: var(--bad); border-color: #fecdca; }
 .msg.ok { background: var(--good-soft); color: var(--good); border-color: #abefc6; }
 .msg.info { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }
+.msg.warn { background: #fffaeb; color: #b54708; border-color: #fedf89; }
 
 .dash-top {
   background: var(--card);

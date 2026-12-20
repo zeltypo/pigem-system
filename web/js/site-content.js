@@ -131,10 +131,11 @@ document.addEventListener("click", async event => {
 
 function renderSiteContent(data) {
   const notices = document.getElementById("site-announcements");
+  const announcements = (data.announcements || []).filter(item => item.content && item.content.title);
   if (notices) {
-    notices.hidden = !data.announcements.length && !data.maintenance;
-    notices.innerHTML = (data.maintenance ? '<p><strong>New application submissions are paused.</strong> You can still sign in and check existing applications.</p>' : '') +
-      data.announcements.map(({content, starts_at, ends_at}) =>
+    notices.hidden = !announcements.length && !data.maintenance;
+    notices.innerHTML = notices.hidden ? "" : (data.maintenance ? '<p><strong>New application submissions are paused.</strong> You can still sign in and check existing applications.</p>' : '') +
+      announcements.map(({content, starts_at, ends_at}) =>
         '<article><h2>' + escapeHtml(content.title) + '</h2><p>' + escapeHtml(content.description) + '</p>' +
         '<p class="small">' + contentTime(starts_at) + ' to ' + contentTime(ends_at) + ' (Philippine time)</p>' +
         (content.services ? '<p>Affected services: ' + escapeHtml(content.services) + '</p>' : '') +
@@ -142,9 +143,11 @@ function renderSiteContent(data) {
       ).join("") + '<p class="small">PIGEM support: <a href="tel:+63464580908">(046) 458-0908</a></p>';
   }
   const promotions = document.getElementById("published-promotions");
+  const promotionItems = (data.promotions || []).filter(item => item.content && item.content.title);
   if (promotions) {
-    promotions.hidden = !data.promotions.length;
-    promotions.innerHTML = '<h2>Promotions</h2>' + data.promotions.map(({content, plan_id}) =>
+    // No promotion: the slot shows nothing at all.
+    promotions.hidden = !promotionItems.length;
+    promotions.innerHTML = promotions.hidden ? "" : '<h2>Promotions</h2>' + promotionItems.map(({content, plan_id}) =>
       '<article class="card"><h3>' + escapeHtml(content.title) + '</h3>' +
       (content.image ? '<img alt="" loading="lazy" src="' + escapeHtml(getImageUrl(content.image)) + '">' : '') +
       '<p>' + escapeHtml(content.description) + '</p>' +

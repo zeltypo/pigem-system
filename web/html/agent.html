@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css?v=communications-1" />
+  <link rel="stylesheet" href="../css/main.css?v=a3b-1220" />
 </head>
 <body class="portal-page">
 
@@ -289,6 +289,7 @@
             <button type="button" class="btn btn-outline btn-sm" onclick="downloadApplicantCopy()">Download PDF</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="printApplicantCopy()">Print</button>
           </div>
+          <button type="button" id="det-handover-btn" class="btn btn-outline btn-sm" hidden onclick="openHandOverPopup(activeDetailAppId)">Hand over to another agent</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="closeDetailModal()" aria-label="Close">&times;</button>
         </div>
       </div>
@@ -308,7 +309,7 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=ids-1220"></script>
+  <script src="../js/config.js?v=a3b-1220"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
   <script src="../js/db.js?v=a2-1220"></script>
@@ -322,7 +323,7 @@ window.SYSTEM = "staff";
   <script src="../js/portal-overview.js?v=fix-1220"></script>
   <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/agent.js?v=a2-1220"></script>
-  <script src="../js/site-content.js?v=communications-1"></script>
+  <script src="../js/agent.js?v=a3b-1220"></script>
+  <script src="../js/site-content.js?v=a3b-1220"></script>
 </body>
 </html>

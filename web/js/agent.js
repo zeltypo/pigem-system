@@ -709,11 +709,16 @@ function renderAgentCards() {
         actions += '<option value="correction">Reject - customer can correct (minor)</option><option value="reject">Reject...</option>';
       }
       if (activeBranch === "claimed") actions += '<option value="unclaim">Unclaim and return to Public Queue</option>';
+      if (canHandOver(app)) actions += '<option value="handover">Hand over to another agent</option>';
     }
 
     var publish = activeBranch === "myqueue" && owned && app.agent_link_code &&
       String(app.agent_id) === String(currentAgent.id)
       ? '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="confirmReleaseReferral(this.dataset.id)">Move to Public Queue</button>' : "";
+    if (owned && canHandOver(app)) {
+      publish += '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openHandOverPopup(this.dataset.id)">Hand over</button>';
+    }
+    var yourCustomer = isYourCustomer(app) ? '<span class="badge badge-green">Your customer</span>' : "";
     var review = getSavedAgentFindings(app)?.uploadReview || getAgentAppIdCheck(app, true)?.result?.uploadReview;
     var nonIdPhoto = review?.kind === "not_id" || /does not appear to show an ID card/i.test(review?.finding || "");
     var correctionBadge = nonIdPhoto && ["Pending Review", "Under Agent Review"].includes(app.status)
@@ -743,7 +748,7 @@ function renderAgentCards() {
     return '<div class="q-card agent-queue-item workflow-' + cardTone + '"><div class="agent-queue-header"><details class="agent-queue-toggle" data-id="' + id + '"' + (expandedSummaryCards[app.id] ? " open" : "") +
       ' ontoggle="expandedSummaryCards[this.dataset.id] = this.open; if(this.open && !getAgentAppIdCheck(findAppById(this.dataset.id), true)) checkAgentQueueDocument(this.dataset.id)">' +
       '<summary aria-controls="queue-details-' + id + '"><strong>' + escapeHtml(app.full_name) + '</strong><span>' + escapeHtml(app.reference_no) + '</span></summary></details>' +
-       '<div class="agent-queue-header-action">' + (screenedQueue ? workflowBadge(screeningLabel, screeningTone) : statusBadge(app.status)) + correctionBadge + '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openAppDetail(this.dataset.id)">View details</button>' + control + publish + '</div></div>' +
+       '<div class="agent-queue-header-action">' + (screenedQueue ? workflowBadge(screeningLabel, screeningTone) : statusBadge(app.status)) + correctionBadge + yourCustomer + '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openAppDetail(this.dataset.id)">View details</button>' + control + publish + '</div></div>' +
       '<div class="agent-queue-details" id="queue-details-' + id + '">' +
         '<div class="agent-screening-note">' +
           '<div class="row between" style="align-items:center; gap:8px; flex-wrap:wrap">' +
@@ -769,6 +774,8 @@ function runAgentQueueAction(select) {
   select.value = "";
   if (action === "unclaim") {
     confirmReleaseClaim(select.dataset.id);
+  } else if (action === "handover") {
+    openHandOverPopup(select.dataset.id);
   } else if (action === "reject") {
     openAgentReject(select.dataset.id);
   } else if (["Encoding", "Approved"].includes(action)) {
@@ -854,6 +861,62 @@ function confirmReleaseClaim(appId) {
       showAlert("Could not unclaim application", "Refresh the queue and try again.");
     }
   });
+}
+
+// An application that came to this agent automatically because they own the customer:
+// it is assigned to the agent (agent_id) without a referral link.
+function isYourCustomer(app) {
+  return Boolean(app && currentAgent && app.agent_id && String(app.agent_id) === String(currentAgent.id) && !app.agent_link_code);
+}
+
+function canHandOver(app) {
+  return Boolean(app) && ["Pending Review", "Under Agent Review"].includes(app.status) &&
+    isAssignedToStaff(app.assigned_agent, currentAgent);
+}
+
+async function openHandOverPopup(appId) {
+  var app = findAppById(appId);
+  if (!canHandOver(app)) return;
+  var users = [];
+  try { users = await dbListUsers(); } catch (e) {}
+  var agents = (users || []).filter(function (u) {
+    return u.role === "agent" && u.active !== false && u.username && String(u.id) !== String(currentAgent.id);
+  });
+  if (!agents.length) {
+    showAlert("No other agents", "There is no other active agent to hand this application over to.");
+    return;
+  }
+  openPopup(
+    '<h3>Hand over to another agent</h3>' +
+    '<p class="small muted">' + escapeHtml(app.reference_no) + ' - ' + escapeHtml(app.full_name) + '</p>' +
+    '<div class="field mt"><label for="handover-agent">Agent</label><select id="handover-agent">' +
+      agents.map(function (u) {
+        return '<option value="' + escapeHtml(u.username) + '">' + escapeHtml(u.full_name || u.username) + ' (@' + escapeHtml(u.username) + ')</option>';
+      }).join("") +
+    '</select></div>' +
+    '<div id="handover-msg" class="msg"></div>' +
+    '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
+      '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+      '<button type="button" class="btn btn-red" id="btn-handover" data-id="' + escapeHtml(appId) + '" onclick="submitHandOver(this.dataset.id)">Hand over</button>' +
+    '</div>',
+    { showCloseX: false, closeOnEscape: true }
+  );
+}
+
+async function submitHandOver(appId) {
+  var btn = document.getElementById("btn-handover");
+  var username = document.getElementById("handover-agent").value;
+  btn.disabled = true;
+  try {
+    await securedContent("applications/" + encodeURIComponent(appId) + "/hand-over", { username: username });
+    closePopup();
+    if (activeDetailAppId === appId) closeDetailModal();
+    await refreshAgentData();
+    showAlert("Handed over", "The application was handed over to @" + escapeHtml(username) + ".", "good");
+  } catch (e) {
+    showMsg("handover-msg", "error", e.message || "Could not hand over this application.");
+    btn.disabled = false;
+  }
 }
 
 function findAppById(id) {
@@ -1592,7 +1655,11 @@ async function renderDetailModalContent(updateResultsOnly) {
   var app = findAppById(activeDetailAppId);
   if (!app) return;
 
-  document.getElementById("det-title").textContent = app.reference_no + " - " + app.full_name;
+  var detTitle = document.getElementById("det-title");
+  detTitle.textContent = app.reference_no + " - " + app.full_name;
+  if (isYourCustomer(app)) detTitle.insertAdjacentHTML("beforeend", ' <span class="badge badge-green">Your customer</span>');
+  var handoverBtn = document.getElementById("det-handover-btn");
+  if (handoverBtn) handoverBtn.hidden = !canHandOver(app);
   var viewData = getAgentPreviewCopy(app);
   var photoData = getAgentPreviewCopy(app, activePhotoCopyMode);
   var personalData = getAgentPreviewCopy(app, activePersonalCopyMode);

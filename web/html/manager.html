@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css?v=communications-1" />
+  <link rel="stylesheet" href="../css/main.css?v=a3b-1220" />
 </head>
 <body class="portal-page">
 
@@ -185,7 +185,6 @@
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-sm" onclick="openManagerAddAgentModal()">+ Add Agent</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="openManagerInviteModal()">Generate Private Invite</button>
             </div>
           </div>
           <div class="section-toolbar">
@@ -220,22 +219,26 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Agent Referral Links</h2>
-              <p class="muted" style="font-size:13px; margin:0">Personal application links (REF-) that agents use to track their referred applications.</p>
+              <p class="muted" style="font-size:13px; margin:0">Each agent's personal application link and the customers who applied through it.</p>
             </div>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Link Code</th>
                   <th>Agent</th>
-                  <th>Applications</th>
-                  <th>Action</th>
+                  <th>Link Code</th>
                   <th>Created Date</th>
+                  <th>Applications</th>
+                  <th>Customers Who Applied</th>
                 </tr>
               </thead>
               <tbody id="mgr-referral-links-body"></tbody>
             </table>
+            <div class="application-pager"><p id="mgr-ref-page" role="status"></p><div class="row">
+              <button id="mgr-ref-prev" type="button" class="btn btn-outline btn-sm" onclick="changeReferralLinksPage(-1)">Previous</button>
+              <button id="mgr-ref-next" type="button" class="btn btn-outline btn-sm" onclick="changeReferralLinksPage(1)">Next</button>
+            </div></div>
           </div>
         </div>
       </section>
@@ -245,23 +248,33 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Agent Registration Links</h2>
-              <p class="muted" style="font-size:13px; margin:0">One-time invite links (INV-) for new agents to register. Share via email or messaging.</p>
+              <p class="muted" style="font-size:13px; margin:0">Send a one-time registration link to a new agent's Gmail address.</p>
             </div>
-            <button type="button" class="btn btn-dark btn-sm" onclick="openManagerInviteModal()">Create Registration Link</button>
           </div>
+          <form class="row" style="gap:8px; align-items:flex-end; flex-wrap:wrap; margin-bottom:12px" novalidate onsubmit="submitRegistrationLink(event)">
+            <div class="field" style="margin:0; min-width:260px; flex:1">
+              <label for="mgr-reg-email">New agent's Gmail</label>
+              <input id="mgr-reg-email" type="email" placeholder="name@gmail.com" autocomplete="off" />
+            </div>
+            <button type="submit" id="mgr-reg-send" class="btn btn-primary">Send registration link</button>
+          </form>
+          <div id="mgr-reg-msg" class="msg"></div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Link Code</th>
-                  <th>Invited Email / Note</th>
+                  <th>Gmail</th>
+                  <th>Sent Date</th>
                   <th>Status</th>
-                  <th>Action</th>
-                  <th>Created Date</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody id="mgr-registration-links-body"></tbody>
             </table>
+            <div class="application-pager"><p id="mgr-reg-page" role="status"></p><div class="row">
+              <button id="mgr-reg-prev" type="button" class="btn btn-outline btn-sm" onclick="changeRegistrationLinksPage(-1)">Previous</button>
+              <button id="mgr-reg-next" type="button" class="btn btn-outline btn-sm" onclick="changeRegistrationLinksPage(1)">Next</button>
+            </div></div>
           </div>
         </div>
       </section>
@@ -275,7 +288,7 @@
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-sm" onclick="openManagerAddAgentModal()">+ Add Agent</button>
-              <button type="button" class="btn btn-dark btn-sm" onclick="openManagerInviteModal()">Create Registration Link</button>
+              <button type="button" class="btn btn-dark btn-sm" onclick="showTab('agent-registration-links')">Registration Links</button>
             </div>
           </div>
           <div class="table-wrap">
@@ -298,19 +311,16 @@
       <div id="cms-maint-bar" class="card hidden" style="margin-bottom:16px; border-left:4px solid #175cd3; background:var(--soft)">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px">
           <div>
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
-              <b><img data-img="icons/content.png" src="/api/assets/icons/content.png" alt="CMS" class="icon-img" />Content Management System (CMS)</b>
-              <span id="cms-maint-badge" hidden class="badge badge-green">Website Status: LIVE</span>
-            </div>
-            <p class="muted" style="font-size:12.5px; margin-top:4px">
-              Your public website stays <b>Live</b> while browsing or making quick updates here.
-            </p>
+            <b><img data-img="icons/content.png" src="/api/assets/icons/content.png" alt="" class="icon-img" />Website content</b>
+            <p id="cms-lock-note" class="small" style="margin-top:4px; color:#b54708" hidden>&#128274; Publish an announcement first to unlock website editing.</p>
+            <p id="cms-draft-note" class="small muted" style="margin-top:4px">Saved drafts stay hidden from customers until you click Publish changes.</p>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap">
-            <a href="index.html?preview_cms=1" target="_blank" class="btn btn-outline btn-sm"><img data-img="icons/preview.png" src="/api/assets/icons/preview.png" alt="Preview" class="icon-img" />Preview Live Website</a>
-            <button type="button" class="btn btn-outline btn-sm" onclick="showTab('cms-announcements')">Manage announcements</button>
+          <div id="cms-publish-controls" style="display:flex; gap:8px; flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" onclick="showTab('cms-preview')">Preview website</button>
+            <button type="button" id="cms-publish-btn" class="btn btn-success btn-sm" onclick="confirmPublishCmsChanges()">Publish changes</button>
           </div>
         </div>
+        <div id="cms-publish-msg" class="msg"></div>
       </div>
 
       <section id="tab-cms-announcements" class="hidden">
@@ -318,11 +328,11 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Announcements &amp; Maintenance</h2>
-              <p class="muted" style="font-size:13px; margin:0">Manage website announcements and promotions.</p>
+              <p class="muted" style="font-size:13px; margin:0">A published or scheduled announcement unlocks the other website sections for editing.</p>
             </div>
             <button type="button" class="btn btn-primary btn-sm" onclick="createNewAnnouncement()">+ Create Announcement</button>
           </div>
-          <div id="cms-publish-controls"></div>
+          <div id="cms-announcements-msg" class="msg"></div>
           <div class="ui-toolbar" id="cms-announcements-toolbar"></div>
           <div id="cms-announcements-list" class="application-record-list"><p class="muted" role="status">Loading announcements...</p></div>
         </div>
@@ -403,7 +413,6 @@
           <div class="row mt" style="justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsHomeEdits()">Cancel</button>
             <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsHomeDraft()">Save Draft</button>
-            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
           </div>
         </div>
       </section>
@@ -507,7 +516,6 @@
           <div class="row mt" style="justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsAboutEdits()">Cancel</button>
             <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsAboutDraft()">Save Draft</button>
-            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
           </div>
         </div>
       </section>
@@ -533,7 +541,6 @@
           <div class="row mt" style="justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsFooterEdits()">Cancel</button>
             <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsFooterDraft()">Save Draft</button>
-            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
           </div>
         </div>
       </section>
@@ -552,7 +559,6 @@
           <div class="row mt" style="justify-content:flex-end; gap:8px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="cancelCmsFormsEdits()">Cancel</button>
             <button type="button" class="btn btn-primary" data-cms-save onclick="saveCmsFormsDraft()">Save Draft</button>
-            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
           </div>
         </div>
       </section>
@@ -561,16 +567,13 @@
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
             <div>
-              <h2 style="font-size:20px">Marketing Plans Editor</h2>
-              <p class="muted" style="font-size:13px">Customize internet plan names, speeds, prices, and features shown on the Home and Application pages.</p>
+              <h2 style="font-size:20px">Internet Providers and Plans</h2>
+              <p class="muted" style="font-size:13px">Register each internet provider (ISP), then add the plans customers can choose. Changes show on the website right away.</p>
             </div>
-            <button type="button" class="btn btn-primary" data-cms-save onclick="savePlansCms()">Save Draft</button>
+            <button type="button" class="btn btn-primary" onclick="openIspEditor()">Register an ISP</button>
           </div>
           <div id="cms-plans-msg" class="msg"></div>
           <div id="cms-plans-list"></div>
-          <div class="row mt" style="justify-content:flex-end; gap:8px;">
-            <button type="button" class="btn btn-success btn-sm" disabled title="Requires Batch 2 backend">Publish Changes</button>
-          </div>
         </div>
       </section>
 
@@ -579,14 +582,10 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
             <div>
               <h2 style="font-size:20px; margin-bottom:4px">Preview Website</h2>
-              <p class="muted" style="font-size:13px; margin:0">Preview the public website with draft or live content.</p>
+              <p class="muted" style="font-size:13px; margin:0">This preview shows your saved drafts. Customers still see the published website.</p>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
-              <label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
-                <input type="checkbox" id="cms-preview-draft-toggle" onchange="toggleCmsPreviewMode()" />
-                <span>Show Draft Content</span>
-              </label>
-              <span id="cms-preview-mode-badge" class="badge badge-blue">Live</span>
+              <button type="button" class="btn btn-outline btn-sm" onclick="renderCmsPreviewTab()">Reload preview</button>
             </div>
           </div>
           <div id="cms-preview-msg" class="msg"></div>
@@ -636,9 +635,6 @@
 
           <div class="row" style="justify-content:flex-end; gap:10px; flex-wrap:wrap">
             <button type="button" class="btn btn-outline" onclick="clearSiteAnnouncement()">Clear Website Banner</button>
-            <button type="button" class="btn btn-red" id="btn-send-promo" onclick="sendManagerPromoBroadcast()">
-              Publish and send email
-            </button>
           </div>
         </div>
       </section>
@@ -801,7 +797,7 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=ids-1220"></script>
+  <script src="../js/config.js?v=a3b-1220"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
   <script src="../js/db.js?v=a2-1220"></script>
@@ -815,8 +811,8 @@ window.SYSTEM = "staff";
   <script src="../js/portal-overview.js?v=fix-1220"></script>
   <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/manager.js?v=a2-1220"></script>
-  <script src="../js/site-content.js?v=communications-1"></script>
+  <script src="../js/manager.js?v=a3b-1220"></script>
+  <script src="../js/site-content.js?v=a3b-1220"></script>
   <script src="../js/content-editor.js?v=communications-1"></script>
 </body>
 </html>

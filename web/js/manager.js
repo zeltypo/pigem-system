@@ -6,10 +6,6 @@ var activeMgrTab = "overview";
 var activeMgrReportTab = "apps";
 var activeMgrAppId = null;
 var isMgrScreeningOnline = false;
-var mgrOffers = [];
-var mgrOffersPage = 0;
-var mgrOffersFilter = "";
-var mgrOffersSearch = "";
 var supportedFormTypes = ["text", "email", "tel", "date", "select", "radio", "checkbox", "textarea", "document"];
 
 window.openDashTabById = function (tabId, targetId) {
@@ -108,6 +104,7 @@ window.addEventListener("DOMContentLoaded", async function () {
   await checkMgrScreeningService();
   await refreshManagerData().catch(showOverviewLoadError);
   loadAllCmsEditors();
+  loadCmsState();
   initDashUI(currentManager, mgrApps, openMgrAppModal);
 
   setInterval(function () {
@@ -188,6 +185,10 @@ function openManagerOverviewQueue(tab) {
 
 function showTab(tab) {
   if (tab === "app-encoded") tab = "app-approved";
+  if (isCmsTabLocked(tab)) {
+    tab = "cms-announcements";
+    showMsg("cms-announcements-msg", "info", CMS_LOCK_TEXT);
+  }
   activeMgrTab = tab;
   var allNavs = [
     "overview", "calendar",
@@ -242,7 +243,7 @@ function showTab(tab) {
   if (tab === "cms-about") renderCmsAboutTab();
   if (tab === "cms-footer") renderCmsFooterTab();
   if (tab === "cms-forms") renderCmsFormsTab();
-  if (tab === "cms-plans") { loadAllCmsEditors(); }
+  if (tab === "cms-plans") renderCmsPlansTab();
   if (tab === "cms-preview") renderCmsPreviewTab();
   if (tab === "offers-draft") renderOffersDraftTab();
   if (tab === "offers-published") renderOffersPublishedTab();
@@ -258,7 +259,7 @@ function showTab(tab) {
   // CMS-specific: update lock indicators and publish controls
   if (isCmsView) {
     updateAllCmsLockIndicators();
-    renderCmsPublishControls();
+    showCmsHelpOnce();
   }
 
   if (isAppView) {
@@ -762,51 +763,6 @@ function managerDeleteAgent(userId, label) {
   );
 }
 
-function openManagerInviteModal() {
-  openPopup(
-    '<h3>Create Agent Registration Link</h3>' +
-    '<p class="small muted">Create a one-time link for a new agent to register their account.</p>' +
-    '<div class="field mt"><label>Assigned Agent Note / Label</label><input id="mgr-invite-note" type="text" placeholder="e.g. Verification Agent - Cavite Team" /></div>' +
-    '<button type="button" class="btn btn-red" style="width:100%" onclick="generateManagerAgentInvite()">Create Registration Link</button>' +
-    '<div id="mgr-invite-msg" class="msg mt"></div>' +
-    '<div id="mgr-invite-output-wrap" class="hidden" style="margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--soft)">' +
-      '<div class="tiny muted" style="font-weight:700; margin-bottom:4px">Registration link:</div>' +
-      '<input id="mgr-invite-url" type="text" readonly style="margin-bottom:8px; font-size:12px" />' +
-      '<button type="button" class="btn btn-outline btn-sm" onclick="copyManagerInviteUrl()">Copy Registration Link</button>' +
-    '</div>'
-  );
-}
-
-async function generateManagerAgentInvite() {
-  var noteEl = document.getElementById("mgr-invite-note");
-  var note = noteEl ? noteEl.value.trim() : "";
-  try {
-    var res = await dbCreateAgentInviteLink(getStaffIdentifier(currentManager), note || "Manager Private Agent Registration Invite");
-    var url = getSiteBaseUrl() + "/agent-register.html?invite=" + encodeURIComponent(res.code);
-    var wrap = document.getElementById("mgr-invite-output-wrap");
-    var inp = document.getElementById("mgr-invite-url");
-    if (inp) inp.value = url;
-    if (wrap) wrap.classList.remove("hidden");
-    if (noteEl) noteEl.value = "";
-    showMsg("mgr-invite-msg", "ok", "Registration link created. Share it with your new agent.");
-    await renderManagerLinks();
-  } catch (err) {
-    showMsg("mgr-invite-msg", "error", err.message || "Could not generate private registration link.");
-  }
-}
-
-function copyManagerInviteUrl() {
-  var inp = document.getElementById("mgr-invite-url");
-  if (!inp || !inp.value) return;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(inp.value);
-  } else {
-    inp.select();
-    document.execCommand("copy");
-  }
-  showAlert("Copied", "Private Agent Registration Link copied to clipboard.");
-}
-
 async function approveAgentApplicationLink(code, button) {
   if (button) button.disabled = true;
   try {
@@ -844,57 +800,154 @@ async function renderManagerLinks() {
   } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load links. Please refresh.</td></tr>'; }
 }
 
+// ===== Agents → Referral links =====
+var referralLinksPage = 0;
+var REFERRAL_PAGE_SIZE = 10;
+
+function changeReferralLinksPage(step) {
+  referralLinksPage += step;
+  renderReferralLinksTab();
+}
+
 async function renderReferralLinksTab() {
   var body = document.getElementById("mgr-referral-links-body");
   if (!body) return;
   try {
-    var links = await dbListAgentLinks();
-    var referralLinks = links.filter(function(l) { return String(l.code || "").startsWith("REF-"); });
-    if (!referralLinks.length) {
-      body.innerHTML = '<tr><td colspan="5" class="muted">No referral links yet. Agents can create personal application links from their workspace.</td></tr>';
+    var res = await securedContent("agent/referral-links");
+    var links = (res && res.data) || [];
+    if (!links.length) {
+      body.innerHTML = '<tr><td colspan="5" class="muted">No referral links yet. Agents can request a personal application link from their workspace.</td></tr>';
+      setSimplePager("mgr-ref", 0, 0, REFERRAL_PAGE_SIZE);
       return;
     }
-    body.innerHTML = referralLinks.map(function(l) {
-      var agent = mgrUsers.find(function(u) {return u.role === "agent" && agentOwnsLink(l,u);});
-      var appCount = 0;
-      for (var i = 0; i < mgrApps.length; i++) {
-        if (mgrApps[i].agent_link_code === l.code) appCount++;
-      }
-      var url = getSiteBaseUrl() + "/apply.html?agent=" + encodeURIComponent(l.code);
-      var action = '<button type="button" class="btn btn-outline btn-sm" data-url="' + escapeHtml(url) + '" onclick="navigator.clipboard.writeText(this.dataset.url).then(function(){showAlert(\'Copied\',\'Referral link copied.\')})">Copy Link</button>';
-      if (appCount > 0) {
-        action += ' <button type="button" class="btn btn-outline btn-sm" onclick="openManagerOverviewQueue(\'app-all\'); document.getElementById(\'mgr-filter\').value=\'' + escapeHtml(l.code) + '\'; renderManagerApps();">View ' + appCount + ' Application' + (appCount !== 1 ? 's' : '') + '</button>';
-      }
-      return '<tr><td><code>' + escapeHtml(l.code) + '</code></td><td>' + escapeHtml(agent ? agent.full_name : (l.agent_name || l.agent_email || "Manager")) + '</td><td><span class="badge badge-blue">' + appCount + '</span></td><td>' + action + '</td><td>' + formatDate(l.created_at) + '</td></tr>';
+    referralLinksPage = setSimplePager("mgr-ref", referralLinksPage, links.length, REFERRAL_PAGE_SIZE);
+    var start = referralLinksPage * REFERRAL_PAGE_SIZE;
+    body.innerHTML = links.slice(start, start + REFERRAL_PAGE_SIZE).map(function(l) {
+      var agent = mgrUsers.find(function(u) { return u.role === "agent" && agentOwnsLink(l, u); });
+      var apps = mgrApps.filter(function(a) { return a.agent_link_code === l.code; });
+      var customers = apps.slice(0, 5).map(function(a) {
+        return '<div>' + escapeHtml(a.full_name || a.customer_name || "Customer") + ' ' + statusBadge(a.status) + '</div>';
+      }).join("");
+      if (apps.length > 5) customers += '<div class="muted small">and ' + (apps.length - 5) + ' more</div>';
+      if (!apps.length) customers = '<span class="muted small">No applications yet</span>';
+      var linkState = l.active ? "" : ' <span class="badge badge-yellow">Waiting for approval</span>';
+      return '<tr><td>' + escapeHtml(agent ? agent.full_name : (l.agent_name || l.agent_email || "Agent")) + '</td>' +
+        '<td><code>' + escapeHtml(l.code) + '</code>' + linkState + '</td>' +
+        '<td>' + formatDate(l.created_at) + '</td>' +
+        '<td><span class="badge badge-blue">' + apps.length + '</span></td>' +
+        '<td>' + customers + '</td></tr>';
     }).join("");
   } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load referral links. Please refresh.</td></tr>'; }
+}
+
+// Shared Previous/Next pager for simple tables. Returns the page number kept in range.
+function setSimplePager(prefix, page, total, size) {
+  var pages = Math.max(1, Math.ceil(total / size));
+  page = Math.min(Math.max(0, page), pages - 1);
+  var label = document.getElementById(prefix + "-page");
+  var prev = document.getElementById(prefix + "-prev");
+  var next = document.getElementById(prefix + "-next");
+  if (label) label.textContent = total ? "Page " + (page + 1) + " of " + pages + " · " + total + " total" : "";
+  if (prev) prev.disabled = page <= 0;
+  if (next) next.disabled = page >= pages - 1;
+  return page;
+}
+
+// ===== Agents → Registration links =====
+var registrationLinksPage = 0;
+var REGISTRATION_PAGE_SIZE = 10;
+var REGISTRATION_STATES = {
+  sent: ["Sent", "badge-yellow"],
+  registered: ["Registered", "badge-green"],
+  declined: ["Declined", "badge-red"],
+  expired: ["Expired", "badge-gray"],
+  revoked: ["Revoked", "badge-gray"]
+};
+
+function changeRegistrationLinksPage(step) {
+  registrationLinksPage += step;
+  renderRegistrationLinksTab();
+}
+
+async function submitRegistrationLink(event) {
+  event.preventDefault();
+  var input = document.getElementById("mgr-reg-email");
+  var button = document.getElementById("mgr-reg-send");
+  var email = input.value.trim().toLowerCase();
+  if (!/^[a-z0-9.]+@gmail\.com$/.test(email)) {
+    showMsg("mgr-reg-msg", "error", "Enter a valid Gmail address (name@gmail.com).");
+    return;
+  }
+  button.disabled = true;
+  showMsg("mgr-reg-msg", "info", "Sending the registration link...");
+  try {
+    var res = await securedContent("agent/registration-link", { email: email, name: email.split("@")[0] });
+    input.value = "";
+    if (res && res.emailed) showMsg("mgr-reg-msg", "ok", "Registration link sent to " + email + ".");
+    else showMsg("mgr-reg-msg", "warn", "The link was created, but the email could not be sent. Use Resend to try again.");
+    registrationLinksPage = 0;
+    await renderRegistrationLinksTab();
+  } catch (e) {
+    showMsg("mgr-reg-msg", "error", e.message || "Could not send the registration link.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function resendRegistrationLink(code, button) {
+  if (button) button.disabled = true;
+  try {
+    var res = await securedContent("agent/registration-link/resend", { code: code });
+    if (res && res.emailed) showMsg("mgr-reg-msg", "ok", "Registration link sent again.");
+    else showMsg("mgr-reg-msg", "warn", "The link was renewed, but the email could not be sent. Try again later.");
+    await renderRegistrationLinksTab();
+  } catch (e) {
+    showMsg("mgr-reg-msg", "error", e.message || "Could not resend the link.");
+    if (button) button.disabled = false;
+  }
+}
+
+function confirmRevokeRegistrationLink(code, email) {
+  openConfirmPopup("Revoke this registration link?",
+    "The link sent to <b>" + escapeHtml(email) + "</b> will stop working.",
+    "Revoke", async function () {
+      try {
+        await securedContent("agent/registration-link/revoke", { code: code });
+        showMsg("mgr-reg-msg", "ok", "Registration link revoked.");
+        await renderRegistrationLinksTab();
+      } catch (e) {
+        showMsg("mgr-reg-msg", "error", e.message || "Could not revoke the link.");
+      }
+    }, true);
 }
 
 async function renderRegistrationLinksTab() {
   var body = document.getElementById("mgr-registration-links-body");
   if (!body) return;
   try {
-    var links = await dbListAgentLinks();
-    var regLinks = links.filter(function(l) { return String(l.code || "").startsWith("INV-"); });
-    if (!regLinks.length) {
-      body.innerHTML = '<tr><td colspan="5" class="muted">No registration links yet. Use "Create Registration Link" to invite new agents.</td></tr>';
+    var res = await securedContent("agent/registration-links");
+    var links = (res && res.data) || [];
+    if (!links.length) {
+      body.innerHTML = '<tr><td colspan="4" class="muted">No registration links yet. Enter a Gmail address above to invite a new agent.</td></tr>';
+      setSimplePager("mgr-reg", 0, 0, REGISTRATION_PAGE_SIZE);
       return;
     }
-    body.innerHTML = regLinks.map(function(l) {
-      var invite = true;
-      var agent = mgrUsers.find(function(u) {return u.role === "agent" && agentOwnsLink(l,u);});
-      var status = l.active ? "Ready" : "Used";
-      var statusBadge = l.active ? "badge-green" : "badge-yellow";
-      var action = "";
-      if (l.active) {
-        var url = getSiteBaseUrl() + "/agent-register.html?invite=" + encodeURIComponent(l.code);
-        action = '<button type="button" class="btn btn-outline btn-sm" data-url="' + escapeHtml(url) + '" onclick="navigator.clipboard.writeText(this.dataset.url).then(function(){showAlert(\'Copied\',\'Registration link copied.\')})">Copy Link</button>';
-      } else {
-        action = '<span class="muted small">Link used or expired</span>';
+    registrationLinksPage = setSimplePager("mgr-reg", registrationLinksPage, links.length, REGISTRATION_PAGE_SIZE);
+    var start = registrationLinksPage * REGISTRATION_PAGE_SIZE;
+    body.innerHTML = links.slice(start, start + REGISTRATION_PAGE_SIZE).map(function(l) {
+      var state = REGISTRATION_STATES[l.state] || [l.state || "Unknown", "badge-gray"];
+      var status = '<span class="badge ' + state[1] + '">' + state[0] + '</span>';
+      if (l.state === "declined" && l.decline_reason) {
+        status += '<div class="small muted" style="margin-top:4px">' + escapeHtml(l.decline_reason) + '</div>';
       }
-      return '<tr><td><code>' + escapeHtml(l.code) + '</code></td><td>' + escapeHtml(l.agent_name || l.agent_email || l.note || "—") + '</td><td><span class="badge ' + statusBadge + '">' + status + '</span></td><td>' + action + '</td><td>' + formatDate(l.created_at) + '</td></tr>';
+      var actions = '<span class="muted small">-</span>';
+      if (l.state === "sent") {
+        actions = '<button type="button" class="btn btn-outline btn-sm" data-code="' + escapeHtml(l.code) + '" onclick="resendRegistrationLink(this.dataset.code, this)">Resend</button> ' +
+          '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" data-code="' + escapeHtml(l.code) + '" data-email="' + escapeHtml(l.invited_email || "") + '" onclick="confirmRevokeRegistrationLink(this.dataset.code, this.dataset.email)">Revoke</button>';
+      }
+      return '<tr><td>' + escapeHtml(l.invited_email || "-") + '</td><td>' + formatDate(l.created_at) + '</td><td>' + status + '</td><td>' + actions + '</td></tr>';
     }).join("");
-  } catch (e) { body.innerHTML = '<tr><td colspan="5">Unable to load registration links. Please refresh.</td></tr>'; }
+  } catch (e) { body.innerHTML = '<tr><td colspan="4">Unable to load registration links. Please refresh.</td></tr>'; }
 }
 
 function ensureFourSlides(slides, fallbackSlides) {
@@ -954,24 +1007,6 @@ function loadAllCmsEditors(skipBucketRefresh) {
   document.getElementById("cms-contact-phone").value = c.contact_phone || "";
   document.getElementById("cms-contact-addr").value = c.contact_address || "";
 
-  var plansBox = document.getElementById("cms-plans-list");
-  var plansHtml = "";
-  var plans = getActivePlans();
-  for (var i = 0; i < plans.length; i++) {
-    var p = plans[i];
-    plansHtml +=
-      '<article class="card cms-plan-card" data-plan-editor-id="' + escapeHtml(p.id) + '">' +
-        '<h3>' + escapeHtml(p.name) + '</h3><p class="small muted">Plan ID: ' + escapeHtml(p.id) +
-        (p.active === false ? ' · Hidden' : ' · Available') + '</p>' +
-        '<div class="grid-3">' +
-          '<div class="field"><label for="pl-name-' + i + '">Plan name</label><input id="pl-name-' + i + '" type="text" value="' + escapeHtml(p.name) + '" /></div>' +
-          '<div class="field"><label for="pl-speed-' + i + '">Speed (Mbps)</label><input id="pl-speed-' + i + '" type="text" value="' + escapeHtml(p.speed) + '" /></div>' +
-          '<div class="field"><label for="pl-price-' + i + '">Monthly price (₱)</label><input id="pl-price-' + i + '" type="number" value="' + escapeHtml(p.price) + '" /></div>' +
-        '</div>' +
-        '<div class="field"><label for="pl-feat-' + i + '">Features (separate with commas)</label><input id="pl-feat-' + i + '" type="text" value="' + escapeHtml((p.features || CONFIG.PLAN_INCLUSIONS).join(", ")) + '" /></div>' +
-      '</article>';
-  }
-  plansBox.innerHTML = plansHtml;
 
   renderFaqEditorRows(c.faqs || []);
   refreshBannerPreviews();
@@ -1081,20 +1116,19 @@ function renderPromotionPreview() {
   document.getElementById("promo-preview-body").textContent = document.getElementById("promo-body").value.trim() || "No message";
 }
 
+// Smaller "Save" buttons inside a tab: they also save a draft, after asking first.
 async function saveCmsEditor(section, messageId, success, save, onSaved) {
-  const button = document.querySelector("#" + section + " [data-cms-save]");
-  if (button.disabled) return;
-  button.disabled = true;
-  showMsg(messageId, "info", "Saving changes…");
-  try {
-    await save();
-    if (onSaved) onSaved();
-    showMsg(messageId, "ok", success);
-  } catch {
-    showMsg(messageId, "error", "Changes could not be saved. Check your connection and try again.");
-  } finally {
-    button.disabled = false;
-  }
+  if (!cmsUnlocked) { showMsg(messageId, "error", CMS_LOCK_TEXT); return; }
+  openConfirmPopup("Save this draft?", "Customers will not see it until you click Publish changes.", "Save draft", async function () {
+    showMsg(messageId, "info", "Saving draft...");
+    try {
+      await save();
+      if (onSaved) onSaved();
+      showMsg(messageId, "ok", success + " Click Publish changes when you are ready.");
+    } catch (e) {
+      showMsg(messageId, "error", (e && e.message) || "The draft could not be saved. Check your connection and try again.");
+    }
+  });
 }
 
 
@@ -1284,32 +1318,6 @@ async function saveAboutCms() {
   });
 }
 
-async function savePlansCms() {
-  const plans = getActivePlans();
-  const cards = [...document.querySelectorAll("[data-plan-editor-id]")];
-  if (plans.length !== cards.length || cards.some((card, i) => card.dataset.planEditorId !== String(plans[i].id))) {
-    showMsg("cms-plans-msg", "error", "The plan list changed. Reopen the editor before saving.");
-    return;
-  }
-  const field = (name, index) => document.getElementById("pl-" + name + "-" + index).value.trim();
-  const edited = plans.map((plan, index) => ({
-    ...plan,
-    name: field("name", index),
-    speed: Number(field("speed", index).replace(/\s*Mbps$/i, "")),
-    price: Number(field("price", index)),
-    features: field("feat", index).split(",").map(feature => feature.trim()).filter(Boolean)
-  }));
-  if (edited.some(plan => !plan.name || !Number.isSafeInteger(plan.speed) || plan.speed <= 0 ||
-      !Number.isFinite(plan.price) || plan.price <= 0)) {
-    showMsg("cms-plans-msg", "error", "Enter a plan name, a positive whole-number speed, and a positive monthly price.");
-    return;
-  }
-  await saveCmsEditor("tab-cms-plans", "cms-plans-msg", "Plan changes submitted. Check the public plan cards to confirm.", async () => {
-    await saveActivePlans(edited);
-    dbAddLog(getStaffIdentifier(currentManager), "Updated internet plans");
-  }, () => cards.forEach((card, i) => { card.querySelector("h3").textContent = edited[i].name; }));
-}
-
 var currentEditingFaqs = [];
 
 function renderFaqEditorRows(faqs) {
@@ -1345,7 +1353,7 @@ function syncFaqInputs() {
 
 async function saveFaqsCms() {
   syncFaqInputs();
-  await saveCmsEditor("tab-cms-faqs", "cms-faqs-msg", "FAQs saved.", async () => {
+  await saveCmsEditor("tab-cms-home", "cms-faqs-msg", "FAQs saved.", async () => {
     await saveWebsiteContent({...getWebsiteContent(),
       faqs: currentEditingFaqs.filter(item => item.q !== "")});
     dbAddLog(getStaffIdentifier(currentManager), "Updated website FAQs");
@@ -1356,8 +1364,6 @@ function togglePromoTarget() {
   var t = document.getElementById("promo-target").value;
   var wrap = document.getElementById("promo-test-email-wrap");
   if (wrap) wrap.style.display = (t === "test") ? "block" : "none";
-  document.getElementById("btn-send-promo").textContent = t === "test" ? "Send preview email" :
-    t === "website_only" ? "Publish announcement" : "Publish and send email";
 }
 
 async function clearSiteAnnouncement() {
@@ -1370,12 +1376,6 @@ async function clearSiteAnnouncement() {
   if (currentManager) dbAddLog(getStaffIdentifier(currentManager), "Cleared public website announcement banner");
   showMsg("promo-msg", "ok", "Public website announcement banner has been cleared.");
   renderPromotionPreview();
-}
-
-async function sendManagerPromoBroadcast() {
-  // Offers are now written and published through /api/offers (Batch A3b builds the screen).
-  // The browser no longer sends promotional emails itself.
-  showMsg("promo-msg", "info", "Offers are sent from the Offers section.");
 }
 
 function renderMgrRecentActivities() {
@@ -1662,521 +1662,231 @@ function downloadFormattedMgrReport() {
   exportDashboardReport(data.title, data.timeframeLabel, data.pieSlices, data.columns, data.rows, "PIGEM-manager-" + activeMgrReportTab + "-report.pdf");
 }
 
-function getOffersFromStorage() {
-  if (!isDemoMode()) return [];
-  try {
-    var data = localStorage.getItem("pigem_offers_demo");
-    if (data) return JSON.parse(data);
-  } catch (e) {}
-  return [];
-}
-
-function saveOffersToStorage(offers) {
-  if (!isDemoMode()) return false;
-  try {
-    localStorage.setItem("pigem_offers_demo", JSON.stringify(offers));
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-function loadOffersData() {
-  mgrOffers = getOffersFromStorage();
-}
-
-function isDemoMode() {
-  return typeof IS_DEMO_MODE !== "undefined" && IS_DEMO_MODE === true;
-}
-
+// ===== Offers (saved and sent through /api/offers) =====
+var offersByState = { draft: [], published: [] };
 var offersDraftSelection = new Set();
-var offersPublishedSelection = new Set();
 
-function renderOffersDraftTab() {
+async function loadOffers(state) {
+  var res = await securedContent("offers?state=" + state);
+  offersByState[state] = (res && res.offers) || [];
+  return offersByState[state];
+}
+
+function findOffer(offerId) {
+  var id = Number(offerId);
+  return offersByState.draft.concat(offersByState.published).find(function (o) { return o.id === id; });
+}
+
+async function renderOffersDraftTab(skipLoad) {
   var box = document.getElementById("offers-draft-list");
   if (!box) return;
-  loadOffersData();
-  var draftOffers = mgrOffers.filter(function(o) { return o.status === "draft"; });
   var toolbar = document.getElementById("offers-draft-toolbar");
   if (toolbar && !toolbar.dataset.initialized) {
-    toolbar.innerHTML = '<label>Search<input type="search" id="offers-draft-search" placeholder="Search draft offers..." oninput="filterOffersDraft()"></label>' +
-      '<label>Filter<select id="offers-draft-filter" onchange="filterOffersDraft()"><option value="">All scopes</option><option value="notifications">Internal notifications + Gmail (opted-in)</option><option value="test">Test email only</option></select></label>' +
-      '<label>Rows<select id="offers-draft-size" onchange="filterOffersDraft()"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>' +
+    toolbar.innerHTML = '<label>Search<input type="search" id="offers-draft-search" placeholder="Search draft offers..."></label>' +
+      '<label>Rows<select id="offers-draft-size"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>' +
       '<div class="ui-toolbar-end" style="display:flex; align-items:center; gap:8px;">' +
         '<label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">' +
-          '<input type="checkbox" id="offers-draft-select-all" onchange="toggleOffersDraftSelectAll(this)"> Select All' +
+          '<input type="checkbox" id="offers-draft-select-all" onchange="toggleOffersDraftSelectAll(this)"> Select all' +
         '</label>' +
-        '<span id="offers-draft-selected-count" class="muted small" style="display:none">0 selected</span>' +
-        '<button type="button" class="btn btn-outline btn-sm" id="offers-draft-bulk-delete" onclick="confirmBulkDeleteOffers(\'draft\')" style="display:none">Delete Selected</button>' +
+        '<span id="offers-draft-selected-count" class="muted small">0 selected</span>' +
+        '<button type="button" class="btn btn-outline btn-sm" id="offers-draft-bulk-delete" style="color:var(--bad);border-color:#fecdca;" onclick="confirmDeleteOffers()" disabled>Delete</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="offers-draft-bulk-publish" onclick="confirmPublishOffers()" disabled>Publish</button>' +
       '</div>';
     toolbar.dataset.initialized = "true";
   }
-  updateOffersDraftSelectionUI();
-  var list = applicationListPage(box, draftOffers, renderOffersDraftTab, {
+  if (skipLoad !== true) {
+    try { await loadOffers("draft"); } catch (e) {
+      box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">Unable to load offers. Please refresh.</div>';
+      return;
+    }
+  }
+  var ids = offersByState.draft.map(function (o) { return o.id; });
+  offersDraftSelection.forEach(function (id) { if (ids.indexOf(id) === -1) offersDraftSelection.delete(id); });
+  var list = applicationListPage(box, offersByState.draft, function () { renderOffersDraftTab(true); }, {
+    toolbar: toolbar,
     search: document.getElementById("offers-draft-search"),
-    statusFilter: document.getElementById("offers-draft-filter"),
     pageSize: document.getElementById("offers-draft-size"),
     defaultPageSize: 8,
     scope: "draft",
-    status: function(o) { return o.target || "notifications"; },
-    fields: function(o) { return [o.headline, o.body, o.target, o.testRecipient || ""]; }
+    status: function () { return "draft"; },
+    fields: function (o) { return [o.headline, o.body]; }
   });
-  if (list.length === 0) {
+  if (!list.length) {
     box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No draft offers. Click "+ Create Offer" to start.</div>';
-    return;
+  } else {
+    box.innerHTML = list.map(function (o) {
+      var checked = offersDraftSelection.has(o.id);
+      return '<div class="q-card' + (checked ? ' selected' : '') + '"><div class="q-head">' +
+        '<label style="display:flex; align-items:flex-start; gap:8px; flex:1; cursor:pointer;">' +
+          '<input type="checkbox" class="offer-row-checkbox" value="' + o.id + '"' + (checked ? ' checked' : '') + ' onchange="toggleOffersDraftRowSelection(this)">' +
+          '<span><span class="q-name">' + escapeHtml(o.headline) + ' <span class="badge badge-gray">Draft</span></span>' +
+          '<span class="q-sub muted small" style="display:block; margin-top:4px">Created ' + escapeHtml(formatDate(o.created_at)) + '</span></span>' +
+        '</label>' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="openOfferEditorModal(' + o.id + ')">See details</button>' +
+      '</div></div>';
+    }).join("");
   }
-  var html = "";
-  for (var i = 0; i < list.length; i++) {
-    var o = list[i];
-    var isSelected = offersDraftSelection.has(o.id);
-    var scopeLabel = o.target === "test" ? "Test email to " + escapeHtml(o.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
-    var created = formatDate(o.created_at);
-    html +=
-      '<div class="q-card' + (isSelected ? ' selected' : '') + '">' +
-        '<div class="q-head">' +
-          '<div style="display:flex; align-items:flex-start; gap:8px;">' +
-            '<input type="checkbox" class="offer-row-checkbox" value="' + escapeHtml(o.id) + '"' + (isSelected ? ' checked' : '') + ' onchange="toggleOffersDraftRowSelection(this)">' +
-            '<div style="flex:1;">' +
-              '<div class="q-name">' + escapeHtml(o.headline) + ' <span class="badge badge-gray">Draft</span></div>' +
-              '<div class="q-sub" style="margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
-                '<span class="muted small">Created: ' + escapeHtml(created) + '</span>' +
-                '<span class="badge badge-blue">' + escapeHtml(scopeLabel) + '</span>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:flex; gap:6px; flex-wrap:wrap">' +
-            '<button type="button" class="btn btn-outline btn-sm" onclick="openOfferEditorModal(\'' + escapeHtml(o.id) + '\')">Edit</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" onclick="previewOffer(\'' + escapeHtml(o.id) + '\')">See Details</button>' +
-            '<button type="button" class="btn btn-primary btn-sm" onclick="confirmPublishOffer(\'' + escapeHtml(o.id) + '\')">Publish</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="confirmDeleteOffer(\'' + escapeHtml(o.id) + '\')">Delete</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-  }
-  box.innerHTML = html;
+  updateOffersDraftSelectionUI();
 }
 
 function updateOffersDraftSelectionUI() {
   var count = offersDraftSelection.size;
   var countEl = document.getElementById("offers-draft-selected-count");
-  var bulkDeleteEl = document.getElementById("offers-draft-bulk-delete");
-  var selectAllEl = document.getElementById("offers-draft-select-all");
-  if (countEl) {
-    countEl.textContent = count + " selected";
-    countEl.style.display = count > 0 ? "inline" : "none";
-  }
-  if (bulkDeleteEl) bulkDeleteEl.style.display = count > 0 ? "inline-block" : "none";
-  if (selectAllEl) selectAllEl.checked = false;
+  if (countEl) countEl.textContent = count + " selected";
+  var del = document.getElementById("offers-draft-bulk-delete");
+  var pub = document.getElementById("offers-draft-bulk-publish");
+  if (del) del.disabled = count === 0;
+  if (pub) pub.disabled = count === 0;
+  var rows = document.querySelectorAll("#offers-draft-list .offer-row-checkbox");
+  var selectAll = document.getElementById("offers-draft-select-all");
+  if (selectAll) selectAll.checked = rows.length > 0 && Array.prototype.every.call(rows, function (cb) { return cb.checked; });
 }
 
 function toggleOffersDraftSelectAll(checkbox) {
-  var rows = document.querySelectorAll("#offers-draft-list .offer-row-checkbox");
-  if (checkbox.checked) {
-    rows.forEach(function(cb) {
-      cb.checked = true;
-      offersDraftSelection.add(cb.value);
-    });
-  } else {
-    rows.forEach(function(cb) {
-      cb.checked = false;
-      offersDraftSelection.delete(cb.value);
-    });
-  }
+  document.querySelectorAll("#offers-draft-list .offer-row-checkbox").forEach(function (cb) {
+    cb.checked = checkbox.checked;
+    if (checkbox.checked) offersDraftSelection.add(Number(cb.value));
+    else offersDraftSelection.delete(Number(cb.value));
+    cb.closest(".q-card")?.classList.toggle("selected", checkbox.checked);
+  });
   updateOffersDraftSelectionUI();
 }
 
 function toggleOffersDraftRowSelection(checkbox) {
-  if (checkbox.checked) {
-    offersDraftSelection.add(checkbox.value);
-  } else {
-    offersDraftSelection.delete(checkbox.value);
-  }
+  if (checkbox.checked) offersDraftSelection.add(Number(checkbox.value));
+  else offersDraftSelection.delete(Number(checkbox.value));
+  checkbox.closest(".q-card")?.classList.toggle("selected", checkbox.checked);
   updateOffersDraftSelectionUI();
 }
 
-function renderOffersPublishedTab() {
+async function renderOffersPublishedTab(skipLoad) {
   var box = document.getElementById("offers-published-list");
   if (!box) return;
-  loadOffersData();
-  var pubOffers = mgrOffers.filter(function(o) { return o.status === "published"; });
   var toolbar = document.getElementById("offers-published-toolbar");
   if (toolbar && !toolbar.dataset.initialized) {
-    toolbar.innerHTML = '<label>Search<input type="search" id="offers-pub-search" placeholder="Search published offers..." oninput="filterOffersPublished()"></label>' +
-      '<label>Rows<select id="offers-pub-size" onchange="filterOffersPublished()"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>' +
-      '<div class="ui-toolbar-end" style="display:flex; align-items:center; gap:8px;">' +
-        '<label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">' +
-          '<input type="checkbox" id="offers-pub-select-all" onchange="toggleOffersPublishedSelectAll(this)"> Select All' +
-        '</label>' +
-        '<span id="offers-pub-selected-count" class="muted small" style="display:none">0 selected</span>' +
-        '<button type="button" class="btn btn-outline btn-sm" id="offers-pub-bulk-delete" onclick="confirmBulkDeleteOffers(\'published\')" style="display:none">Delete Selected</button>' +
-      '</div>';
+    toolbar.innerHTML = '<label>Search<input type="search" id="offers-pub-search" placeholder="Search published offers..."></label>' +
+      '<label>Rows<select id="offers-pub-size"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>';
     toolbar.dataset.initialized = "true";
   }
-  updateOffersPublishedSelectionUI();
-  var list = applicationListPage(box, pubOffers, renderOffersPublishedTab, {
+  if (skipLoad !== true) {
+    try { await loadOffers("published"); } catch (e) {
+      box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">Unable to load offers. Please refresh.</div>';
+      return;
+    }
+  }
+  var list = applicationListPage(box, offersByState.published, function () { renderOffersPublishedTab(true); }, {
+    toolbar: toolbar,
     search: document.getElementById("offers-pub-search"),
     pageSize: document.getElementById("offers-pub-size"),
     defaultPageSize: 8,
     scope: "published",
-    status: function(o) { return o.status; },
-    fields: function(o) { return [o.headline, o.body, o.target, o.testRecipient || ""]; }
+    status: function () { return "published"; },
+    fields: function (o) { return [o.headline, o.body]; }
   });
-  if (list.length === 0) {
+  if (!list.length) {
     box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No published offers yet.</div>';
     return;
   }
-  var html = "";
-  for (var i = 0; i < list.length; i++) {
-    var o = list[i];
-    var isSelected = offersPublishedSelection.has(o.id);
-    var scopeLabel = o.target === "test" ? "Test email to " + escapeHtml(o.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
-    var sent = formatDate(o.published_at);
-    var statusBadgeHtml = '<span class="badge badge-green">Published</span>';
-    html +=
-      '<div class="q-card' + (isSelected ? ' selected' : '') + '">' +
-        '<div class="q-head">' +
-          '<div style="display:flex; align-items:flex-start; gap:8px;">' +
-            '<input type="checkbox" class="offer-row-checkbox" value="' + escapeHtml(o.id) + '"' + (isSelected ? ' checked' : '') + ' onchange="toggleOffersPublishedRowSelection(this)">' +
-            '<div style="flex:1;">' +
-              '<div class="q-name">' + escapeHtml(o.headline) + ' ' + statusBadgeHtml + '</div>' +
-              '<div class="q-sub" style="margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
-                '<span class="muted small">Sent: ' + escapeHtml(sent) + '</span>' +
-                '<span class="badge badge-blue">' + escapeHtml(scopeLabel) + '</span>' +
-                '<span class="badge badge-gray">Sent: Unavailable</span>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:flex; gap:6px; flex-wrap:wrap">' +
-            '<button type="button" class="btn btn-outline btn-sm" onclick="previewOffer(\'' + escapeHtml(o.id) + '\')">See Details</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="confirmDeleteOffer(\'' + escapeHtml(o.id) + '\')">Delete</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-  }
-  box.innerHTML = html;
+  box.innerHTML = list.map(function (o) {
+    return '<div class="q-card"><div class="q-head"><div>' +
+      '<div class="q-name">' + escapeHtml(o.headline) + ' <span class="badge badge-green">Published</span></div>' +
+      '<div class="q-sub muted small" style="margin-top:4px">Sent ' + escapeHtml(formatDate(o.published_at)) + '</div>' +
+      '</div><button type="button" class="btn btn-outline btn-sm" onclick="openOfferEditorModal(' + o.id + ')">See details</button></div></div>';
+  }).join("");
 }
 
-function updateOffersPublishedSelectionUI() {
-  var count = offersPublishedSelection.size;
-  var countEl = document.getElementById("offers-pub-selected-count");
-  var bulkDeleteEl = document.getElementById("offers-pub-bulk-delete");
-  var selectAllEl = document.getElementById("offers-pub-select-all");
-  if (countEl) {
-    countEl.textContent = count + " selected";
-    countEl.style.display = count > 0 ? "inline" : "none";
-  }
-  if (bulkDeleteEl) bulkDeleteEl.style.display = count > 0 ? "inline-block" : "none";
-  if (selectAllEl) selectAllEl.checked = false;
-}
-
-function toggleOffersPublishedSelectAll(checkbox) {
-  var rows = document.querySelectorAll("#offers-published-list .offer-row-checkbox");
-  if (checkbox.checked) {
-    rows.forEach(function(cb) {
-      cb.checked = true;
-      offersPublishedSelection.add(cb.value);
-    });
-  } else {
-    rows.forEach(function(cb) {
-      cb.checked = false;
-      offersPublishedSelection.delete(cb.value);
-    });
-  }
-  updateOffersPublishedSelectionUI();
-}
-
-function toggleOffersPublishedRowSelection(checkbox) {
-  if (checkbox.checked) {
-    offersPublishedSelection.add(checkbox.value);
-  } else {
-    offersPublishedSelection.delete(checkbox.value);
-  }
-  updateOffersPublishedSelectionUI();
-}
-
-function filterOffersDraft() { renderOffersDraftTab(); }
-function filterOffersPublished() { renderOffersPublishedTab(); }
-
+// "See details": drafts are edited here; published offers are read-only.
 function openOfferEditorModal(offerId) {
-  var isEdit = Boolean(offerId);
-  var offer = null;
-  if (isEdit) {
-    loadOffersData();
-    offer = mgrOffers.find(function(o) { return o.id === offerId; });
-    if (!offer) return;
+  var offer = offerId ? findOffer(offerId) : null;
+  if (offerId && !offer) return;
+  if (offer && offer.state === "published") {
+    openPopup(
+      '<h3>' + escapeHtml(offer.headline) + '</h3>' +
+      '<p class="small muted">Sent ' + escapeHtml(formatDate(offer.published_at)) + '</p>' +
+      '<div class="card mt" style="background:var(--soft); padding:16px; white-space:pre-line">' + escapeHtml(offer.body) + '</div>' +
+      '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-primary" onclick="closePopup()">Close</button></div>',
+      { wide: true, showCloseX: false, closeOnEscape: true }
+    );
+    return;
   }
-  var headline = isEdit ? offer.headline : "";
-  var target = isEdit ? offer.target : "notifications";
-  var testRecipient = isEdit ? (offer.testRecipient || "") : "";
-  var body = isEdit ? offer.body : "";
-  var targetOptions = [
-    '<option value="notifications" ' + (target === "notifications" ? "selected" : "") + '>Internal notifications + Gmail (opted-in customers)</option>',
-    '<option value="test" ' + (target === "test" ? "selected" : "") + '>Test email to one Gmail address</option>'
-  ];
   openPopup(
-    '<h3>' + (isEdit ? "Edit Offer" : "Create Offer") + '</h3>' +
-    '<p class="small muted">Offers are sent to eligible customers via dashboard notification and Gmail (subject to consent).</p>' +
-    '<form class="mt" novalidate onsubmit="saveOfferFromModal(event, \'' + (isEdit ? escapeHtml(offerId) : "") + '\')">' +
-      '<div class="field"><label for="offer-headline">Headline</label><input id="offer-headline" type="text" required value="' + escapeHtml(headline) + '" placeholder="e.g. Special Speed Boost for Cavite" /></div>' +
-      '<div class="field"><label for="offer-target">Recipient Scope</label><select id="offer-target" onchange="toggleOfferTestRecipient()">' + targetOptions.join("") + '</select></div>' +
-      '<div class="field" id="offer-test-wrap" style="display:' + (target === "test" ? "block" : "none") + '"><label for="offer-test-recipient">Test Recipient (Gmail only)</label><input id="offer-test-recipient" type="email" value="' + escapeHtml(testRecipient) + '" placeholder="customer@gmail.com" /><small class="muted">Must be a valid @gmail.com address.</small></div>' +
-      '<div class="field"><label for="offer-body">Message</label><textarea id="offer-body" rows="4" required placeholder="Describe the offer...">' + escapeHtml(body) + '</textarea></div>' +
-      '<div id="offer-preview" class="card mt" style="background:var(--soft); padding:12px; border-radius:8px;"><h4 style="margin-top:0">Preview</h4><strong id="offer-preview-title">' + escapeHtml(headline || "Headline") + '</strong><p id="offer-preview-body">' + escapeHtml(body || "Message body") + '</p><p class="small muted" id="offer-preview-scope"></p></div>' +
-      '<div id="offer-msg" class="msg mt"></div>' +
-      '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
-        '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Cancel</button>' +
-        '<button type="submit" class="btn btn-primary" id="btn-save-offer">' + (isEdit ? "Save Changes" : "Save as Draft") + '</button>' +
-      '</div>' +
-    '</form>',
-    { wide: true, showCloseX: true, closeOnBackdrop: true }
+    '<h3>' + (offer ? "Offer details" : "Create offer") + '</h3>' +
+    '<p class="small muted">Published offers are sent to customers who agreed to receive offers, in their account and by Gmail.</p>' +
+    '<div class="field mt"><label for="offer-headline">Headline</label><input id="offer-headline" type="text" maxlength="120" value="' + escapeHtml(offer ? offer.headline : "") + '" placeholder="e.g. Free speed upgrade this month" /></div>' +
+    '<div class="field"><label for="offer-body">Message</label><textarea id="offer-body" rows="5" maxlength="1000" placeholder="Describe the offer...">' + escapeHtml(offer ? offer.body : "") + '</textarea></div>' +
+    '<div id="offer-msg" class="msg"></div>' +
+    '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
+      '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+      '<button type="button" class="btn btn-primary" id="btn-save-offer" onclick="saveOfferFromModal(' + (offer ? offer.id : "null") + ')">Save draft</button>' +
+    '</div>',
+    { wide: true, showCloseX: false, closeOnEscape: true }
   );
-  updateOfferPreview();
-  document.getElementById("offer-headline").addEventListener("input", updateOfferPreview);
-  document.getElementById("offer-body").addEventListener("input", updateOfferPreview);
-  document.getElementById("offer-target").addEventListener("change", updateOfferPreview);
-  document.getElementById("offer-test-recipient").addEventListener("input", updateOfferPreview);
 }
 
-function updateOfferPreview() {
-  var headline = document.getElementById("offer-headline")?.value || "";
-  var body = document.getElementById("offer-body")?.value || "";
-  var target = document.getElementById("offer-target")?.value || "notifications";
-  var testRecipient = document.getElementById("offer-test-recipient")?.value || "";
-  var titleEl = document.getElementById("offer-preview-title");
-  var bodyEl = document.getElementById("offer-preview-body");
-  var scopeEl = document.getElementById("offer-preview-scope");
-  if (titleEl) titleEl.textContent = headline || "Headline";
-  if (bodyEl) bodyEl.textContent = body || "Message body";
-  if (scopeEl) {
-    if (target === "test") scopeEl.textContent = "Scope: Test email to " + (testRecipient || "[enter Gmail address]");
-    else scopeEl.textContent = "Scope: Internal notifications + Gmail to opted-in customers";
-  }
-  toggleOfferTestRecipient();
-}
-
-function toggleOfferTestRecipient() {
-  var target = document.getElementById("offer-target")?.value;
-  var wrap = document.getElementById("offer-test-wrap");
-  if (wrap) wrap.style.display = (target === "test") ? "block" : "none";
-}
-
-async function saveOfferFromModal(event, offerId) {
-  event.preventDefault();
+async function saveOfferFromModal(offerId) {
   var headline = document.getElementById("offer-headline").value.trim();
-  var target = document.getElementById("offer-target").value;
-  var testRecipient = document.getElementById("offer-test-recipient").value.trim().toLowerCase();
   var body = document.getElementById("offer-body").value.trim();
-  if (!headline || !body) {
-    showMsg("offer-msg", "error", "Headline and message are required.");
+  if (!headline || !body) { showMsg("offer-msg", "error", "Enter a headline and a message."); return; }
+  if (/[<>]/.test(headline + body)) { showMsg("offer-msg", "error", "Please remove the < and > characters."); return; }
+  var btn = document.getElementById("btn-save-offer");
+  btn.disabled = true;
+  try {
+    var payload = { headline: headline, body: body };
+    if (offerId) payload.id = offerId;
+    await securedContent("offers", payload);
+    closePopup();
+    await renderOffersDraftTab();
+    showAlert("Saved", "The offer was saved as a draft.", "good");
+  } catch (e) {
+    showMsg("offer-msg", "error", e.message || "Could not save the offer.");
+    btn.disabled = false;
+  }
+}
+
+async function confirmPublishOffers() {
+  var ids = Array.from(offersDraftSelection);
+  if (!ids.length) return;
+  var customers = 0;
+  try {
+    var res = await securedContent("offers/count");
+    customers = (res && res.customers) || 0;
+  } catch (e) {
+    showAlert("Could not count customers", escapeHtml(e.message || "Please try again."), "bad");
     return;
   }
-  if (target === "test" && (!testRecipient || !testRecipient.endsWith("@gmail.com"))) {
-    showMsg("offer-msg", "error", "Test recipient must be a valid @gmail.com address.");
-    return;
-  }
-  loadOffersData();
-  var now = new Date().toISOString();
-  var offer;
-  if (offerId) {
-    offer = mgrOffers.find(function(o) { return o.id === offerId; });
-    if (!offer) { showMsg("offer-msg", "error", "Offer not found."); return; }
-    offer.headline = headline;
-    offer.target = target;
-    offer.testRecipient = target === "test" ? testRecipient : "";
-    offer.body = body;
-    offer.updated_at = now;
-  } else {
-    offer = {
-      id: "offer-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-      headline: headline,
-      target: target,
-      testRecipient: target === "test" ? testRecipient : "",
-      body: body,
-      status: "draft",
-      created_at: now,
-      published_at: null,
-      sent_count: 0
-    };
-    mgrOffers.push(offer);
-  }
-  var saved = saveOffersToStorage(mgrOffers);
-  if (!saved) {
-    showMsg("offer-msg", "error", "Cannot save: demo mode is disabled. Enable IS_DEMO_MODE in db.js to persist offers locally.");
-    return;
-  }
-  closePopup();
-  if (activeMgrTab === "offers-draft") renderOffersDraftTab();
-  else if (activeMgrTab === "offers-published") renderOffersPublishedTab();
-  showAlert("Saved", "Offer saved as draft (demo mode).", "good");
+  var what = ids.length === 1 ? "the offer" : "these " + ids.length + " offers";
+  openConfirmPopup("Publish " + (ids.length === 1 ? "offer" : ids.length + " offers") + "?",
+    "This will send " + what + " to all " + customers + " customer account" + (customers === 1 ? "" : "s") + " by Gmail. Continue?",
+    "Publish", async function () {
+      try {
+        await securedContent("offers/publish", { ids: ids });
+        offersDraftSelection.clear();
+        dbAddLog(getStaffIdentifier(currentManager), "Published " + ids.length + " offer(s)");
+        await renderOffersDraftTab();
+        showAlert("Published", "The offer was sent to " + customers + " customer account" + (customers === 1 ? "" : "s") + ".", "good");
+      } catch (e) {
+        showAlert("Could not publish", escapeHtml(e.message || "Please try again."), "bad");
+      }
+    });
 }
 
-function previewOffer(offerId) {
-  loadOffersData();
-  var offer = mgrOffers.find(function(o) { return o.id === offerId; });
-  if (!offer) return;
-  var scopeLabel = offer.target === "test" ? "Test email to " + escapeHtml(offer.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
-  openPopup(
-    '<h3>Offer Preview</h3>' +
-    '<div class="card" style="background:var(--soft); padding:16px; border-radius:8px;">' +
-      '<strong style="font-size:18px">' + escapeHtml(offer.headline) + '</strong>' +
-      '<p class="mt">' + escapeHtml(offer.body) + '</p>' +
-      '<p class="small muted mt">Scope: ' + escapeHtml(scopeLabel) + '</p>' +
-      '<p class="small muted">Status: ' + escapeHtml(offer.status) + (offer.published_at ? ' · Published: ' + formatDate(offer.published_at) : '') + '</p>' +
-    '</div>' +
-    '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-primary" onclick="closePopup()">Close</button></div>',
-    { wide: true, showCloseX: true, closeOnBackdrop: true }
-  );
-}
-
-function confirmPublishOffer(offerId) {
-  loadOffersData();
-  var offer = mgrOffers.find(function(o) { return o.id === offerId; });
-  if (!offer) return;
-  var scopeLabel = offer.target === "test" ? "Test email to " + escapeHtml(offer.testRecipient) : "Internal notifications + Gmail (opted-in customers)";
-  openConfirmPopup(
-    "Publish Offer?",
-    "Publishing is not available. This action requires Batch 2 backend for consent tracking and notification dispatch.<br><br>" +
-    "Recipient scope: <b>" + escapeHtml(scopeLabel) + "</b><br>" +
-    "Estimated recipients: <b>Unavailable</b> (requires backend consent tracking).<br><br>" +
-    "<span class='muted small'>This offer will remain in Draft status until publishing is enabled via backend.</span>",
-    "Publish",
-    async function() {
-      showAlert("Publishing Disabled", "Offer publishing requires Batch 2 backend for consent tracking and notification dispatch. This offer remains in Draft status.", "warn");
-    },
-    true
-  );
-}
-
-async function publishOffer(offerId) {
-  showAlert("Publishing Disabled", "Offer publishing requires Batch 2 backend for consent tracking and notification dispatch. This offer remains in Draft status.", "warn");
-}
-
-function confirmDeleteOffer(offerId) {
-  loadOffersData();
-  var offer = mgrOffers.find(function(o) { return o.id === offerId; });
-  if (!offer) return;
-  openConfirmPopup(
-    "Delete Offer?",
-    "Permanently delete offer <b>" + escapeHtml(offer.headline) + "</b>? This cannot be undone.",
-    "Delete",
-    async function() { await deleteOffer(offerId); },
-    true
-  );
-}
-
-async function deleteOffer(offerId) {
-  loadOffersData();
-  mgrOffers = mgrOffers.filter(function(o) { return o.id !== offerId; });
-  saveOffersToStorage(mgrOffers);
-  offersDraftSelection.delete(offerId);
-  offersPublishedSelection.delete(offerId);
-  if (activeMgrTab === "offers-draft") renderOffersDraftTab();
-  else if (activeMgrTab === "offers-published") renderOffersPublishedTab();
-  showAlert("Deleted", "Offer removed.", "good");
-}
-
-function confirmBulkDeleteOffers(tab) {
-  var selection = tab === "draft" ? offersDraftSelection : offersPublishedSelection;
-  var count = selection.size;
-  if (count === 0) return;
-  var scope = tab === "draft" ? "Draft" : "Published";
-  openConfirmPopup(
-    "Delete " + count + " " + scope + " Offer" + (count !== 1 ? "s" : "") + "?",
-    "Permanently delete <b>" + count + "</b> selected " + scope.toLowerCase() + " offer" + (count !== 1 ? "s" : "") + "? This cannot be undone.",
-    "Delete",
-    async function() { await bulkDeleteOffers(tab); },
-    true
-  );
-}
-
-async function bulkDeleteOffers(tab) {
-  var selection = tab === "draft" ? offersDraftSelection : offersPublishedSelection;
-  if (selection.size === 0) return;
-  loadOffersData();
-  var idsToDelete = Array.from(selection);
-  mgrOffers = mgrOffers.filter(function(o) { return !idsToDelete.includes(o.id); });
-  saveOffersToStorage(mgrOffers);
-  selection.clear();
-  if (activeMgrTab === "offers-draft") renderOffersDraftTab();
-  else if (activeMgrTab === "offers-published") renderOffersPublishedTab();
-  showAlert("Deleted", idsToDelete.length + " offer" + (idsToDelete.length !== 1 ? "s" : "") + " removed.", "good");
+function confirmDeleteOffers() {
+  var ids = Array.from(offersDraftSelection);
+  if (!ids.length) return;
+  openConfirmPopup("Delete " + (ids.length === 1 ? "this offer" : ids.length + " offers") + "?",
+    "The selected draft offer" + (ids.length === 1 ? " is" : "s are") + " removed. This cannot be undone.",
+    "Delete", async function () {
+      try {
+        await securedContent("offers/delete", { ids: ids });
+        offersDraftSelection.clear();
+        await renderOffersDraftTab();
+      } catch (e) {
+        showAlert("Could not delete", escapeHtml(e.message || "Please try again."), "bad");
+      }
+    }, true);
 }
 
 // ===== F-13 CMS Tab Handlers =====
-
-function renderCmsAnnouncementsTab() {
-  var box = document.getElementById("cms-announcements-list");
-  if (!box) return;
-  var c = getSiteContent();
-  var announcements = c.announcements || [];
-  var maintenance = c.maintenance || false;
-
-  var toolbar = document.getElementById("cms-announcements-toolbar");
-  if (toolbar) {
-    toolbar.innerHTML = '<label>Status<select id="cms-ann-filter" onchange="renderCmsAnnouncementsTab()"><option value="">All</option><option value="draft">Draft</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="ended">Ended</option><option value="archived">Archived</option></select></label>' +
-      '<label>Rows<select id="cms-ann-size" onchange="renderCmsAnnouncementsTab()"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>';
-  }
-
-  var statusFilter = document.getElementById("cms-ann-filter")?.value || "";
-  var filtered = announcements.filter(function(a) { return !statusFilter || a.state === statusFilter; });
-
-  var list = applicationListPage(box, filtered, renderCmsAnnouncementsTab, {
-    statusFilter: document.getElementById("cms-ann-filter"),
-    pageSize: document.getElementById("cms-ann-size"),
-    defaultPageSize: 8,
-    status: function(a) { return a.state; },
-    fields: function(a) { return [a.content?.title || "", a.content?.description || "", a.content?.type || ""]; }
-  });
-
-  if (list.length === 0) {
-    box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No announcements found. Use the content editor to create drafts.</div>';
-    return;
-  }
-
-  var html = "";
-  for (var i = 0; i < list.length; i++) {
-    var a = list[i];
-    var content = a.content || a.definition || {};
-    var stateBadge = "";
-    if (a.state === "draft") stateBadge = '<span class="badge badge-gray">Draft</span>';
-    else if (a.state === "scheduled") stateBadge = '<span class="badge badge-blue">Scheduled</span>';
-    else if (a.state === "published") stateBadge = '<span class="badge badge-green">Published</span>';
-    else if (a.state === "ended") stateBadge = '<span class="badge badge-yellow">Ended</span>';
-    else if (a.state === "archived") stateBadge = '<span class="badge badge-gray">Archived</span>';
-
-    var actions = [];
-    if (a.state === "draft" || a.state === "scheduled") {
-      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="openCmsAnnouncementEditor(' + a.id + ')">Edit</button>');
-      actions.push('<button type="button" class="btn btn-primary btn-sm" onclick="cmsAnnouncementAction(\'publish\', ' + a.id + ')">Publish</button>');
-      if (a.state === "draft") actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'schedule\', ' + a.id + ')">Schedule</button>');
-    }
-    if (a.state === "published" && content.type && content.type.endsWith("maintenance")) {
-      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'start_maintenance\', ' + a.id + ')">Pause Applications</button>');
-    }
-    if (a.state === "published" || a.state === "scheduled") {
-      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'end\', ' + a.id + ')">End</button>');
-    }
-    if (a.state === "ended" || a.state === "draft") {
-      actions.push('<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="cmsAnnouncementAction(\'archive\', ' + a.id + ')">Archive</button>');
-    }
-    actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'preview\', ' + a.id + ')">Preview</button>');
-
-    html +=
-      '<div class="q-card">' +
-        '<div class="q-head">' +
-          '<div>' +
-            '<div class="q-name">' + escapeHtml(content.title || "Untitled") + ' ' + stateBadge + '</div>' +
-            '<div class="q-sub" style="margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
-              '<span class="muted small">Type: ' + escapeHtml(content.type || "general") + '</span>' +
-              '<span class="muted small">#' + a.id + '</span>' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:flex; gap:6px; flex-wrap:wrap">' + actions.join("") + '</div>' +
-        '</div>' +
-      '</div>';
-  }
-  box.innerHTML = html;
-}
 
 function renderCmsHomeTab() {
   var c = getSiteContent();
@@ -2208,111 +1918,119 @@ function renderCmsAboutTab() {
 }
 
 function renderCmsFooterTab() {
-  var c = getSiteContent();
+  var c = getWebsiteContent();
   document.getElementById("cms-footer-msg").textContent = "";
   document.getElementById("cms-footer-copyright").value = c.footer_copyright || "© 2026 PIGEM. All rights reserved.";
 
-  renderKeyValueEditor("cms-footer-nav-editor", "footer_nav", c.footer_nav || []);
-  renderKeyValueEditor("cms-footer-social-editor", "footer_social", c.footer_social || []);
-  renderKeyValueEditor("cms-footer-legal-editor", "footer_legal", c.footer_legal || []);
+  renderKeyValueEditor("cms-footer-nav-editor", "footer_nav");
+  renderKeyValueEditor("cms-footer-social-editor", "footer_social");
+  renderKeyValueEditor("cms-footer-legal-editor", "footer_legal");
 }
 
 function renderCmsFormsTab() {
-  var c = getSiteContent();
+  var c = getWebsiteContent();
   document.getElementById("cms-forms-msg").textContent = "";
+  _formExtraFields = ((c.form && c.form.fields) || []).slice();
   document.getElementById("cms-forms-editor").innerHTML = renderFormsEditor(c.form || {});
 }
 
-function renderCmsPreviewTab() {
-  var badge = document.getElementById("cms-preview-mode-badge");
-  var toggle = document.getElementById("cms-preview-draft-toggle");
+// The preview frame shows the saved draft: the draft is copied to localStorage for index.html?preview_cms=1.
+async function renderCmsPreviewTab() {
   var iframe = document.getElementById("cms-preview-iframe");
   var validation = document.getElementById("cms-preview-validation");
-
-  if (badge) badge.textContent = toggle?.checked ? "Draft" : "Live";
-  if (badge) badge.className = "badge " + (toggle?.checked ? "badge-blue" : "badge-green");
-
-  if (iframe) {
-    var src = "index.html" + (toggle?.checked ? "?preview_cms=1" : "");
-    if (iframe.src !== window.location.origin + "/" + src) {
-      iframe.src = src;
-    }
+  var preview = getWebsiteContent();
+  try {
+    var state = await securedContent("content/website");
+    var live = (state && state.data) || {};
+    var draft = (state && state.draft_data) || {};
+    preview = Object.assign({}, DEFAULT_CONTENT, live, Object.keys(draft).length ? draft : {});
+    writeSaved("pigem_website_content_preview", preview);
+    showMsg("cms-preview-msg", "info", Object.keys(draft).length ? "Showing your saved drafts." : "There are no saved drafts. This is the published website.");
+  } catch (e) {
+    showMsg("cms-preview-msg", "error", e.message || "Could not load the draft for preview.");
   }
-
-  var c = getSiteContent();
-  var errors = validateCmsContent(c);
+  if (iframe) iframe.src = "index.html?preview_cms=1&t=" + Date.now();
+  var errors = validateCmsContent(Object.assign({}, preview, { home_slides: preview.hero_slides }));
   if (validation && errors.length > 0) {
     validation.hidden = false;
-    validation.innerHTML = '<h4 style="color:var(--bad); margin-top:0">Validation Issues (Draft)</h4><ul>' + errors.map(function(e) { return '<li>' + escapeHtml(e) + '</li>'; }).join("") + '</ul>';
+    validation.innerHTML = '<h4 style="color:var(--bad); margin-top:0">Please check before publishing</h4><ul>' + errors.map(function(e) { return '<li>' + escapeHtml(e) + '</li>'; }).join("") + '</ul>';
   } else if (validation) {
     validation.hidden = true;
   }
 }
 
-function toggleCmsPreviewMode() {
-  renderCmsPreviewTab();
-}
-
-function saveCmsHomeDraft() {
-  var c = getSiteContent();
-  c.hero_slide_count = Number(document.getElementById("cms-hero-slide-count")?.value || 3);
-  c.home_slides = collectSlideSelections("home");
-  c.promotions = collectContentEditorSection("cms-home-promotions-editor", "promotions");
-  saveSiteContent(c);
-  showMsg("cms-home-msg", "ok", "Home page draft saved. Changes are not live until published (Batch 2).");
-}
-
 function cancelCmsHomeEdits() {
   loadAllCmsEditors(true);
+  renderCmsHomeTab();
   showMsg("cms-home-msg", "info", "Unsaved Home page edits cleared.");
-}
-
-function saveCmsAboutDraft() {
-  var c = getSiteContent();
-  c.about = c.about || {};
-  c.about.mission = document.getElementById("cms-about-lead").value.trim();
-  c.about.story = document.getElementById("cms-about-s1").value.trim();
-  c.about.story2 = document.getElementById("cms-about-s2").value.trim();
-  c.contact_email = document.getElementById("cms-contact-email").value.trim();
-  c.contact_phone = document.getElementById("cms-contact-phone").value.trim();
-  c.contact_address = document.getElementById("cms-contact-addr").value.trim();
-  c.hero_slide_count = Number(document.getElementById("cms-hero-slide-count")?.value || 3);
-  c.about_slides = collectSlideSelections("about");
-  saveMediaAssetsFromEditor(c);
-  saveSiteContent(c);
-  showMsg("cms-about-msg", "ok", "About Us draft saved. Changes are not live until published (Batch 2).");
 }
 
 function cancelCmsAboutEdits() {
   loadAllCmsEditors(true);
+  renderCmsAboutTab();
   showMsg("cms-about-msg", "info", "Unsaved About Us edits cleared.");
 }
 
-function saveCmsFooterDraft() {
-  var c = getSiteContent();
-  c.footer_copyright = document.getElementById("cms-footer-copyright").value.trim();
-  c.footer_nav = collectKeyValueEditor("cms-footer-nav-editor");
-  c.footer_social = collectKeyValueEditor("cms-footer-social-editor");
-  c.footer_legal = collectKeyValueEditor("cms-footer-legal-editor");
-  saveSiteContent(c);
-  showMsg("cms-footer-msg", "ok", "Footer draft saved. Changes are not live until published (Batch 2).");
-}
-
 function cancelCmsFooterEdits() {
-  loadAllCmsEditors(true);
+  renderCmsFooterTab();
   showMsg("cms-footer-msg", "info", "Unsaved Footer edits cleared.");
 }
 
-function saveCmsFormsDraft() {
-  var c = getSiteContent();
-  c.form = collectFormsEditor();
-  saveSiteContent(c);
-  showMsg("cms-forms-msg", "ok", "Application Forms draft saved. Changes are not live until published (Batch 2).");
+function cancelCmsFormsEdits() {
+  renderCmsFormsTab();
+  showMsg("cms-forms-msg", "info", "Unsaved Application Forms edits cleared.");
 }
 
-function cancelCmsFormsEdits() {
-  loadAllCmsEditors(true);
-  showMsg("cms-forms-msg", "info", "Unsaved Application Forms edits cleared.");
+function saveCmsHomeDraft() {
+  confirmSaveDraft("cms-home-msg", function () {
+    return {
+      hero_slide_count: Number(document.getElementById("cms-hero-slide-count")?.value || 3),
+      hero_slides: collectSlideSelections("home"),
+      promotions: collectContentEditorSection("cms-home-promotions-editor", "promotions")
+    };
+  }, "Home page draft saved. Click Publish changes when you are ready.");
+}
+
+function saveCmsAboutDraft() {
+  confirmSaveDraft("cms-about-msg", function () {
+    var c = getWebsiteContent();
+    var patch = {
+      about: Object.assign({}, c.about || {}, {
+        mission: document.getElementById("cms-about-lead").value.trim(),
+        story: document.getElementById("cms-about-s1").value.trim(),
+        story2: document.getElementById("cms-about-s2").value.trim()
+      }),
+      contact_email: document.getElementById("cms-contact-email").value.trim(),
+      contact_phone: document.getElementById("cms-contact-phone").value.trim(),
+      contact_address: document.getElementById("cms-contact-addr").value.trim(),
+      about_slides: collectSlideSelections("about"),
+      client_images: getCheckedAssetValues("client"),
+      vehicle_images: getCheckedAssetValues("vehicle"),
+      permit_images: getCheckedAssetValues("permit")
+    };
+    var logo = document.getElementById("cms-active-logo");
+    var darkLogo = document.getElementById("cms-active-dark-logo");
+    if (logo && logo.value) patch.logo_image = logo.value;
+    if (darkLogo && darkLogo.value) patch.dark_logo_image = darkLogo.value;
+    return patch;
+  }, "About Us draft saved. Click Publish changes when you are ready.");
+}
+
+function saveCmsFooterDraft() {
+  confirmSaveDraft("cms-footer-msg", function () {
+    return {
+      footer_copyright: document.getElementById("cms-footer-copyright").value.trim(),
+      footer_nav: collectKeyValueEditor("cms-footer-nav-editor"),
+      footer_social: collectKeyValueEditor("cms-footer-social-editor"),
+      footer_legal: collectKeyValueEditor("cms-footer-legal-editor")
+    };
+  }, "Footer draft saved. Click Publish changes when you are ready.");
+}
+
+function saveCmsFormsDraft() {
+  confirmSaveDraft("cms-forms-msg", function () {
+    return { form: collectFormsEditor() };
+  }, "Application form draft saved. Click Publish changes when you are ready.");
 }
 
 // ===== Helper Functions for CMS =====
@@ -2509,7 +2227,7 @@ function collectFormsEditor() {
 function renderKeyValueEditor(boxId, key) {
   var box = document.getElementById(boxId);
   if (!box) return;
-  var c = getSiteContent();
+  var c = getWebsiteContent();
   var list = c[key] || [];
   var html = '<button type="button" class="btn btn-outline btn-sm mb" onclick="addKeyValuePair(\'' + boxId + '\')">+ Add Link</button>';
   html += '<div class="key-value-list">';
@@ -2610,339 +2328,408 @@ function validateCmsContent(c) {
   return errors;
 }
 
-function openCmsAnnouncementEditor(id) {
-  var c = getSiteContent();
-  var announcements = c.announcements || [];
-  var a = announcements.find(function(item) { return item.id === id; });
-  if (!a) {
-    showAlert("Not Found", "Announcement #" + id + " not found.", "bad");
-    return;
-  }
-  var content = a.content || a.definition || {};
-  var state = a.state || "draft";
-  var stateLabel = state.charAt(0).toUpperCase() + state.slice(1);
-  var isDraft = state === "draft" || state === "scheduled";
+// ===== Website content: lock, help, publish =====
+var cmsUnlocked = false;
+var cmsStateLoaded = false;
+var CMS_LOCKABLE_TABS = ["cms-home", "cms-about", "cms-footer", "cms-forms", "cms-plans"];
+var CMS_LOCK_TEXT = "Publish an announcement first to unlock website editing.";
 
-  var typeOptions = ["general", "maintenance_scheduled", "maintenance_urgent", "promotion", "system_update"];
-  var typeHtml = typeOptions.map(function(t) {
-    return '<option value="' + t + '"' + (content.type === t ? ' selected' : '') + '>' + t.replace(/_/g, ' ') + '</option>';
-  }).join("");
-
-  var html = '<h2>' + (isDraft ? 'Edit' : 'View') + ' Announcement <span class="badge badge-' + (state === "published" ? "green" : state === "scheduled" ? "blue" : state === "ended" ? "yellow" : "gray") + '">' + stateLabel + '</span></h2>' +
-    '<p class="small muted">ID: #' + a.id + (a.created_at ? ' · Created ' + formatDate(a.created_at) : '') + '</p>' +
-    '<div id="cms-ann-editor-msg" class="msg"></div>' +
-    '<div class="field"><label>Title</label><input id="cms-ann-title" type="text" value="' + escapeHtml(content.title || "") + '"' + (isDraft ? '' : ' readonly') + ' /></div>' +
-    '<div class="field"><label>Type</label><select id="cms-ann-type"' + (isDraft ? '' : ' disabled') + '>' + typeHtml + '</select></div>' +
-    '<div class="field"><label>Description</label><textarea id="cms-ann-desc" rows="4"' + (isDraft ? '' : ' readonly') + '>' + escapeHtml(content.description || "") + '</textarea></div>' +
-    '<div class="field"><label>Link URL (optional)</label><input id="cms-ann-link" type="url" value="' + escapeHtml(content.link || "") + '"' + (isDraft ? '' : ' readonly') + ' placeholder="https://example.com" /></div>' +
-    '<div class="field"><label>Publish Date (for scheduled)</label><input id="cms-ann-publish-date" type="datetime-local" value="' + (content.publish_at ? content.publish_at.replace('Z', '').replace(' ', 'T') : '') + '"' + (isDraft ? '' : ' disabled') + ' /></div>' +
-    '<div class="field"><label>End Date (optional)</label><input id="cms-ann-end-date" type="datetime-local" value="' + (content.end_at ? content.end_at.replace('Z', '').replace(' ', 'T') : '') + '"' + (isDraft ? '' : ' disabled') + ' /></div>' +
-    '<div class="row mt" style="justify-content:flex-end; gap:8px; flex-wrap:wrap">';
-
-  if (isDraft) {
-    html += '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Cancel</button>' +
-      '<button type="button" class="btn btn-primary btn-sm" onclick="saveCmsAnnouncementDraft(' + id + ')">Save Draft</button>';
-    if (state === "draft") {
-      html += '<button type="button" class="btn btn-primary btn-sm" onclick="cmsAnnouncementAction(\'publish\', ' + id + ')">Publish Now</button>' +
-        '<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'schedule\', ' + id + ')">Schedule</button>';
-    }
-  } else {
-    if (state === "published") {
-      html += '<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'end\', ' + id + ')">End</button>';
-    }
-    if (state === "published" || state === "scheduled") {
-      html += '<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'preview\', ' + id + ')">Preview</button>';
-    }
-    if (state === "ended" || state === "draft") {
-      html += '<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="cmsAnnouncementAction(\'archive\', ' + id + ')">Archive</button>';
-    }
-    html += '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Close</button>';
-  }
-  html += '</div>';
-
-  openPopup(html, { wide: true, showCloseX: true, closeOnBackdrop: true, closeOnEscape: true });
-}
-
-function saveCmsAnnouncementDraft(id) {
-  var c = getSiteContent();
-  var announcements = c.announcements || [];
-  var idx = announcements.findIndex(function(item) { return item.id === id; });
-  if (idx === -1) {
-    showMsg("cms-ann-editor-msg", "error", "Announcement not found.");
-    return;
-  }
-  var content = announcements[idx].content || announcements[idx].definition || {};
-  content.title = document.getElementById("cms-ann-title").value.trim();
-  content.description = document.getElementById("cms-ann-desc").value.trim();
-  content.type = document.getElementById("cms-ann-type").value;
-  content.link = document.getElementById("cms-ann-link").value.trim();
-  var pubDate = document.getElementById("cms-ann-publish-date").value;
-  var endDate = document.getElementById("cms-ann-end-date").value;
-  if (pubDate) content.publish_at = pubDate + ":00";
-  if (endDate) content.end_at = endDate + ":00";
-  announcements[idx].content = content;
-  announcements[idx].definition = content;
-  c.announcements = announcements;
+async function loadCmsState() {
   try {
-    saveSiteContent(c);
-    closePopup();
-    renderCmsAnnouncementsTab();
-    showMsg("cms-announcements-msg", "ok", "Announcement draft saved (localStorage). Backend sync requires Batch 2.");
+    var state = await securedContent("content/website");
+    cmsUnlocked = Boolean(state && state.unlocked);
   } catch (e) {
-    showMsg("cms-ann-editor-msg", "error", "Save failed: " + e.message);
+    cmsUnlocked = false;
   }
+  cmsStateLoaded = true;
+  updateAllCmsLockIndicators();
+  if (!cmsUnlocked && CMS_LOCKABLE_TABS.indexOf(activeMgrTab) !== -1) showTab("cms-announcements");
 }
 
-function createNewAnnouncement() {
-  var c = getSiteContent();
-  var announcements = c.announcements || [];
-  var newId = announcements.length > 0 ? Math.max.apply(Math, announcements.map(function(a) { return a.id; })) + 1 : 1;
-  var newAnn = {
-    id: newId,
-    state: "draft",
-    content: { title: "", description: "", type: "general", link: "" },
-    definition: { title: "", description: "", type: "general", link: "" },
-    created_at: new Date().toISOString()
-  };
-  announcements.push(newAnn);
-  c.announcements = announcements;
-  saveSiteContent(c);
-  renderCmsAnnouncementsTab();
-  openCmsAnnouncementEditor(newId);
-}
-
-function cmsAnnouncementAction(action, id) {
-  var c = getSiteContent();
-  var announcements = c.announcements || [];
-  var idx = announcements.findIndex(function(item) { return item.id === id; });
-  if (idx === -1) {
-    showAlert("Not Found", "Announcement #" + id + " not found.", "bad");
-    return;
-  }
-  var a = announcements[idx];
-  var content = a.content || a.definition || {};
-
-  // All state transitions below are localStorage-only simulations.
-  // Actual publishing, scheduling, and atomic operations require Batch 2 backend (B-04).
-  var backendNotice = " (localStorage simulation — requires Batch 2 backend for production)";
-
-  if (action === "publish") {
-    if (a.state === "draft" || a.state === "scheduled") {
-      a.state = "published";
-      if (!content.publish_at) content.publish_at = new Date().toISOString();
-      try {
-        saveSiteContent(c);
-        renderCmsAnnouncementsTab();
-        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " marked published" + backendNotice);
-      } catch (e) {
-        showMsg("cms-announcements-msg", "error", "Publish failed: " + e.message);
-      }
-    }
-  } else if (action === "schedule") {
-    if (a.state === "draft") {
-      var pubDate = document.getElementById("cms-ann-publish-date")?.value;
-      if (!pubDate) {
-        showAlert("Schedule", "Please set a publish date first in the editor.", "warn");
-        return;
-      }
-      a.state = "scheduled";
-      content.publish_at = pubDate + ":00";
-      try {
-        saveSiteContent(c);
-        renderCmsAnnouncementsTab();
-        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " scheduled" + backendNotice);
-      } catch (e) {
-        showMsg("cms-announcements-msg", "error", "Schedule failed: " + e.message);
-      }
-    }
-  } else if (action === "end") {
-    if (a.state === "published" || a.state === "scheduled") {
-      a.state = "ended";
-      content.end_at = new Date().toISOString();
-      try {
-        saveSiteContent(c);
-        renderCmsAnnouncementsTab();
-        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " ended" + backendNotice);
-      } catch (e) {
-        showMsg("cms-announcements-msg", "error", "End failed: " + e.message);
-      }
-    }
-  } else if (action === "archive") {
-    if (a.state === "ended" || a.state === "draft") {
-      a.state = "archived";
-      try {
-        saveSiteContent(c);
-        renderCmsAnnouncementsTab();
-        showMsg("cms-announcements-msg", "ok", "Announcement #" + id + " archived" + backendNotice);
-      } catch (e) {
-        showMsg("cms-announcements-msg", "error", "Archive failed: " + e.message);
-      }
-    }
-  } else if (action === "preview") {
-    showAlert("Preview", "Preview requires Batch 2 backend integration. Current state: " + a.state + ".", "info");
-  } else if (action === "start_maintenance") {
-    showAlert("Maintenance Mode", "Starting maintenance mode requires Batch 2 backend (atomic publish/lock).", "info");
-  }
-}
-
-function renderCmsLockIndicator(tabId, label) {
-  var tabBtn = document.getElementById("nav-" + tabId);
-  if (!tabBtn) return;
-  var existingLock = tabBtn.querySelector(".cms-lock-indicator");
-  var c = getSiteContent();
-  var isLocked = c.cms_locked && c.cms_locked[tabId];
-  if (isLocked) {
-    if (!existingLock) {
-      var lockHtml = '<span class="cms-lock-indicator" title="Content locked for atomic publication (Batch 2)" style="margin-left:6px; cursor:help;">🔒</span>';
-      tabBtn.insertAdjacentHTML("beforeend", lockHtml);
-    }
-  } else if (existingLock) {
-    existingLock.remove();
-  }
+function isCmsTabLocked(tab) {
+  return CMS_LOCKABLE_TABS.indexOf(tab) !== -1 && !cmsUnlocked;
 }
 
 function updateAllCmsLockIndicators() {
-  ["cms-announcements", "cms-home", "cms-about", "cms-footer", "cms-forms", "cms-plans", "cms-preview"].forEach(function(tabId) {
-    renderCmsLockIndicator(tabId);
+  CMS_LOCKABLE_TABS.forEach(function (tabId) {
+    var btn = document.getElementById("nav-" + tabId);
+    if (!btn) return;
+    var lock = btn.querySelector(".cms-lock-indicator");
+    var locked = !cmsUnlocked;
+    btn.disabled = locked;
+    btn.setAttribute("aria-disabled", locked ? "true" : "false");
+    btn.title = locked ? CMS_LOCK_TEXT : "";
+    btn.style.opacity = locked ? "0.55" : "";
+    btn.style.cursor = locked ? "not-allowed" : "";
+    if (locked && !lock) {
+      btn.insertAdjacentHTML("beforeend", '<span class="cms-lock-indicator" aria-hidden="true" style="margin-left:6px">&#128274;</span>');
+    } else if (!locked && lock) {
+      lock.remove();
+    }
+  });
+  var note = document.getElementById("cms-lock-note");
+  if (note) note.hidden = cmsUnlocked;
+  var publishBtn = document.getElementById("cms-publish-btn");
+  if (publishBtn) publishBtn.disabled = !cmsUnlocked;
+}
+
+function showCmsHelpOnce() {
+  try {
+    if (localStorage.getItem("pigem_cms_help_seen")) return;
+    localStorage.setItem("pigem_cms_help_seen", "1");
+  } catch (e) { return; }
+  openPopup(
+    '<h3>Why are some sections locked?</h3>' +
+    '<p class="mt">Before you change the website, customers should be told about it. ' +
+    'Publish or schedule an announcement first (for example "Website update in progress"). ' +
+    'While it is active, Home Page, About Us, Footer, Application Forms and Plans open for editing.</p>' +
+    '<p class="mt">Your edits are saved as drafts. Customers see them only after you click <b>Publish changes</b>.</p>' +
+    '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-primary" onclick="closePopup()">Got it</button></div>',
+    { showCloseX: false, closeOnEscape: true }
+  );
+}
+
+function confirmPublishCmsChanges() {
+  if (!cmsUnlocked) { showMsg("cms-publish-msg", "error", CMS_LOCK_TEXT); return; }
+  openConfirmPopup("Publish changes?", "All saved drafts will go live on the public website.", "Publish changes", async function () {
+    showMsg("cms-publish-msg", "info", "Publishing...");
+    try {
+      await securedContent("content/website/publish", {});
+      dbAddLog(getStaffIdentifier(currentManager), "Published website content changes");
+      showMsg("cms-publish-msg", "ok", "Changes published. Customers now see the updated website.");
+      if (typeof dbSyncLiveSettingsAndContent === "function") dbSyncLiveSettingsAndContent();
+    } catch (e) {
+      showMsg("cms-publish-msg", "error", e.message || "Could not publish changes.");
+    }
   });
 }
 
-function renderCmsPublishControls() {
-  var container = document.getElementById("cms-publish-controls");
-  if (!container) return;
-  var c = getSiteContent();
-  var hasDraftChanges = c.cms_draft_version && c.cms_draft_version !== c.cms_live_version;
-  var isLocked = c.cms_locked && Object.values(c.cms_locked).some(Boolean);
-
-  var html = '<div class="ui-toolbar" style="margin-bottom:16px; padding:12px; background:var(--soft); border-radius:8px;">' +
-    '<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">' +
-    '<span class="small muted">Draft version: <b>' + (c.cms_draft_version || 1) + '</b> · Live version: <b>' + (c.cms_live_version || 1) + '</b></span>' +
-    '<button type="button" class="btn btn-primary btn-sm" data-cms-save onclick="saveAllCmsDrafts()"' + (isLocked ? ' disabled' : '') + '>Save All Drafts</button>' +
-    '<button type="button" class="btn btn-success btn-sm" onclick="publishAllCmsChanges()"' + (isLocked || !hasDraftChanges ? ' disabled' : '') + '>Publish Changes</button>' +
-    '<button type="button" class="btn btn-outline btn-sm" onclick="discardAllCmsDrafts()"' + (isLocked ? ' disabled' : '') + '>Discard Drafts</button>' +
-    (isLocked ? '<span class="badge badge-yellow" style="font-size:11px;">🔒 Locked for atomic publication</span>' : '') +
-    '</div>' +
-    (hasDraftChanges ? '<div class="small muted mt">You have unpublished draft changes. Use Preview Website tab to review before publishing.</div>' : '') +
-    '</div>';
-  container.innerHTML = html;
+// Every draft save asks first, then sends the whole website content as the draft.
+function confirmSaveDraft(messageId, buildPatch, successText) {
+  if (!cmsUnlocked) { showMsg(messageId, "error", CMS_LOCK_TEXT); return; }
+  openConfirmPopup("Save this draft?", "Customers will not see it until you click Publish changes.", "Save draft", async function () {
+    showMsg(messageId, "info", "Saving draft...");
+    try {
+      var content = Object.assign(getWebsiteContent(), buildPatch());
+      await saveWebsiteContent(content);
+      showMsg(messageId, "ok", successText || "Draft saved. Click Publish changes when you are ready.");
+    } catch (e) {
+      showMsg(messageId, "error", e.message || "The draft could not be saved.");
+    }
+  });
 }
 
-async function saveAllCmsDrafts() {
-  var results = [];
-  try { saveCmsHomeDraft(); results.push("Home"); } catch (e) { results.push("Home (failed: " + e.message + ")"); }
-  try { saveCmsAboutDraft(); results.push("About"); } catch (e) { results.push("About (failed: " + e.message + ")"); }
-  try { saveCmsFooterDraft(); results.push("Footer"); } catch (e) { results.push("Footer (failed: " + e.message + ")"); }
-  try { saveCmsFormsDraft(); results.push("Forms"); } catch (e) { results.push("Forms (failed: " + e.message + ")"); }
-  try { await savePlansCms(); results.push("Plans"); } catch (e) { results.push("Plans (failed: " + e.message + ")"); }
+// ===== Announcements (unlock website editing) =====
+var cmsAnnouncements = [];
+var ANNOUNCEMENT_PRESETS = [
+  { label: "Website update in progress", type: "general", title: "Website update in progress",
+    description: "We are updating our website. Some pages may change while we work. Thank you for your patience." },
+  { label: "Scheduled maintenance", type: "scheduled_maintenance", title: "Scheduled maintenance",
+    description: "Our online services will be under maintenance during the time below. You may not be able to submit applications during this time." },
+  { label: "New internet plans coming soon", type: "general", title: "New internet plans coming soon",
+    description: "New internet plans are on the way. Check this page again soon for the latest speeds and prices." },
+  { label: "Service advisory", type: "service_advisory", title: "Service advisory",
+    description: "Please read this notice about our service in your area." }
+];
+var ANNOUNCEMENT_STATE_BADGES = {
+  draft: ["Draft", "badge-gray"], scheduled: ["Scheduled", "badge-yellow"], published: ["Published", "badge-green"],
+  ended: ["Ended", "badge-gray"], archived: ["Archived", "badge-gray"]
+};
 
-  var c = getSiteContent();
-  try {
-    c.cms_draft_version = (c.cms_draft_version || 1) + 1;
-    saveSiteContent(c);
-    renderCmsPublishControls();
-    showMsg("cms-home-msg", "ok", "Save All Drafts completed: " + results.join(", ") + " — Version " + c.cms_draft_version + " (localStorage). Backend sync requires Batch 2.");
-  } catch (e) {
-    showMsg("cms-home-msg", "error", "Version increment failed: " + e.message);
+async function renderCmsAnnouncementsTab() {
+  var box = document.getElementById("cms-announcements-list");
+  if (!box) return;
+  var toolbar = document.getElementById("cms-announcements-toolbar");
+  if (toolbar && !toolbar.dataset.initialized) {
+    toolbar.innerHTML = '<label>Status<select id="cms-ann-filter"><option value="">All</option><option value="draft">Draft</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="ended">Ended</option><option value="archived">Archived</option></select></label>' +
+      '<label>Rows<select id="cms-ann-size"><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></label>';
+    toolbar.dataset.initialized = "true";
   }
-  
-  // Now sync to backend via API
   try {
-    var token = await dbGetToken();
-    if (!token) {
-      showMsg("cms-home-msg", "warn", "Drafts saved locally. Sign in to sync with backend.");
-      return;
-    }
-    var response = await fetch("/api/content/website/draft", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + token,
-        "Cache-Control": "no-store"
-      },
-      cache: "no-store",
-      body: JSON.stringify({ draft_data: c })
-    });
-    if (!response.ok) {
-      var data = await response.json().catch(() => ({}));
-      throw new Error(data.detail || ("Server error: " + response.status));
-    }
-    showMsg("cms-home-msg", "ok", "Drafts saved locally and synced to backend.");
+    var records = await securedContent("content/manage");
+    cmsAnnouncements = (records && records.announcements) || [];
   } catch (e) {
-    showMsg("cms-home-msg", "warn", "Drafts saved locally. Backend sync failed: " + e.message);
-  }
-}
-
-async function publishAllCmsChanges() {
-  var c = getSiteContent();
-  if (c.cms_locked && Object.values(c.cms_locked).some(Boolean)) {
-    showAlert("Locked", "Cannot publish while content is locked for atomic publication. Unlock in Batch 2 backend.", "warn");
+    box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">Unable to load announcements. Please refresh.</div>';
     return;
   }
-  try {
-    c.cms_live_version = c.cms_draft_version;
-    c.cms_last_published = new Date().toISOString();
-    saveSiteContent(c);
-    renderCmsPublishControls();
-    showMsg("cms-home-msg", "ok", "Publish Changes simulated (version " + c.cms_live_version + "). This is a localStorage version bump — atomic publication requires Batch 2 backend (B-04).");
-  } catch (e) {
-    showMsg("cms-home-msg", "error", "Publish simulation failed: " + e.message);
+  renderCmsAnnouncementsList();
+}
+
+function renderCmsAnnouncementsList() {
+  var box = document.getElementById("cms-announcements-list");
+  if (!box) return;
+  var list = applicationListPage(box, cmsAnnouncements, renderCmsAnnouncementsList, {
+    toolbar: document.getElementById("cms-announcements-toolbar"),
+    statusFilter: document.getElementById("cms-ann-filter"),
+    pageSize: document.getElementById("cms-ann-size"),
+    defaultPageSize: 8,
+    status: function (a) { return a.state; },
+    fields: function (a) { return [(a.content || {}).title || "", (a.content || {}).description || ""]; }
+  });
+  if (!list.length) {
+    box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No announcements yet. Click "+ Create Announcement" to start.</div>';
+    return;
   }
-  
-  // Now publish via API
+  box.innerHTML = list.map(function (a) {
+    var content = a.content || {};
+    var badge = ANNOUNCEMENT_STATE_BADGES[a.state] || [a.state, "badge-gray"];
+    var actions = [];
+    if (a.state === "draft") {
+      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="openCmsAnnouncementEditor(' + a.id + ')">Edit</button>');
+      actions.push('<button type="button" class="btn btn-primary btn-sm" onclick="cmsAnnouncementAction(\'publish\', ' + a.id + ')">Publish</button>');
+      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'schedule\', ' + a.id + ')">Schedule</button>');
+    }
+    if (a.state === "published" || a.state === "scheduled") {
+      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'end\', ' + a.id + ')">End</button>');
+    }
+    if (a.state === "draft" || a.state === "ended") {
+      actions.push('<button type="button" class="btn btn-outline btn-sm" style="color:var(--bad);border-color:#fecdca;" onclick="cmsAnnouncementAction(\'archive\', ' + a.id + ')">Archive</button>');
+    }
+    return '<div class="q-card"><div class="q-head"><div>' +
+      '<div class="q-name">' + escapeHtml(content.title || "Untitled") + ' <span class="badge ' + badge[1] + '">' + badge[0] + '</span></div>' +
+      '<div class="q-sub" style="margin-top:6px"><span class="muted small">' +
+        (a.starts_at ? formatDate(a.starts_at) + ' to ' + formatDate(a.ends_at) : '') + '</span></div>' +
+      '</div><div style="display:flex; gap:6px; flex-wrap:wrap">' + actions.join("") + '</div></div></div>';
+  }).join("");
+}
+
+function createNewAnnouncement() {
+  openCmsAnnouncementEditor(null);
+}
+
+function toAnnouncementInput(iso) {
+  return typeof contentDateInput === "function" ? contentDateInput(iso) : "";
+}
+
+function openCmsAnnouncementEditor(id) {
+  var a = id ? cmsAnnouncements.find(function (item) { return item.id === id; }) : null;
+  var content = (a && a.content) || {};
+  var now = Date.now();
+  var start = a ? toAnnouncementInput(a.starts_at) : toAnnouncementInput(new Date(now).toISOString());
+  var end = a ? toAnnouncementInput(a.ends_at) : toAnnouncementInput(new Date(now + 7 * 86400000).toISOString());
+  var presets = ANNOUNCEMENT_PRESETS.map(function (p, i) {
+    return '<button type="button" class="btn btn-outline btn-sm" onclick="applyAnnouncementPreset(' + i + ')">' + escapeHtml(p.label) + '</button>';
+  }).join("");
+  openPopup(
+    '<h3>' + (a ? "Edit announcement" : "New announcement") + '</h3>' +
+    '<p class="small muted">Pick a ready-made message or write your own.</p>' +
+    '<div class="row mt" style="gap:6px; flex-wrap:wrap">' + presets + '</div>' +
+    '<input type="hidden" id="cms-ann-type" value="' + escapeHtml(content.type || "general") + '" />' +
+    '<div class="field mt"><label for="cms-ann-title">Title</label><input id="cms-ann-title" type="text" maxlength="120" value="' + escapeHtml(content.title || "") + '" /></div>' +
+    '<div class="field"><label for="cms-ann-desc">Message</label><textarea id="cms-ann-desc" rows="4" maxlength="1000">' + escapeHtml(content.description || "") + '</textarea></div>' +
+    '<div class="grid-2"><div class="field"><label for="cms-ann-start">Start</label><input id="cms-ann-start" type="datetime-local" value="' + start + '" /></div>' +
+    '<div class="field"><label for="cms-ann-end">End</label><input id="cms-ann-end" type="datetime-local" value="' + end + '" /></div></div>' +
+    '<div id="cms-ann-editor-msg" class="msg"></div>' +
+    '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
+      '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+      '<button type="button" class="btn btn-primary" id="cms-ann-save" onclick="saveCmsAnnouncementDraft(' + (a ? a.id : "null") + ')">Save draft</button>' +
+    '</div>',
+    { wide: true, showCloseX: false, closeOnEscape: true }
+  );
+}
+
+function applyAnnouncementPreset(index) {
+  var p = ANNOUNCEMENT_PRESETS[index];
+  if (!p) return;
+  document.getElementById("cms-ann-type").value = p.type;
+  document.getElementById("cms-ann-title").value = p.title;
+  document.getElementById("cms-ann-desc").value = p.description;
+}
+
+async function saveCmsAnnouncementDraft(id) {
+  var start = document.getElementById("cms-ann-start").value;
+  var end = document.getElementById("cms-ann-end").value;
+  var data = {
+    title: document.getElementById("cms-ann-title").value.trim(),
+    description: document.getElementById("cms-ann-desc").value.trim(),
+    type: document.getElementById("cms-ann-type").value || "general",
+    starts_at: start ? start + ":00+08:00" : "",
+    ends_at: end ? end + ":00+08:00" : ""
+  };
+  if (!data.title || !data.description) {
+    showMsg("cms-ann-editor-msg", "error", "Enter a title and a message.");
+    return;
+  }
+  if (!start || !end || end <= start) {
+    showMsg("cms-ann-editor-msg", "error", "Choose a start and an end. The end must be after the start.");
+    return;
+  }
+  var btn = document.getElementById("cms-ann-save");
+  btn.disabled = true;
   try {
-    var token = await dbGetToken();
-    if (!token) {
-      showMsg("cms-home-msg", "warn", "Local version bumped. Sign in to publish to backend.");
-      return;
-    }
-    var response = await fetch("/api/content/website/publish", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + token,
-        "Cache-Control": "no-store"
-      },
-      cache: "no-store"
-    });
-    if (!response.ok) {
-      var data = await response.json().catch(() => ({}));
-      throw new Error(data.detail || ("Server error: " + response.status));
-    }
-    showMsg("cms-home-msg", "ok", "Published successfully to backend!");
+    await securedContent("content/manage", { kind: "announcements", action: "save", id: id || null, data: data });
+    closePopup();
+    showMsg("cms-announcements-msg", "ok", "Announcement saved as a draft. Click Publish or Schedule to show it.");
+    await renderCmsAnnouncementsTab();
   } catch (e) {
-    showMsg("cms-home-msg", "warn", "Local version bumped. Backend publish failed: " + e.message);
+    showMsg("cms-ann-editor-msg", "error", e.message || "Could not save the announcement.");
+    btn.disabled = false;
   }
 }
 
-async function discardAllCmsDrafts() {
-  if (!confirm("Discard all unsaved draft changes across all CMS tabs?")) return;
+function cmsAnnouncementAction(action, id) {
+  var labels = {
+    publish: ["Publish this announcement?", "It shows on the website now and unlocks website editing.", "Publish"],
+    schedule: ["Schedule this announcement?", "It shows on the website at its start time and unlocks website editing.", "Schedule"],
+    end: ["End this announcement?", "It is removed from the website. Website editing locks again if no other announcement is active.", "End"],
+    archive: ["Archive this announcement?", "It moves to the archive.", "Archive"]
+  };
+  var text = labels[action];
+  if (!text) return;
+  openConfirmPopup(text[0], text[1], text[2], async function () {
+    try {
+      await securedContent("content/manage", { kind: "announcements", action: action, id: id });
+      showMsg("cms-announcements-msg", "ok", "Announcement updated.");
+      await renderCmsAnnouncementsTab();
+      await loadCmsState();
+    } catch (e) {
+      showMsg("cms-announcements-msg", "error", e.message || "Could not update the announcement.");
+    }
+  }, action === "end" || action === "archive");
+}
+
+// ===== Plans tab: ISPs and their plans =====
+var cmsIsps = [];
+var cmsPlans = [];
+
+async function renderCmsPlansTab() {
+  var box = document.getElementById("cms-plans-list");
+  if (!box) return;
+  box.innerHTML = '<p class="muted" role="status">Loading providers...</p>';
   try {
-    var token = await dbGetToken();
-    if (!token) {
-      showMsg("cms-home-msg", "error", "Authentication required. Please sign in again.");
-      return;
-    }
-    var response = await fetch("/api/content/website/discard", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + token,
-        "Cache-Control": "no-store"
-      },
-      cache: "no-store"
-    });
-    if (!response.ok) {
-      var data = await response.json().catch(() => ({}));
-      throw new Error(data.detail || ("Server error: " + response.status));
-    }
-    // API succeeded - update localStorage to reflect discarded state
-    var c = getSiteContent();
-    c.cms_draft_version = c.cms_live_version || 1;
-    saveSiteContent(c);
-    loadAllCmsEditors(true);
-    renderCmsPublishControls();
-    showMsg("cms-home-msg", "ok", "All drafts discarded successfully.");
+    var data = await securedContent("content/isps");
+    cmsIsps = (data && data.isps) || [];
+    cmsPlans = (data && data.plans) || [];
   } catch (e) {
-    showMsg("cms-home-msg", "error", "Discard failed: " + e.message);
+    box.innerHTML = '<div class="card muted">Unable to load providers. Please refresh.</div>';
+    return;
+  }
+  if (!cmsIsps.length) {
+    box.innerHTML = '<div class="card muted" style="text-align:center; padding:26px">No internet providers yet. Click "Register an ISP" to add one.</div>';
+    return;
+  }
+  box.innerHTML = cmsIsps.map(function (isp) {
+    var plans = cmsPlans.filter(function (p) { return p.isp_id === isp.id; });
+    var rows = plans.map(function (p) {
+      return '<tr><td>' + escapeHtml(p.name) + (p.featured ? ' <span class="badge badge-blue">Featured</span>' : '') + '</td>' +
+        '<td>' + escapeHtml(String(p.speed)) + ' Mbps</td><td>&#8369;' + escapeHtml(String(p.price)) + '</td>' +
+        '<td>' + escapeHtml(p.tag || "") + '</td>' +
+        '<td>' + (p.active ? '<span class="badge badge-green">Shown</span>' : '<span class="badge badge-gray">Hidden</span>') + '</td>' +
+        '<td><button type="button" class="btn btn-outline btn-sm" data-id="' + escapeHtml(p.id) + '" onclick="openPlanEditor(this.dataset.id)">Edit</button></td></tr>';
+    }).join("");
+    return '<article class="card cms-plan-card">' +
+      '<div class="row between" style="align-items:center; gap:10px; flex-wrap:wrap">' +
+        '<div class="row" style="gap:10px; align-items:center">' +
+          (isp.logo_path ? '<img src="' + escapeHtml(getImageUrl(isp.logo_path)) + '" alt="" style="height:40px; width:auto; border:1px solid var(--line); border-radius:6px; background:#fff; padding:3px">' : '') +
+          '<div><h3 style="margin:0">' + escapeHtml(isp.name) + (isp.active === false ? ' <span class="badge badge-gray">Hidden</span>' : '') + '</h3>' +
+          '<p class="small muted" style="margin:0">' + escapeHtml(isp.description || "") + '</p></div>' +
+        '</div>' +
+        '<div class="row" style="gap:6px">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-id="' + escapeHtml(isp.id) + '" onclick="openIspEditor(this.dataset.id)">Edit ISP</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-isp="' + escapeHtml(isp.id) + '" onclick="openPlanEditor(null, this.dataset.isp)">+ Add plan</button>' +
+        '</div>' +
+      '</div>' +
+      (plans.length ? '<div class="table-wrap mt"><table><thead><tr><th>Plan</th><th>Speed</th><th>Monthly price</th><th>Tag</th><th>Status</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        : '<p class="muted small mt">No plans yet for this provider.</p>') +
+    '</article>';
+  }).join("");
+}
+
+function slugifyId(text, maxLength) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, maxLength);
+}
+
+function openIspEditor(ispId) {
+  if (!cmsUnlocked) { showMsg("cms-plans-msg", "error", CMS_LOCK_TEXT); return; }
+  var isp = ispId ? cmsIsps.find(function (i) { return i.id === ispId; }) : null;
+  openPopup(
+    '<h3>' + (isp ? "Edit ISP" : "Register an ISP") + '</h3>' +
+    '<div class="field mt"><label for="isp-name">Provider name</label><input id="isp-name" type="text" maxlength="80" value="' + escapeHtml(isp ? isp.name : "") + '" /></div>' +
+    '<div class="field"><label for="isp-logo">Logo' + (isp && isp.logo_path ? ' (leave empty to keep the current logo)' : '') + '</label><input id="isp-logo" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" /></div>' +
+    '<div class="field"><label for="isp-desc">Short description</label><textarea id="isp-desc" rows="3" maxlength="500">' + escapeHtml(isp ? (isp.description || "") : "") + '</textarea></div>' +
+    (isp ? '<label class="check"><input type="checkbox" id="isp-active"' + (isp.active !== false ? ' checked' : '') + '> Show this provider on the website</label>' : '') +
+    '<div id="isp-msg" class="msg"></div>' +
+    '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
+      '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+      '<button type="button" class="btn btn-primary" id="isp-save" data-id="' + escapeHtml(isp ? isp.id : "") + '" onclick="saveIsp(this.dataset.id)">Save</button>' +
+    '</div>',
+    { showCloseX: false, closeOnEscape: true }
+  );
+}
+
+async function saveIsp(ispId) {
+  var name = document.getElementById("isp-name").value.trim();
+  var description = document.getElementById("isp-desc").value.trim();
+  var file = document.getElementById("isp-logo").files[0];
+  var existing = ispId ? cmsIsps.find(function (i) { return i.id === ispId; }) : null;
+  var id = ispId || slugifyId(name, 30);
+  if (!name || id.length < 2) { showMsg("isp-msg", "error", "Enter the provider name."); return; }
+  if (!ispId && cmsIsps.some(function (i) { return i.id === id; })) { showMsg("isp-msg", "error", "A provider with this name is already registered."); return; }
+  var btn = document.getElementById("isp-save");
+  btn.disabled = true;
+  try {
+    var logo = existing ? (existing.logo_path || "") : "";
+    if (file) {
+      showMsg("isp-msg", "info", "Uploading logo...");
+      logo = await dbUploadWebsiteAsset(file, "Logos");
+    }
+    var activeBox = document.getElementById("isp-active");
+    await securedContent("content/isps", { id: id, name: name, logo_path: logo, description: description, active: activeBox ? activeBox.checked : true });
+    closePopup();
+    showMsg("cms-plans-msg", "ok", "Provider saved.");
+    await renderCmsPlansTab();
+  } catch (e) {
+    showMsg("isp-msg", "error", e.message || "Could not save the provider.");
+    btn.disabled = false;
+  }
+}
+
+function openPlanEditor(planId, ispId) {
+  if (!cmsUnlocked) { showMsg("cms-plans-msg", "error", CMS_LOCK_TEXT); return; }
+  var plan = planId ? cmsPlans.find(function (p) { return String(p.id) === String(planId); }) : null;
+  var isp = plan ? plan.isp_id : ispId;
+  openPopup(
+    '<h3>' + (plan ? "Edit plan" : "Add plan") + '</h3>' +
+    '<div class="field mt"><label for="plan-name">Plan name</label><input id="plan-name" type="text" maxlength="80" value="' + escapeHtml(plan ? plan.name : "") + '" /></div>' +
+    '<div class="grid-2"><div class="field"><label for="plan-speed">Speed (Mbps)</label><input id="plan-speed" type="number" min="1" step="1" value="' + escapeHtml(plan ? String(plan.speed) : "") + '" /></div>' +
+    '<div class="field"><label for="plan-price">Monthly price (&#8369;)</label><input id="plan-price" type="number" min="1" step="0.01" value="' + escapeHtml(plan ? String(plan.price) : "") + '" /></div></div>' +
+    '<div class="field"><label for="plan-tag">Short tag</label><input id="plan-tag" type="text" maxlength="60" value="' + escapeHtml(plan ? (plan.tag || "") : "Fiber for your home") + '" /></div>' +
+    '<label class="check"><input type="checkbox" id="plan-featured"' + (plan && plan.featured ? ' checked' : '') + '> Featured (highlighted on the website)</label>' +
+    '<label class="check"><input type="checkbox" id="plan-active"' + (!plan || plan.active ? ' checked' : '') + '> Show this plan on the website</label>' +
+    '<div id="plan-msg" class="msg"></div>' +
+    '<div class="row mt" style="justify-content:flex-end; gap:8px;">' +
+      '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+      '<button type="button" class="btn btn-primary" id="plan-save" data-id="' + escapeHtml(plan ? String(plan.id) : "") + '" data-isp="' + escapeHtml(isp || "") + '" onclick="savePlan(this.dataset.id, this.dataset.isp)">Save</button>' +
+    '</div>',
+    { showCloseX: false, closeOnEscape: true }
+  );
+}
+
+async function savePlan(planId, ispId) {
+  var name = document.getElementById("plan-name").value.trim();
+  var speed = Number(document.getElementById("plan-speed").value);
+  var price = Number(document.getElementById("plan-price").value);
+  if (!name || !Number.isInteger(speed) || speed < 1 || !(price > 0)) {
+    showMsg("plan-msg", "error", "Enter a plan name, a whole-number speed, and a monthly price.");
+    return;
+  }
+  var id = planId || (slugifyId(ispId + "-" + name, 32) + "-" + Date.now().toString(36)).slice(0, 40);
+  var btn = document.getElementById("plan-save");
+  btn.disabled = true;
+  try {
+    await securedContent("content/plans", {
+      id: id, name: name, speed: speed, price: price,
+      tag: document.getElementById("plan-tag").value.trim(),
+      featured: document.getElementById("plan-featured").checked,
+      active: document.getElementById("plan-active").checked,
+      isp_id: ispId
+    });
+    closePopup();
+    dbAddLog(getStaffIdentifier(currentManager), "Saved internet plan " + name);
+    showMsg("cms-plans-msg", "ok", "Plan saved.");
+    await renderCmsPlansTab();
+  } catch (e) {
+    showMsg("plan-msg", "error", e.message || "Could not save the plan.");
+    btn.disabled = false;
   }
 }

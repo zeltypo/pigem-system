@@ -301,6 +301,11 @@ function saveActivePlans(plans) {
 
 function getWebsiteContent() {
   var saved = readSaved("pigem_website_content", {});
+  // Manager preview (index.html?preview_cms=1): show the saved draft copied by the Preview website tab.
+  if (/[?&]preview_cms=1\b/.test(window.location.search || "")) {
+    var draft = readSaved("pigem_website_content_preview", null);
+    if (draft && Object.keys(draft).length) saved = draft;
+  }
   var merged = Object.assign({}, DEFAULT_CONTENT, saved);
   merged.asset_library = Object.assign({}, DEFAULT_CONTENT.asset_library, saved.asset_library || {});
   return merged;
@@ -537,7 +542,7 @@ function openPopup(htmlContent, isWideOrOpts) {
   back.className = "popup-back";
   var closeBtnHtml = '<button type="button" class="popup-close-x" id="popup-close-x-btn" aria-label="Close">&times;</button>';
   back.innerHTML = '<div class="popup' + (opts.wide ? " wide" : "") + '"><div class="popup-toolbar">' +
-    closeBtnHtml + '</div><div class="popup-content">' + htmlContent + '</div></div>';
+    (opts.showCloseX === false ? "" : closeBtnHtml) + '</div><div class="popup-content">' + htmlContent + '</div></div>';
   var previousFocus = document.activeElement;
   document.body.appendChild(back);
   {
@@ -648,11 +653,10 @@ function startSlider(sliderId, slides) {
     return s && String(s.image || "").trim() !== "";
   });
 
+  // No banner chosen: the slot shows nothing at all.
   if (validSlides.length === 0) {
-    var fallback = sliderFallbacks[sliderId];
     box.replaceChildren();
-    if (fallback) box.appendChild(fallback);
-    box.style.display = fallback ? "" : "none";
+    box.style.display = "none";
     clearInterval(sliderTimers[sliderId]);
     return;
   }
@@ -1426,7 +1430,7 @@ function openConfirmPopup(title, messageHtml, confirmLabel, onConfirm, isDanger)
       '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
       '<button type="button" class="' + btnClass + '" onclick="runPendingConfirmAction()">' + (confirmLabel || "Confirm") + '</button>' +
     '</div>',
-    { closeOnBackdrop: true, closeOnEscape: true }
+    { closeOnBackdrop: true, closeOnEscape: true, showCloseX: false }
   );
 }
 
