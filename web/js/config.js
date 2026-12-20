@@ -138,7 +138,6 @@ var CONFIG = {
     { name: "AFP ID", hint: "Serial / AFP ID number as printed on the card.", pattern: /^[A-Z0-9]{4,20}$/ },
     { name: "PNP ID", hint: "PNP Badge / Account / ID number as printed.", pattern: /^[A-Z0-9]{4,20}$/ },
     { name: "Philippine Air Force ID", hint: "PAF ID / Serial number as printed on the card.", pattern: /^[A-Z0-9]{4,20}$/ },
-    { name: "Locally-issued Credit Card (photo or non-photo)", hint: "Enter last 4 digits or printed reference number (keep full CVV covered).", pattern: /^[A-Z0-9]{4,20}$/ },
     { name: "Digitized Postal ID", hint: "PRN: 12 to 13 alphanumeric characters as printed.", pattern: /^[A-Z0-9]{6,16}$/ },
     { name: "Digitized PhilHealth ID", hint: "PhilHealth PIN: 12 digits (e.g. 12-345678901-2).", pattern: /^\d{12}$/ },
     { name: "Digitized Voter's/Comelec ID", hint: "VIN: letters and digits as printed on the COMELEC ID.", pattern: /^[A-Z0-9]{6,28}$/ },

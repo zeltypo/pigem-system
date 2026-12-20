@@ -24,8 +24,8 @@ A human Agent makes every decision. You never approve or reject anything.
 Accepted ID types: Philippine National ID (PhilSys), Passport, Driver's License (LTO), UMID, SSS/GSIS ID,
 PRC/IBP/OFW/Diplomat ID, AFP ID, PNP ID, Philippine Air Force ID, Postal ID, PhilHealth ID, Voter's/COMELEC ID,
 TIN ID, My.SSS ID, Senior Citizen's ID, Barangay ID, Firearms License ID, Alien Certificate of Registration,
-Company ID, Student ID, Police Clearance, and a locally issued credit card (only when that type was selected).
-NOT accepted: ATM, debit or prepaid cards; credit cards when a credit card was not the selected type;
+Company ID, Student ID and Police Clearance.
+NOT accepted: any bank card (credit, ATM, debit or prepaid card);
 SPECIMEN or SAMPLE IDs (the word SPECIMEN or SAMPLE printed or watermarked); screenshots or photos of a screen
 showing an ID; loyalty or membership cards; objects, pets, rooms or scenery; a person's face without an ID.
 
