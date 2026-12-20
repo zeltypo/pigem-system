@@ -642,13 +642,14 @@ def resubmit_application(application_id: str, data: ResubmitRequest, request: Re
 
 @app.get("/api/applications/{application_id}/workflow")
 def get_application_workflow(application_id: str, request: Request, response: Response):
-    actor = access.verified_actor(request.headers.get("authorization"))
+    user = access.verified_auth_user(request.headers.get("authorization"))
+    actor = access.actor_for_user(user)
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
         raise HTTPException(404, "Application unavailable.")
-    application = access.application_for(actor, application_id)
+    access.application_for(actor, application_id)
     response.headers["Cache-Control"] = "no-store"
 
-    result = site_content.rpc("pigem_get_application_workflow", auth_user=actor.auth_user_id, application_key=application_id)
+    result = site_content.rpc("pigem_get_application_workflow", auth_user=user["id"], application_key=application_id)
     return {"transitions": result or []}
 
 
