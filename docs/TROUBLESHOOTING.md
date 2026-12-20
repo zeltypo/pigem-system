@@ -200,6 +200,28 @@ Do this on the day of the defense so the screening works in front of the panel.
 
 **Not the same as a real error.** When the message names a reason (for example "Enter a valid Gmail address"), the database answered and the problem is the input, not the connection.
 
+## 12. Demo setup for the defense
+
+The free database is the slow part, and every open PIGEM tab asks it for updates. What matters is how many tabs are open, not how many devices you use.
+
+**Devices**
+1. **Laptop 1 (presenter):** one browser window with one tab per portal you show (Admin, Manager, Agent). Use a separate **incognito window** for each role, so signing in as one role does not sign out another. Close any tab you are not using.
+2. **Phone:** only for the customer steps (QR upload, SMS code, customer view).
+3. **Everyone else closes PIGEM** on their own laptops and phones during the demo. Ten teammates with the dashboard open add as much load as the demo itself.
+
+**30 minutes before**
+1. Do section 10 ("Defense-day screening check").
+2. Open each portal once and submit one good-ID application. Make sure screening finishes, so the database and Vercel are awake.
+3. Keep the phone's mobile hotspot ready as a second internet connection.
+
+**If something happens during the demo**
+- **One page shows "Secure data service unavailable":** wait about 10 seconds and refresh. The server and the browser already try again by themselves (section 11).
+- **The whole site shows a Vercel error page** ("A server error has occurred", `INTERNAL_UNEXPECTED_ERROR`): this is Vercel's network, not PIGEM. Switch the laptop to the phone's hotspot and refresh; a different network often reaches Vercel through another route.
+- **Screening is stuck:** Admin → Screening → turn it **OFF**, and use the line from section 10: "The Agent reviews the same photos manually; no application is lost."
+- **A button seems slow:** keep talking for 10 seconds while it finishes. Do not click the same button again and again.
+
+**If it keeps happening even with one laptop:** upgrade Supabase to Pro (about USD 25 a month), even for just the month of the defense. Upgrading Vercel does not help.
+
 ---
 
 ## Keep your keys safe from now on
