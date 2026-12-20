@@ -481,18 +481,13 @@ async function saveMgrOverride(rejection) {
     });
   }
 
-  var shouldNotifyCust = newStatus !== app.status && ["Encoding", "Approved", "Rejected"].includes(newStatus);
-  var mailResult;
-  if (shouldNotifyCust) {
-    var custEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
-    mailResult = await apiSendStatusEmail(custEmail, app.full_name, app.reference_no, newStatus, effectiveRemarks);
-  }
+  // The server sends the customer email (and SMS for Approved / Rejected) from the notification outbox.
+  var mailNote = newStatus !== app.status && ["Approved", "Rejected"].includes(newStatus)
+    ? " The customer will get an email and an in-app notice."
+    : "";
 
   closeMgrModal();
   await refreshManagerData();
-  var mailNote = shouldNotifyCust
-    ? (mailResult && mailResult.sent ? " The customer was emailed." : " The update is in the customer portal. No new email was sent.")
-    : "";
   showAlert("Saved", "Application " + app.reference_no + " has been updated." + mailNote);
 }
 

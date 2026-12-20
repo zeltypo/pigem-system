@@ -14,13 +14,16 @@ import mailer
 from site_content import rpc, table
 
 router = APIRouter(prefix="/api/communication")
+
+# Channel rules (one place):
+#   In-app notice: every event (rows in public.notifications, written by the database).
+#   Gmail: application received, ownership reminders, status changes, password recovery, offers.
+#   SMS:   only the final result (Approved / Rejected) and phone verification codes (50 SMS a day).
 # Status emails go only to applications that have an owner (a Customer account).
 # The customer sees three statuses: Processing, Approved and Rejected.
-MESSAGES = {
-    "Pending Review": ("New Application Received", "Your internet service application has been received and is now Processing. Sign in to check its status."),
-    "Approved": ("Application Approved", "The provider approved your application. Sign in for the next instructions and keep your contact number available."),
-    "Rejected": ("Application Rejected", "Your application was rejected. Sign in to see the reason and what you can do next."),
-    "Resubmitted": ("Application Update Received", "We received your corrections. Your application is Processing again."),
+SMS_MESSAGES = {
+    "Approved": "PIGEM: Your application was approved. Sign in for next steps.",
+    "Rejected": "PIGEM: Your application was not approved. Sign in to see the reason.",
 }
 
 
@@ -42,16 +45,43 @@ def sms_mode():
     return "textbee" if value == "textbee" else "off"
 
 
-SMS_MESSAGES = {
-    "Pending Review": "We received your application.",
-    "Resubmitted": "We received your updated application.",
-    "Approved": "Your application was approved. Sign in for next steps.",
-    "Rejected": "Your application was rejected. Sign in to see the reason.",
-}
+def masked_reference(reference):
+    """Show only the last 4 characters of a reference number."""
+    return "PIGEM-••••-" + reference[-4:] if len(reference or "") > 10 else "••••"
 
 
-def sms_body(status, reference):
-    return ("PIGEM " + reference if reference else "PIGEM") + ": " + SMS_MESSAGES[status]
+def safe_text(text):
+    """Hide long digit runs (such as an ID number) in staff-written text; keep the last 4 digits."""
+    return re.sub(r"[0-9]{6,}", lambda match: "••••" + match.group()[-4:], str(text or "")).strip()
+
+
+def status_email(status, recipient):
+    """Return (title, message) for an application status email."""
+    reference = masked_reference(recipient.get("reference") or "")
+    name = recipient.get("first_name") or "Customer"
+    greeting = "Hello " + name + ","
+    if status == "Pending Review":
+        return ("Application received",
+                greeting + "\nWe received your internet application " + reference + ". It is now Processing."
+                "\nSign in to your PIGEM account to follow its progress.")
+    if status == "Resubmitted":
+        return ("Corrections received",
+                greeting + "\nThank you. We received the corrections for application " + reference + "."
+                "\nIt is Processing again. Sign in to follow its progress.")
+    if status == "Approved":
+        return ("Application approved",
+                greeting + "\nGood news! Your application " + reference + " was approved by the provider."
+                "\nSign in to see the next steps, and please keep your phone available for the installation schedule.")
+    reason = safe_text(recipient.get("rejection_reason")) or "Please sign in to see the reason."
+    if recipient.get("rejection_level") == "minor":
+        return ("Your application needs a correction",
+                greeting + "\nYour application " + reference + " needs a correction before it can continue."
+                "\nReason: " + reason +
+                "\nPlease sign in, open the application and choose Correct and resubmit.")
+    return ("Application not approved",
+            greeting + "\nWe are sorry. Your application " + reference + " was not approved."
+            "\nReason: " + reason +
+            "\nThis application cannot be corrected. You are welcome to send a new application.")
 
 
 def send_textbee(key, purpose, number, message, *, hook=False):
@@ -79,41 +109,40 @@ def portal_url(page):
     return ""
 
 
+def send_recorded_email(note, **email):
+    """Send one email for an outbox notice and record the result, so it is never sent twice."""
+    if not rpc("pigem_delivery_record", note_id=note, medium="email", outcome="processing"):
+        return False
+    sent, delivery_unknown = False, True
+    try:
+        result = mailer.send(**email)
+        sent = result.get("sent") is True
+        delivery_unknown = result.get("delivery_unknown") is True
+    except Exception:
+        delivery_unknown = False
+    if not delivery_unknown:
+        rpc("pigem_delivery_record", note_id=note, medium="email", outcome="accepted" if sent else "failed")
+    return sent
+
+
 def deliver_queued(app_id, status, note):
+    """Gmail (and SMS for the final result) for one application status notice."""
     result = {"sent": False, "sms": "skipped"}
     recipient = rpc("pigem_notification_recipient", app_id=app_id)
-    if not recipient or status not in MESSAGES:
+    if not recipient or status not in ("Pending Review", "Resubmitted", "Approved", "Rejected"):
         return result
     channels = rpc("pigem_customer_channels", auth_user=recipient["auth_user"]) or {}
-    title, message = MESSAGES[status]
-    reference = recipient.get("reference") or ""
-    if reference:
-        message += " Reference: " + ("PIGEM-••••-" + reference[-4:] if len(reference) > 10 else "••••") + "."
-    link = portal_url("login.html")
-    body = message + (("\n" + link) if link else "")
     if recipient["email"] and channels.get("email", True):
-        if rpc("pigem_delivery_record", note_id=note, medium="email", outcome="processing"):
-            delivery_unknown = True
-            try:
-                email = mailer.send(
-                    to=recipient["email"], subject="PIGEM - " + title, message=body,
-                    payload={"portal_url": link, "cta_label": "Open Customer Portal"}
-                )
-                result["sent"] = email.get("sent") is True
-                delivery_unknown = email.get("delivery_unknown") is True
-            except Exception:
-                result["sent"] = False
-            if not delivery_unknown:
-                rpc("pigem_delivery_record", note_id=note, medium="email",
-                    outcome="accepted" if result["sent"] else "failed")
-    mode = sms_mode()
-    if status in ("Approved", "Rejected") and channels.get("sms") and channels.get("phone") and mode == "textbee":
+        title, message = status_email(status, recipient)
+        result["sent"] = send_recorded_email(note, to=recipient["email"], subject="PIGEM - " + title,
+                                             message=message, button_label="Open my PIGEM account",
+                                             button_url=portal_url("login.html"))
+    if status in SMS_MESSAGES and channels.get("sms") and channels.get("phone") and sms_mode() == "textbee":
         if rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="processing"):
             outcome = "failed"
             try:
-                number = phone_number(channels["phone"])
-                message = sms_body(status, "")
-                send_textbee("notice-" + str(note), "notification", number, message)
+                send_textbee("notice-" + str(note), "notification", phone_number(channels["phone"]),
+                             SMS_MESSAGES[status])
                 outcome = "accepted"
             except textbee.GatewayError as error:
                 if error.reason == "acceptance_unknown":
@@ -126,31 +155,31 @@ def deliver_queued(app_id, status, note):
     return result
 
 
+def deliver_admin_alert(note):
+    """Email the Admin the text of an in-app alert (used for the daily SMS-low warning)."""
+    notice = rpc("pigem_get_notification_content", note_id=note)
+    address = rpc("pigem_admin_alert_email")
+    if not notice or not address:
+        return False
+    return send_recorded_email(note, to=address, subject="PIGEM - " + notice["title"], message=notice["message"],
+                               button_label="Open SMS settings", button_url=portal_url("admin.html"),
+                               internal=True)
+
+
 def send_ownership_email(work):
     """Email for an application with no owner yet: step 1 = received, steps 2-3 = reminders."""
-    reference = work.get("reference") or ""
+    reference = masked_reference(work.get("reference") or "")
     if work.get("step") == 1:
-        title = "Application Received"
-        message = "We received your PIGEM internet application. Reference number: " + reference + "."
+        title = "Application received"
+        message = "Thank you for applying. We received your PIGEM internet application " + reference + "."
     else:
-        title = "Reminder: Connect Your Application"
+        title = "Reminder: connect your application"
         message = "Your PIGEM internet application " + reference + " is still waiting for you."
-    message += (" This application is not yet connected to a PIGEM customer account. "
-                "Register or sign in with this same Gmail address to monitor it.")
-    link = portal_url("login.html")
+    message += ("\nThis application is not yet connected to a PIGEM customer account."
+                "\nRegister or sign in with this same Gmail address to follow its progress.")
     result = mailer.send(to=work.get("email") or "", subject="PIGEM - " + title, message=message,
-                         payload={"portal_url": link, "cta_label": "Register or Sign In"})
+                         button_label="Register or sign in", button_url=portal_url("login.html"))
     return result.get("sent") is True
-
-
-def process_next_notification():
-    if getenv("PIGEM_PAUSE_NOTIFICATION_API", "") == "1":
-        return False
-    work = rpc("pigem_claim_notification_outbox")
-    if not work:
-        return False
-    deliver_queued(work["app_id"], work["status"], work["note_id"])
-    return bool(rpc("pigem_finish_notification_outbox", note_id=work["note_id"], attempt=work["attempt"]))
 
 
 @router.post("/resubmitted/{app_id}")

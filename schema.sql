@@ -2599,6 +2599,20 @@ CREATE TABLE pigem_private.textbee_attempts (
 );
 REVOKE ALL ON pigem_private.textbee_attempts FROM PUBLIC, anon, authenticated;
 
+-- SMS-low alert: one in-app notice per day for the Admin. The unique event_key (one per Manila date)
+-- makes it once a day; queue_external_notification also sends it to the Admin by email.
+CREATE FUNCTION pigem_private.sms_low_alert(used integer, lim integer)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+  INSERT INTO public.notifications(user_id,role,title,message,target_tab,event_key)
+  SELECT u.id,'admin','SMS is running low',
+    format('SMS is running low: %s of %s used today. Follow docs/TROUBLESHOOTING.md section 1.',used,lim),
+    'tab-apis','sms-low:'||(now() AT TIME ZONE 'Asia/Manila')::date
+  FROM public.users u WHERE u.role='admin' AND u.active
+  ORDER BY u.id LIMIT 1
+  ON CONFLICT(event_key) DO NOTHING
+$$;
+REVOKE ALL ON FUNCTION pigem_private.sms_low_alert(integer,integer) FROM PUBLIC,anon,authenticated;
+
 CREATE FUNCTION public.pigem_textbee_reserve(attempt_key text, purpose text, masked text, daily_limit integer, monthly_limit integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -2613,10 +2627,17 @@ BEGIN
   IF purpose NOT IN ('otp','notification')
      OR daily_used>=least(daily_limit,CASE WHEN purpose='otp' THEN 50 ELSE 45 END)
      OR monthly_used>=least(monthly_limit,CASE WHEN purpose='otp' THEN 300 ELSE 270 END)
-  THEN RETURN false; END IF;
+  THEN
+    -- The SMS is skipped, but the Admin still gets the warning (email + in-app).
+    IF daily_used>=daily_limit*4/5 THEN PERFORM pigem_private.sms_low_alert(daily_used,daily_limit); END IF;
+    RETURN false;
+  END IF;
   INSERT INTO pigem_private.textbee_attempts(send_key,kind,masked_recipient)
     VALUES(attempt_key,purpose,masked) ON CONFLICT DO NOTHING;
-  RETURN FOUND;
+  IF NOT FOUND THEN RETURN false; END IF;
+  -- Warn the Admin when 80% of the daily limit is used (40 of 50).
+  IF daily_used+1>=daily_limit*4/5 THEN PERFORM pigem_private.sms_low_alert(daily_used+1,daily_limit); END IF;
+  RETURN true;
 END $$;
 
 CREATE FUNCTION public.pigem_textbee_result(attempt_key text, batch_key text, outcome text, reason text)
@@ -2775,6 +2796,9 @@ BEGIN
       INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,kind)
         ON CONFLICT DO NOTHING;
     END IF;
+  ELSIF NEW.event_key LIKE 'sms-low:%' AND NEW.role='admin' THEN
+    INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,'SMS Low')
+      ON CONFLICT DO NOTHING;
   END IF;
   RETURN NEW;
 END $$;
@@ -2831,6 +2855,18 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS
 $$;
 REVOKE ALL ON FUNCTION public.pigem_get_notification_content(bigint) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_get_notification_content(bigint) TO service_role;
+
+-- Where the worker sends Admin alerts (the SMS-low warning): the Admin account's confirmed email.
+CREATE FUNCTION public.pigem_admin_alert_email()
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT a.email FROM public.users u
+  JOIN pigem_private.account_bindings b ON b.profile_id=u.id
+  JOIN auth.users a ON a.id=b.auth_user_id
+  WHERE u.role='admin' AND u.active AND a.email_confirmed_at IS NOT NULL
+  ORDER BY u.id LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.pigem_admin_alert_email() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_admin_alert_email() TO service_role;
 
 CREATE TABLE pigem_private.textbee_monitor_cache (
   device_key text PRIMARY KEY,
@@ -3228,7 +3264,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     'email',CASE WHEN c.email_verified_at IS NOT NULL THEN c.email
                  WHEN identity.email_confirmed_at IS NOT NULL AND identity.email NOT LIKE '%@customer.pigem.invalid'
                  THEN identity.email END,
-    'activated',u.activated,'reference',a.ref_no)
+    'activated',u.activated,'reference',a.ref_no,'first_name',a.first_name,
+    'rejection_level',a.rejection_level,'rejection_reason',a.rejection_reason)
   FROM public.applications a JOIN public.users u ON u.id=a.customer_id
   JOIN pigem_private.account_bindings b ON b.profile_id=u.id
   JOIN auth.users identity ON identity.id=b.auth_user_id

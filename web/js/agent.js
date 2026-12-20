@@ -2267,14 +2267,9 @@ async function saveAgentDecision(newStatus, rejectionLevel, dialogReason) {
   );
 
   var emailNoticeNote = "";
-  if (newStatus !== app.status && ["Encoding", "Approved", "Rejected"].includes(newStatus)) {
-    var targetSummaryLabel = targetFields.map(function (field) { return FIELD_SUMMARY_LABELS[field]; }).filter(Boolean).join(", ");
-    var recipientEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
-
-    var mailRes = await apiSendStatusEmail(recipientEmail, app.full_name, app.reference_no, newStatus, remarks, targetSummaryLabel);
-    emailNoticeNote = mailRes && mailRes.sent
-      ? " The customer was emailed."
-      : " The update is in the customer portal. No new email was sent.";
+  // The server sends the customer email (and SMS for Approved / Rejected) from the notification outbox.
+  if (newStatus !== app.status && ["Approved", "Rejected"].includes(newStatus)) {
+    emailNoticeNote = " The customer will get an email and an in-app notice.";
   }
 
   await dbAddLog(staffId, "Set application " + app.reference_no + " status to " + newStatus);

@@ -20,9 +20,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function showLowBanner(used, limit) {
+    // Same rule as the database alert: warn at 80% of the daily limit (40 of 50).
+    const banner = document.getElementById("sms-low-banner");
+    if (!banner) return;
+    banner.hidden = !(limit && used >= Math.floor(limit * 4 / 5));
+    banner.textContent = "SMS is running low: " + used + " of " + limit + " used today. Follow docs/TROUBLESHOOTING.md section 1." +
+      (used >= limit ? " SMS is paused until tomorrow; emails still go out." : "");
+  }
+
   function render(data) {
     const config = data.configuration || {};
     const device = data.device || {};
+    showLowBanner(data.day ?? 0, config.daily_limit || 50);
     const values = [
       ["Provider", "Textbee"], ["Plan", "Free"],
       ["Provider connection", !config.configured ? "Unconfigured" : data.checked_at ? "Checked" : "Unknown"],

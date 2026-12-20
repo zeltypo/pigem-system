@@ -5,8 +5,8 @@ function customerChannelSettings() {
     '<input id="customer-verify-email" type="email" autocomplete="email" required>' +
     '<label for="customer-email-password">Current password</label><input id="customer-email-password" type="password" autocomplete="current-password" required>' +
     '<button class="btn btn-outline mt" type="submit">Send email verification code</button></form>' +
-    '<form id="customer-email-confirm" hidden><label for="customer-email-code">Eight-digit email code</label>' +
-    '<input id="customer-email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" required>' +
+    '<form id="customer-email-confirm" hidden><label for="customer-email-code">6-digit email code</label>' +
+    '<input id="customer-email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>' +
     '<button class="btn btn-outline mt" type="submit">Verify Email</button></form>' +
     '<p id="customer-email-feedback" role="status"></p>' +
     '<p>Recovery phone verification is separate from the contact number on an application.</p><p id="customer-phone-state" role="status"></p>' +

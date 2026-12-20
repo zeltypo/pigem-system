@@ -38,7 +38,7 @@ class StartVerification(BaseModel):
 
 class ConfirmVerification(BaseModel):
     email: str = Field(max_length=254)
-    code: str = Field(pattern=r"^[0-9]{8}$")
+    code: str = Field(pattern=r"^[0-9]{6}$")
 
 
 @router.post("/start", status_code=204)
@@ -58,11 +58,10 @@ def start_verification(data: StartVerification, request: Request):
     proof_session = sign_in.json().get("access_token")
     if not proof_session or not access.end_auth_sessions(proof_session, "local"):
         raise HTTPException(503, "Could not complete the security check. Try again.")
-    code = f"{randbelow(100_000_000):08d}"
+    code = f"{randbelow(1_000_000):06d}"
     if rpc("pigem_issue_email_challenge", target=user["id"], address=address, operation="verify",
            proof=verification_digest(user["id"], address, code)):
-        result = mailer.send(to=address, subject="Verify your PIGEM email",
-                             message=f"Your PIGEM email verification code is {code}. It expires in 10 minutes.")
+        result = mailer.code_email(address, code, "verify your Gmail address on PIGEM")
         if not result.get("sent"):
             raise HTTPException(503, "The verification email could not be sent. Try again in one minute.")
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
@@ -94,8 +93,10 @@ def request_recovery_for_verified_contact(identifier, captcha):
         link = callback + "#pigem_email_reset=" + secret
         try:
             mailer.send(to=address, subject="Reset your PIGEM password",
-                        message="Open this link to reset your password. It expires in 10 minutes.\n" + link,
-                        payload={"portal_url": link, "cta_label": "Reset password"})
+                        message="We received a request to reset your password.\n"
+                                "Select the button below. The link expires in 10 minutes.\n"
+                                "If you did not ask for this, you can ignore this email.",
+                        button_label="Reset password", button_url=link)
         except Exception:
             return
 
