@@ -36,6 +36,7 @@ import communications
 import site_content
 import sms_admin
 import verified_contacts
+import selftest
 
 app = FastAPI(title="PIGEM Cloud IDP Screening & Notification API")
 app.include_router(phone_transfer.router)
@@ -44,6 +45,7 @@ app.include_router(communications.router)
 app.include_router(sms_admin.router)
 app.include_router(guest_intake.router)
 app.include_router(verified_contacts.router)
+app.include_router(selftest.router)
 
 
 @app.exception_handler(RequestValidationError)
