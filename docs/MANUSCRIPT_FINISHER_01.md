@@ -2,10 +2,9 @@
 
 **For:** the PIGEM capstone team (Luke Andrei, Aljo, Denzel, Marion).
 **Checked file:** `docs/FT(new)-CRD-190-00_IT_IS_Capstone_Project_Proposal_Manuscript.docx - Google Docs.pdf` (Dec 20, 2026).
-**Compared with:**
-- the system now running on https://pigem-seven.vercel.app (commit e599a51)
-- the STI template `FT-CRD-191-00_IT_IS_Capstone_Project_Manuscript_Template`
-- the reference manuscript `Final_LMS_FOR_STI_ROSARIO`
+**Reference:** `docs/Final_LMS_FOR_STI_ROSARIO-8pm_06_30_26-1.pdf`, the finished STI Rosario manuscript used for headings, appendix contents, screenshot style and source-code style.
+**System:** what is running now on https://pigem-seven.vercel.app.
+Only these two PDFs were analyzed.
 
 **The three files:**
 
@@ -18,7 +17,7 @@
 **How to use this file:** open the Google Doc and press **Ctrl+F**. Search for the **Find** text, then paste the **Replace with** text.
 Page numbers are the ones printed in the footer of the current PDF. They move a little after you edit, so search by text.
 
-> The "four parts" below follow the headings of the STI template: Introduction, Methodology, Results and Discussion, Conclusion.
+> The "four parts" below follow the main headings of the reference manuscript: Introduction, Methodology, Results and Discussion, Conclusion.
 > Words that look joined in the PDF (for example `AIcanalsoserve`) come from the justified layout of the Google Docs PDF export. They are usually fine in the Google Doc itself. Check one paragraph; if the spaces are really missing, fix them there.
 
 ---
@@ -27,12 +26,14 @@ Page numbers are the ones printed in the footer of the current PDF. They move a 
 
 | # | Problem | Where | Fix |
 |---|---|---|---|
-| 1 | The Results chapter uses **Testing / Deployment / Review**. The STI template requires **Testing / Description of Prototype / Implementation Plan / Implementation Results**. | p. 50-72 | Section 4 below gives the new text. |
-| 2 | Methodology has no **Requirements Analysis** and no **Development** heading. Both are in the template's table of contents. | p. 33-36 | Section 3.5 and 3.6 below give the text. |
+| 1 | The Results chapter uses **Testing / Deployment / Review**. The reference manuscript uses **Testing / Description of Prototype / Implementation Plan / Implementation Results**. | p. 50-72 | Section 4 below gives the new text. |
+| 2 | Methodology has no **Requirements Analysis** and no **Development** heading. Both are in the reference manuscript. | p. 33-36 | Sections 3.6 and 3.8 below give the text. |
 | 3 | Appendix B (Source Code), D (Sample Input/Output) and E (User's Guide) are **empty**. | p. 87-108 | Files 02 and 03. |
 | 4 | **Textbee (2026)** and **Supabase (n.d.)** are cited in the text but **missing from References**. The two Ilagan papers are named inconsistently. | p. 19-20, 76-78 | Section 6 below. |
-| 5 | The manuscript never names the real application statuses or the minor/major rejection rule, the core of the business process. | Ch. 1 Purpose, Objectives, Scope | Sections 1.3, 1.4, 1.5. |
-| 6 | Small typos break sentences: "by PIGEM initially provided", "supportin g", "AEmail", "assessthat", "RESULT AND DISCUSSION". | various | Section 1.1 and the table in 5. |
+| 5 | The manuscript never names the real application statuses or the minor/major rejection rule, the core of the business process. | Ch. 1 Purpose, Objectives, Scope | Sections 2.2, 2.3, 2.4. |
+| 6 | Small typos break sentences: "by PIGEM initially provided", "supportin g", "AEmail", "assessthat", "RESULT AND DISCUSSION". | various | Section 2.1 and the table in 5.3. |
+| 7 | The reference manuscript has an **Acknowledgements** page and an **Abstract**. Your manuscript has neither. | front pages | Section 1.5 below. |
+| 8 | The Limitations are three short bullets with a typo and miss the real limits of the system now. | p. 11 | Section 2.5 below: three solid bullets. |
 
 ---
 
@@ -47,8 +48,11 @@ Page numbers are the ones printed in the footer of the current PDF. They move a 
 - Check the panel member's name spelling: **"Mrs. Imelada S. Tolentino"** (maybe "Imelda"). Ask the coordinator or check a signed document.
 
 ### 1.3 Table of Contents (p. iv)
-Make it match the template exactly, then use **Update table** in the Google Doc:
+Make it follow the reference manuscript's table of contents, then use **Update table** in the Google Doc:
 ```
+Acknowledgements                   (NEW, see 1.5)
+Abstract                           (NEW, see 1.5)
+List of Appendices                 (NEW)
 Introduction
     Project Context
     Purpose and Description
@@ -86,6 +90,36 @@ The reference LMS manuscript also has a **LIST OF APPENDICES** page after the Li
   - Figure 6: `Entity Relationship Data (User Account - Application: HANDLES)`
 - Make the same change in the captions on p. 40-41.
 - Add a missing space: `Figure 17:Letter of Interview` becomes `Figure 17: Letter of Interview`. Do the same for Figure 18 and 19.
+
+### 1.5 NEW: Acknowledgements and Abstract (after the Approval Sheet)
+The reference manuscript has both pages before the Table of Contents. Your manuscript has neither.
+
+**Acknowledgements:** write it yourselves, in your own words, one page. Thank:
+- the capstone adviser (Mr. Randy B. Quibic, MIT) and the coordinator (Mr. Frendel Roy D. Asejo)
+- the panel members
+- the PIGEM Manager and staff who gave the interviews
+- the 100 respondents
+- your families
+
+**Abstract:** copy the header block of the reference manuscript, then paste the three paragraphs below.
+```
+Title of research:  Web-Based Internet Service Application System with AI-Assisted Requirements Screening
+Researchers:        Luke Andrei P. Dela Cruz
+                    Aljo Desacula
+                    Denzel G. Fortez
+                    Marion Gianne G. Morga
+Degree:             Bachelor of Science in Information Technology
+Date of Completion: December, 2026
+Keywords:           Internet Service Application, AI-Assisted Screening, ID Document Extraction,
+                    Requirements Correction, Application Management
+```
+> PIGEM Combined Facilities Support Services prepares internet service applications for Red Fiber through house-to-house agents, booths, social media, and referrals. Incomplete requirements, mismatched customer details, and unclear identification documents are often found only after an application has been encoded in the provider's Radius Portal, so PIGEM personnel must contact the customer and encode the application again. To address this, the developers built a web-based system where customers apply online with a verified Gmail address, upload the front and back of one valid ID, and monitor their applications in their own account.
+>
+> The system has five modules: User Authentication, Application Form, Application Management, Technical Management with AI-assisted requirements screening, and Notification Management. After each submission, a background process checks the ID photos with GPT-6.2 Sol, prepares a straightened reading copy with Dynamsoft, reads the ID with Azure AI Document Intelligence, compares the details with the form according to what each ID type normally shows, and writes a recommendation for the Agent with GPT-5.4. The Agent makes every decision and moves each application through Under Agent Review, Encoding, and Approved or Rejected, where a minor rejection can be corrected by the customer. The system was built with HTML, CSS, JavaScript, Python FastAPI, and Supabase, and is deployed on Vercel.
+>
+> The system was evaluated by 100 respondents using a questionnaire based on ISO/IEC 25010 and obtained an overall weighted mean of 4.78, interpreted as Excellent. The developers also performed a 101-item final acceptance test on the production site. The results show that the system provides PIGEM with one organized platform for receiving, screening, correcting, and monitoring internet service applications before provider encoding, while the provider keeps the final decision.
+
+(Replace the sentence about the acceptance test with the real result after the test, for example: "... a 101-item final acceptance test, in which ___ of 101 items passed.")
 
 ---
 
@@ -164,15 +198,21 @@ Keep the general objective. **Replace the five specific objectives with:**
 **Replace with:**
 > During announced maintenance, the Admin may temporarily pause new application submissions while keeping existing account and application functions accessible. Maintenance mode can be turned on only by the Admin and only with an active maintenance announcement, and the Manager and Agents are notified when it starts.
 
-### 2.5 Limitations (p. 11)
-- Fix the typo **"AEmail and SMS delivery"**, which should be **"Email and SMS delivery"**.
-- **Add three new bullets:**
+### 2.5 Limitations (p. 11): three solid bullets
+**Delete the three current bullets and paste these three.** This also removes the typo "AEmail".
 
-> The screening follows a fixed list of accepted Philippine identification documents. Student and Company IDs usually do not print a birth date, so the applicant's age is checked from the application form for these IDs. Bank, ATM, debit, and credit cards are not accepted as identification.
+Each bullet joins related limits into one point, in seven direct sentences, and matches how the system works now:
+1. the provider process
+2. the AI-assisted screening
+3. accounts, messages, and outside services
+
+> - The system does not connect to, read from, or write to Red Fiber's Radius Portal or its customer records, because the provider does not allow outside systems to access its portal. Authorized PIGEM personnel must still encode every application in the Radius Portal manually and then record the provider reference number, the encoding proof, and the result in the system. Final validation, approval or rejection, customer verification, work orders, installation scheduling, and payment of the installation fee remain under the provider. The system cannot detect provider-side concerns, such as an outstanding balance, an unfinished lock-in contract, or a mobile number or email address that is already registered with the provider. These concerns appear only after provider validation, and the Agent records them in the system as a provider rejection, minor or major, with its reason. The location pinned on the map records only the address selected by the Customer and does not confirm that the provider has facilities in that area. The status that the Customer sees is therefore only as current as the latest update recorded by the Agent.
 >
-> A Gmail verification is valid only on the device where it was done. When an applicant continues the form on another device through the QR link, the Gmail address must be verified again on that device.
+> - The AI-assisted screening reads and compares details only from the accepted Philippine identification documents listed in the application form; bank, ATM, debit, and credit cards, SPECIMEN or sample IDs, and screenshots of an ID are not accepted. Its results depend on the clarity, lighting, angle, and completeness of the uploaded front and back photos, and the photo cleanup can straighten, crop, turn, and brighten a photo but cannot restore details that are not visible. Because Student and Company IDs usually do not print a birth date, the age of these applicants is checked only from the birth date entered in the form, and IDs without an expiry date skip the expiry check. ID types outside the list and new card designs may not be recognized correctly until their ID-type profiles are updated. The document-reading service and the AI models may still misread or miss details, so every screening finding is only preliminary. The screening cannot confirm that an ID is genuine or check it against government records, and it never approves an application. It returns an application to the Customer automatically only when a photo is clearly not an ID or is clearly unreadable, and every other decision is made by the assigned Agent, who can also review applications manually when the screening is turned off or unavailable.
 >
-> The system runs on cloud services (Vercel, Supabase, OpenAI, Microsoft Azure, and Dynamsoft) within their usage limits. An outage of one of these services delays screening or messages, but it does not delete applications, and Agents can still review applications manually.
+> - Every applicant needs a Gmail address, because the verification code, the application, and the Customer account all depend on the verified Gmail, and a Customer account can be registered only with a Gmail address that has already been used in an application. A Gmail verification is valid only on the device where it was done, so an applicant who continues the form on a phone through the QR link must verify the Gmail again on that phone. Emails are sent through one Gmail account within Gmail's daily sending limits and may be delayed or placed in the spam folder. SMS messages are sent through Textbee using one Android gateway phone, depend on its signal, prepaid load, and power, and are limited to 50 per day and 300 per month, so SMS is used only for verification codes, correction requests, and final provider outcomes.
+>
+>   The system also depends on cloud services, namely Vercel, Supabase, OpenAI, Microsoft Azure, Dynamsoft, Google reCAPTCHA, and LocationIQ, and must stay within their usage and time limits. When one of these services is unavailable, screening, messages, or address lookup may be delayed, but saved applications are not lost, a failed message never cancels or changes an application, and Agents can still review applications manually. All users need a stable internet connection and an updated web browser, because the system has no offline mode and no installable mobile application.
 
 ### 2.6 Review of Related Systems (p. 18-19): Azure paragraph
 The system uses Azure's **prebuilt ID document model** (`prebuilt-idDocument`), not the general key-value model. **Find:**
@@ -224,7 +264,7 @@ After the paragraph that ends "...reading copies are generated.", **add:**
 "Operating System: Windows 10, 64-bit" is listed for the developer workstation. At least one development computer runs **Windows 11**. Write `Windows 10 or Windows 11, 64-bit`, or list the real specs of each member's laptop.
 
 ### 3.6 NEW section: Requirements Analysis
-The template asks for **Who / What / Where / When / How**. Put this new heading right after the "Analysis → Researching" part and before "Design of Software, System, Product, and/or Processes":
+The reference manuscript has a **Requirements Analysis** heading in its Methodology. The text below answers **Who / What / Where / When / How** for PIGEM. Put this new heading right after the "Analysis → Researching" part and before "Design of Software, System, Product, and/or Processes":
 
 > **Requirements Analysis**
 >
@@ -243,7 +283,7 @@ There are two paragraphs in a row that both start with "Later design revisions".
 > Later design revisions addressed navigation, accessibility, queue organization, notification channels, maintenance announcements, and versioned application forms based on approved requirements and evaluation feedback. They also required every application to belong to the Customer account registered with the same verified Gmail address, added Gmail and mobile number verification, kept uploaded documents in private storage, separated the notification records from the application records, and introduced minor and major rejections. The design keeps role-based access and the manual provider decision process.
 
 ### 3.8 NEW section: Development
-The template has a **Development** heading after Design. Put it after Figure 16 (the last ERD) and before RESULTS AND DISCUSSION:
+The reference manuscript has a **Development** heading after Design. Put it after Figure 16 (the last ERD) and before RESULTS AND DISCUSSION:
 
 > **Development**
 >
@@ -337,7 +377,7 @@ After "...availability of official integration services.", **add:**
 | Find | Replace with | Why |
 |---|---|---|
 | `application link provided by an Agent` | `referral link provided by an Agent` | The system calls it a referral link. |
-| `RESULT AND DISCUSSION` | `RESULTS AND DISCUSSION` | Template heading. |
+| `RESULT AND DISCUSSION` | `RESULTS AND DISCUSSION` | Heading in the reference manuscript. |
 | `assessthat the system followed PIGEM's identifiedneeds` | (replaced by 4.5) | Typo. |
 | `AEmail` | `Email` | Typo. |
 | `supportin g` | `supporting` | Split word. |
@@ -382,7 +422,7 @@ Dynamsoft and OpenAI are not cited yet. If you add them, also cite them once in 
 - **Aljo:** Senior High School `2021 - 2003` should be `2021 - 2023`.
 - **Luke Andrei:** the SKILLS table repeats "SKILLS" as a row, and the competency levels are shifted by one row.
 - **Marion:** the education and SKILLS rows are shifted in the same way.
-- Use the same layout as the template (FT-CRD-191, Appendix F) for all four.
+- Use the same layout for all four, like the vitae in the reference manuscript (Appendix F).
 
 ---
 
