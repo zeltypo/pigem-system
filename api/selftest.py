@@ -142,5 +142,5 @@ def run_selftest(request: Request):
         results.append({"service": name, "ok": ok, "detail": detail,
                         "ms": int((time.monotonic() - started) * 1000)})
     settings = {name: env(name) for name in (
-        "APP_BASE_URL", "PIGEM_SMS_MODE", "PIGEM_PAUSE_NOTIFICATION_API", "OPENAI_MODEL", "OPENAI_QUALITY_MODEL")}
+        "APP_BASE_URL", "PIGEM_SMS_MODE", "OPENAI_MODEL", "OPENAI_QUALITY_MODEL")}
     return {"all_ok": all(r["ok"] for r in results), "results": results, "settings": settings}

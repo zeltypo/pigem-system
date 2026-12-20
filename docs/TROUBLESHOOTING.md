@@ -73,7 +73,6 @@ Invoke-RestMethod -Uri "https://pigem-seven.vercel.app/api/selftest" -Headers @{
 
 1. Check the **Spam** folder first.
 2. Step 0 line "Gmail SMTP": `ok: false` → the Gmail app password was removed. Create a new one at myaccount.google.com → Security → App passwords, update `SMTP_PASSWORD` in Vercel **and** in Supabase → Authentication → SMTP Settings, then redeploy.
-3. Vercel variable `PIGEM_PAUSE_NOTIFICATION_API` must be `0`.
 
 ---
 

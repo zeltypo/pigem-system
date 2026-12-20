@@ -46,8 +46,8 @@ Tester: ______________________  Date: ______________
 - [ ] 30. ID type dropdown lists accepted IDs only.
 - [ ] 31. Uploading the good ID shows a preview and passes the photo check.
 - [ ] 32. Uploading the blurry ID warns about photo quality.
-- [ ] 33. Uploading the mouse photo is refused as "not an ID card".
-- [ ] 34. Review step shows all entered details correctly.
+- [ ] 33. Submitting with the mouse photo: screening marks it "not an ID card" and rejects it (minor) with a polite reason.
+- [ ] 34. Declaration step: agreements must be ticked before Submit works.
 - [ ] 35. Submit shows the reference number and "We sent the details to your Gmail" only.
 - [ ] 36. Customer A receives the confirmation Gmail saying there is no customer account yet and to register with the same Gmail.
 - [ ] 37. Double-clicking Submit creates only one application.
