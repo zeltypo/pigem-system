@@ -34,30 +34,39 @@ function extraFieldEditor(field = {}) {
     '<button type="button" class="btn btn-outline btn-sm" data-field-action="remove">Remove</button></div></fieldset>';
 }
 
+const contentStateTones = {draft: "amber", scheduled: "gray", published: "green", ended: "red", archived: "red"};
+
+function contentStateBadge(state) {
+  return workflowBadge(String(state || "new draft").replace(/^./, c => c.toUpperCase()), contentStateTones[state] || "amber");
+}
+
 function renderContentEditor() {
   const records = contentRecords[contentKind] || [];
   const row = records.find(item => item.id === selectedContent);
   const values = row ? {...(row.content || row.definition), ...row} : {};
   const staff = document.body.querySelector('[data-workspace="Admin"]');
   const editable = !row || row.state === "draft" || row.state === "scheduled";
-  const action = (key, name) => '<button type="button" class="btn btn-outline btn-sm" data-content-action="' + key + '">' + name + '</button>';
-  let actions = editable ? action("save", "Save draft") : "";
+  const action = (key, name, extra = "") => '<button type="button" class="btn btn-outline btn-sm" data-content-action="' + key + '"' + extra + '>' + name + '</button>';
+  let actions = "";
   if (row && ["draft", "scheduled"].includes(row.state)) actions += action("publish", "Publish");
   if (contentKind === "announcements" && row?.state === "draft") actions += action("schedule", "Schedule");
   if (contentKind === "announcements" && ["scheduled","published"].includes(row?.state)) actions += action("end", "End announcement");
   if (["draft","ended"].includes(row?.state) || contentKind === "promotions" && row?.state === "published") actions += action("archive", "Archive");
   if (contentKind === "announcements" && staff) {
-    if (row?.state === "published" && row.content.type.endsWith("maintenance")) actions += action("start_maintenance", "Pause new applications");
-    actions += action("end_maintenance", "Resume new applications");
+    if (row?.state === "published" && row.content.type.endsWith("maintenance") && !contentRecords.maintenance) actions += action("start_maintenance", "Pause new applications");
+    if (contentRecords.maintenance) actions += action("end_maintenance", "Reopen new applications");
   }
-  editor.innerHTML = '<h2>Website Content Management</h2><p class="small muted">' +
-    (contentRecords.maintenance ? "New application submissions are paused." : "New application submissions are open.") +
-    '</p><div class="content-editor-grid"><label>Section<select data-content-kind>' +
-    Object.entries(contentKinds).map(([key, label]) => '<option value="' + key + '"' + (key === contentKind ? ' selected' : '') + '>' + label + '</option>').join("") +
-    '</select></label><label>Record<select data-content-record><option value="">New draft</option>' + records.map(record =>
+  editor.innerHTML = '<div class="content-section-bar" role="group" aria-label="Website content sections">' +
+    Object.entries(contentKinds).map(([key, label]) => '<button type="button" class="btn btn-outline btn-sm" data-content-kind="' + key +
+      '" aria-pressed="' + (key === contentKind) + '">' + label + '</button>').join("") +
+    '<button type="button" class="btn btn-primary btn-sm content-save-draft" data-content-action="save"' + (editable ? '' : ' disabled title="Only drafts and scheduled items can be edited."') + '>Save draft</button></div>' +
+    '<p class="small content-intake">New applications: ' + (contentRecords.maintenance ?
+      '<span class="state-pill is-off">Paused</span>' : '<span class="state-pill is-on">Open</span>') + '</p>' +
+    '<div class="content-editor-grid"><label>Record<select data-content-record><option value="">New draft</option>' + records.map(record =>
       '<option value="' + record.id + '"' + (record.id === row?.id ? ' selected' : '') + '>#' + record.id +
       ' ' + escapeHtml((record.content || record.definition).title) + ' (' + escapeHtml(record.state) + ')</option>').join("") +
-    '</select></label></div><form data-content-form><fieldset' + (editable ? '' : ' disabled') + '><legend>' + contentKinds[contentKind] + '</legend><div class="content-editor-grid">' +
+    '</select></label><p class="content-record-state">Status: ' + contentStateBadge(row?.state || "draft") + '</p></div>' +
+    '<form data-content-form><fieldset' + (editable ? '' : ' disabled') + '><legend>' + contentKinds[contentKind] + '</legend><div class="content-editor-grid">' +
     contentFields[contentKind].map(field => editorInput(field, values[field[0]] ?? "")).join("") +
     (contentKind === "forms" ? '' : editorInput(["starts_at","Starts (Philippine time)","datetime-local"],contentDateInput(values.starts_at)) +
       editorInput(["ends_at","Ends (Philippine time)","datetime-local"],contentDateInput(values.ends_at))) + '</div>' +
@@ -68,7 +77,26 @@ function renderContentEditor() {
         editorInput(["label-" + key,label + " label"],values.labels?.[key])).join("") +
       '</div></details><p class="small muted">Core fields and ID photos keep their established validation. Additional documents are private and reviewed by staff.</p><div data-extra-editors>' +
       (values.fields || []).map(extraFieldEditor).join("") + '</div>' + action("add_field", "Add field") : '') +
-    '</fieldset></form><div class="row content-editor-actions">' + action("preview", "Preview") + actions + '</div><p class="small muted" role="status" data-content-message></p>';
+    '</fieldset></form>' + (actions ? '<div class="row content-editor-actions">' + actions + '</div>' : '') +
+    '<p class="small muted" role="status" data-content-message></p>' +
+    '<section class="content-preview" aria-labelledby="content-preview-title"><h3 id="content-preview-title">Preview</h3>' +
+    '<p class="small muted">How this looks to customers. It updates as you type.</p><div data-content-preview></div></section>';
+  renderContentPreview();
+}
+
+function renderContentPreview() {
+  const box = editor?.querySelector("[data-content-preview]");
+  if (!box) return;
+  let data;
+  try { data = editorValues(); } catch { return; }
+  const safeFields = (data.fields || []).map((field, i) => ({...field, key: "preview_" + i}));
+  const times = [data.starts_at,data.ends_at].filter(value => value && Number.isFinite(Date.parse(value)));
+  box.innerHTML = '<h4>' + escapeHtml(data.title || "Untitled") + '</h4>' + (data.description ? '<p>' + escapeHtml(data.description) + '</p>' : '') +
+    (times.length ? '<p class="small muted">' + times.map(contentTime).join(" to ") + '</p>' : '') +
+    [data.services,data.instructions,data.document_help].filter(Boolean).map(value => '<p>' + escapeHtml(value) + '</p>').join("") +
+    (data.image && /^[A-Za-z0-9_/-]+\.(png|jpg|jpeg|webp)$/i.test(data.image) ? '<img alt="" src="' + escapeHtml(getImageUrl(data.image)) + '">' : '') +
+    (data.cta ? '<p><span class="btn btn-primary btn-sm" aria-hidden="true">' + escapeHtml(data.cta) + '</span></p>' : '') +
+    '<div inert>' + safeFields.map(renderExtraField).join("") + '</div>';
 }
 
 function editorValues() {
@@ -113,44 +141,29 @@ async function loadContentEditor() {
 }
 
 editor?.addEventListener("change", event => {
-  if (event.target.matches("[data-content-kind]")) {
-    contentKind = event.target.value;
-    selectedContent = null;
-  } else if (event.target.matches("[data-content-record]")) selectedContent = Number(event.target.value) || null;
-  else return;
-  renderContentEditor();
+  if (event.target.matches("[data-content-record]")) {
+    selectedContent = Number(event.target.value) || null;
+    renderContentEditor();
+  }
+});
+editor?.addEventListener("input", event => {
+  if (event.target.closest("[data-content-form]")) renderContentPreview();
 });
 
 editor?.addEventListener("submit", event => event.preventDefault());
-editor?.addEventListener("click", async event => {
-  const target = event.target.closest("button");
-  if (!target) return;
-  if (target.dataset.fieldAction) {
-    const field = target.closest("[data-extra-editor]");
-    if (target.dataset.fieldAction === "remove") field.remove();
-    else if (field.previousElementSibling) field.before(field.previousElementSibling);
-    return;
-  }
-  const action = target.dataset.contentAction;
-  if (action === "add_field") {
-    const fields = editor.querySelector("[data-extra-editors]");
-    if (fields.children.length < 12) fields.insertAdjacentHTML("beforeend", extraFieldEditor());
-    return;
-  }
-  if (!action) return;
-  const data = ["save", "preview"].includes(action) ? editorValues() : {};
-  if (action === "preview") {
-    const safeFields = (data.fields || []).map((field, i) => ({...field, key: "preview_" + i}));
-    const times = [data.starts_at,data.ends_at].filter(value => value && Number.isFinite(Date.parse(value)));
-    openPopup('<h2>' + escapeHtml(data.title || "Preview") + '</h2><p>' + escapeHtml(data.description || "") + '</p>' +
-      times.map(time => '<p class="small">' + contentTime(time) + '</p>').join("") +
-      [data.services,data.instructions,data.document_help].filter(Boolean).map(value => '<p>' + escapeHtml(value) + '</p>').join("") +
-      (data.image && /^[A-Za-z0-9_/-]+\.(png|jpg|jpeg|webp)$/i.test(data.image) ? '<img alt="" src="' + escapeHtml(getImageUrl(data.image)) + '">' : '') +
-      safeFields.map(renderExtraField).join("") + '<button type="button" class="btn btn-primary mt" onclick="closePopup()">Close Preview</button>', {wide:true,closeOnEscape:true});
-    return;
-  }
-  if (["start_maintenance","end_maintenance","publish","archive"].includes(action) &&
-      !window.confirm(action === "start_maintenance" ? "Pause new application submissions? Customers can still sign in and check existing applications." : "Confirm this content change?")) return;
+
+const contentConfirmations = {
+  save: ["Save this draft?", "Your changes are saved as a draft. Customers do not see drafts.", "Save draft"],
+  publish: ["Publish this?", "It will appear on the public website.", "Publish"],
+  schedule: ["Schedule this announcement?", "It will appear at the start time you set.", "Schedule"],
+  end: ["End this announcement?", "It will be removed from the public website.", "End announcement"],
+  archive: ["Archive this?", "It will be moved out of the active list.", "Archive"],
+  start_maintenance: ["Pause new applications?", "Customers can still sign in and check their existing applications.", "Pause"],
+  end_maintenance: ["Reopen new applications?", "Customers can send new applications again.", "Reopen"]
+};
+
+async function runContentAction(action, target) {
+  const data = action === "save" ? editorValues() : {};
   target.disabled = true;
   try {
     await securedContent("content/manage", {kind:contentKind, action, id:selectedContent, data:action === "save" ? data : {}});
@@ -158,8 +171,39 @@ editor?.addEventListener("click", async event => {
     const message = editor.querySelector("[data-content-message]");
     if (message) message.textContent = "Change saved.";
   } catch (error) {
-    editor.querySelector("[data-content-message]").textContent = error.message;
+    const message = editor.querySelector("[data-content-message]");
+    if (message) message.textContent = error.message;
   } finally {
     if (target.isConnected) target.disabled = false;
   }
+}
+
+editor?.addEventListener("click", event => {
+  const target = event.target.closest("button");
+  if (!target) return;
+  if (target.dataset.contentKind) {
+    contentKind = target.dataset.contentKind;
+    selectedContent = null;
+    renderContentEditor();
+    editor.querySelector('[data-content-kind="' + contentKind + '"]')?.focus();
+    return;
+  }
+  if (target.dataset.fieldAction) {
+    const field = target.closest("[data-extra-editor]");
+    if (target.dataset.fieldAction === "remove") field.remove();
+    else if (field.previousElementSibling) field.before(field.previousElementSibling);
+    renderContentPreview();
+    return;
+  }
+  const action = target.dataset.contentAction;
+  if (action === "add_field") {
+    const fields = editor.querySelector("[data-extra-editors]");
+    if (fields.children.length < 12) fields.insertAdjacentHTML("beforeend", extraFieldEditor());
+    renderContentPreview();
+    return;
+  }
+  if (!action || !contentConfirmations[action]) return;
+  const [title, message, label] = contentConfirmations[action];
+  openConfirmPopup(title, escapeHtml(message), label, () => runContentAction(action, target),
+    ["end", "archive", "start_maintenance"].includes(action));
 });

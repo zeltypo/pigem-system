@@ -75,14 +75,11 @@ function initPortalShell(shell) {
         '</button>' +
         '<section id="portal-account" class="portal-header-panel" aria-label="Account menu" hidden>' +
           '<div class="portal-panel-heading"><h2 id="portal-account-name">Account</h2></div>' +
-          '<button type="button" class="portal-panel-action" data-open-profile="personal">' + portalIcon("users") + 'Edit Profile</button>' +
-          '<button type="button" class="portal-panel-action" data-open-profile="password">' + portalIcon("settings") + 'Change Password</button>' +
-          '<a class="portal-panel-action" href="index.html" target="_blank" rel="noopener">' + portalIcon("home") + 'Public Website</a>' +
-          '<div class="portal-theme-row" role="group" aria-label="Theme">' +
-            '<button type="button" data-theme-btn="light">Light</button><button type="button" data-theme-btn="dark">Dark</button>' +
-          '</div>' +
+          '<button type="button" class="portal-panel-action" data-open-profile="personal">' + portalIcon("users") + 'Edit profile</button>' +
+          '<button type="button" class="portal-panel-action" data-open-profile="password">' + portalIcon("settings") + 'Change password</button>' +
+          '<a class="portal-panel-action" href="index.html" target="_blank" rel="noopener">' + portalIcon("home") + 'Go to public website</a>' +
           (customer ? '<a class="portal-panel-action" href="index.html#faq" target="_blank" rel="noopener">' + portalIcon("content") + 'Help and Support</a>' : '') +
-          '<button type="button" class="portal-panel-action portal-logout" id="portal-logout">' + portalIcon("close") + 'Logout</button>' +
+          '<button type="button" class="portal-panel-action portal-logout" id="portal-logout">' + portalIcon("close") + 'Log out</button>' +
         '</section>' +
       '</div>' +
     '</div>';
@@ -283,10 +280,11 @@ function initPortalShell(shell) {
     const current = accountOpen ? rail.querySelector(".dash-settings") :
       rail.querySelector("[data-nav-target].active:not(.dash-settings)");
     rail.querySelector(".dash-settings").classList.toggle("active", accountOpen);
+    shell.classList.toggle("portal-account-open", accountOpen);
     const nextGroup = groups.find(function (group) { return current && group.panel.contains(current); }) || null;
     activeGroup = nextGroup;
     title.textContent = current?.querySelector(".portal-nav-label")?.textContent.trim() || current?.querySelector("span")?.textContent.trim() || "Overview";
-    if (accountOpen) title.textContent = document.querySelector("#profile-drawer [aria-current='page']")?.textContent || "Account settings";
+    if (accountOpen) title.textContent = document.querySelector("#profile-drawer [aria-current='page']")?.textContent || "Settings";
     title.title = title.textContent;
     const settings = rail.querySelector(".dash-settings");
     if (accountOpen) settings.setAttribute("aria-current", "page");
@@ -569,10 +567,6 @@ function initPortalHeader(header, placeholder) {
 
   header.querySelectorAll("[data-open-profile]").forEach(button => {
     button.addEventListener("click", () => toggleProfileDrawer(account, button.dataset.openProfile));
-  });
-  header.querySelectorAll("[data-theme-btn]").forEach(button => {
-    button.setAttribute("aria-pressed", String(readSaved("pigem_theme", "light") === button.dataset.themeBtn));
-    button.addEventListener("click", () => setThemeMode(button.dataset.themeBtn));
   });
   header.querySelector("#portal-logout").addEventListener("click", () => {
     close(true);

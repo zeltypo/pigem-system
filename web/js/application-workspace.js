@@ -14,7 +14,7 @@ function applicationListPage(box, records, render, settings = {}) {
       toolbar.className = "application-toolbar";
       toolbar.innerHTML = (settings.search ? "" : '<label>Search<input type="search" placeholder="Reference or plan"></label>') +
         '<label>Status<select data-app-status><option value="">All statuses</option></select></label>' +
-        '<label>Sort<select data-app-sort><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="reference">Reference</option></select></label>' +
+        '<label>Sort<select data-app-sort><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="reference">Reference</option>' + (settings.statusSort ? '<option value="status">Status</option>' : '') + '</select></label>' +
         (settings.dateFilter ? '<label>Submitted on<input type="date" data-app-date></label>' : '') +
         (settings.pageSizes ? '<label>Rows per page<select data-app-size><option>8</option><option>16</option><option>32</option></select></label>' : '');
       box.before(toolbar);
@@ -56,7 +56,7 @@ function applicationListPage(box, records, render, settings = {}) {
   }
   const query = state.input?.value?.trim().toLowerCase() || "";
   const statusOf = settings.status || (record => record.status || "Pending Review");
-  const statusOptions = [...new Set(records.map(statusOf))].sort();
+  const statusOptions = settings.statusOptions || [...new Set(records.map(statusOf))].sort();
   if (state.status) {
     const options = '<option value="">All statuses</option>' + statusOptions.map(status =>
       '<option>' + escapeHtml(status) + '</option>').join("");
@@ -77,11 +77,13 @@ function applicationListPage(box, records, render, settings = {}) {
   if (state.key !== key) { state.page = 0; state.key = key; }
   const allowed = state.status?.value || "";
   const fields = settings.fields || (app => [app.reference_no || app.ref_no, app.plan_name]);
-  const matching = records.filter(app => (!allowed || statusOf(app) === allowed) &&
+  const statusMatch = settings.statusMatch || ((app, value) => statusOf(app) === value);
+  const matching = records.filter(app => (!allowed || statusMatch(app, allowed)) &&
     (!state.date?.value || overviewDateKey(app.created_at) === state.date.value) &&
     (!query || fields(app).join(" ").toLowerCase().includes(query)));
   const date = app => Date.parse(app.created_at) || 0;
-  matching.sort((a, b) => state.sort?.value === "reference" ?
+  matching.sort((a, b) => state.sort?.value === "status" ?
+    statusOf(a).localeCompare(statusOf(b)) || date(b) - date(a) : state.sort?.value === "reference" ?
     String(a.reference_no || a.ref_no || "").localeCompare(String(b.reference_no || b.ref_no || ""), undefined, {numeric: true}) :
     (state.sort?.value === "oldest" ? date(a) - date(b) : date(b) - date(a)));
   const pages = Math.max(1, Math.ceil(matching.length / size));

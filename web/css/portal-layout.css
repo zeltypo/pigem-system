@@ -630,3 +630,31 @@ button.overview-record { cursor: pointer; }
 #portal-account > .portal-panel-action { display: flex; align-items: center; gap: 8px; }
 #portal-account > .portal-panel-action svg { width: 16px; height: 16px; }
 #portal-account > .portal-logout { border-top: 1px solid var(--line); margin-top: 4px; }
+
+/* B1: while Settings is open only Settings looks selected in the rail. */
+.portal-shell.portal-account-open .dash-side > :is(button, a).active:not(.dash-settings):not(:hover) { background: transparent; border-color: transparent; font-weight: 550; }
+.portal-shell.portal-account-open .nav-sub button.active { border-color: transparent; background: transparent; color: inherit; font-weight: 550; }
+.portal-shell.portal-account-open .dash-side :is(button, a):not(.dash-settings):focus:not(:focus-visible) { outline: none; }
+
+/* B1: trend line chart (shared by every portal). */
+.overview-line { width: 100%; }
+.overview-line svg { display: block; width: 100%; height: auto; overflow: visible; font-size: 11px; }
+.overview-line .line-grid { stroke: var(--line); stroke-width: 1; }
+.overview-line .line-axis { stroke: var(--muted); stroke-width: 1; }
+.overview-line .line-path { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.overview-line .line-area { fill: var(--accent); opacity: .1; }
+.overview-line .line-point { fill: var(--card); stroke: var(--accent); stroke-width: 2; }
+.overview-line text { fill: var(--muted); font-family: inherit; }
+.overview-line .line-value { fill: var(--text); font-weight: 650; }
+.overview-line .line-axis-title { fill: var(--muted); font-weight: 650; }
+
+/* B1: compact calendar shows only the selected date under the month. */
+.compact-calendar-date { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 650; text-align: center; }
+.calendar-activity-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+.calendar-activity-pager .row { gap: 6px; }
+
+/* B1: summary cards that open their section. */
+.overview-panel[data-open-section] { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.overview-panel[data-open-section]:hover { border-color: var(--accent); }
+.overview-panel[data-open-section]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.overview-open-hint { color: var(--accent); font-size: 12px; font-weight: 650; white-space: nowrap; }

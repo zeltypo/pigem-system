@@ -44,3 +44,126 @@
   .account-workspace { grid-template-columns: minmax(0, 1fr); }
   .account-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- B1 Admin redesign ---------- */
+#tab-overview, #tab-maintenance, #tab-screening, #tab-apis { min-width: 0; }
+.admin-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.admin-section-head-flat { margin-bottom: 14px; padding: 0; border: 0; box-shadow: none; }
+.admin-section-head h2 { font-size: 20px; margin: 0 0 4px; }
+.admin-section-head p { margin: 0; }
+.admin-head-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+.admin-gap { margin-top: 16px; }
+.admin-icon-btn { min-width: 36px; font-size: 18px; line-height: 1; }
+.admin-dialog-actions { justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.admin-dialog-actions form { margin: 0; }
+.admin-subpanel-head { align-items: center; margin-bottom: 8px; }
+.admin-subpanel-head h3 { margin: 0; }
+
+/* Tab row with actions at the right end. */
+.admin-tabbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 12px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.admin-tabbar .ui-section-tabs { margin: 0; border-bottom: 0; }
+.admin-tabbar-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 8px; }
+.admin-tabbar-actions [aria-pressed="true"], .api-tech-tabs [aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+/* On / Off switch. */
+.admin-switch { position: relative; width: 48px; height: 26px; padding: 0; border: 0; border-radius: 999px; background: var(--bad); cursor: pointer; flex: none; }
+.admin-switch[aria-checked="true"] { background: var(--good); }
+.admin-switch span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.admin-switch[aria-checked="true"] span { transform: translateX(22px); }
+.admin-switch:disabled { opacity: .55; cursor: default; }
+.admin-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Status dots: green online/active, red offline/disabled, gray unknown. */
+.status-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #94a3b8; vertical-align: middle; }
+.status-dot.is-online { background: var(--good); }
+.status-dot.is-offline { background: var(--bad); }
+
+/* Screening lists. */
+.screening-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.screening-split h3, #screening-list-view h3 { margin: 0 0 10px; font-size: 16px; }
+.screening-list { display: grid; gap: 8px; }
+.screening-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); min-width: 0; }
+.screening-item-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.screening-item p { margin: 0; }
+.screening-item button { justify-self: start; }
+
+/* Help pop-ups. */
+.admin-help h2 { margin: 0 0 10px; }
+.admin-help h3 { margin: 16px 0 6px; font-size: 15px; }
+.admin-steps { display: grid; gap: 10px; padding-inline-start: 22px; margin: 12px 0; }
+.admin-steps p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.admin-help-list { line-height: 1.7; padding-inline-start: 20px; }
+.admin-color-key { display: grid; gap: 8px; padding: 0; list-style: none; }
+.admin-color-key li { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; }
+.admin-color-key li > :first-child { justify-self: start; }
+
+/* APIs. */
+.api-tech-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.api-tech-tabs button { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; flex: none; }
+.api-tech-card p { margin: 0 0 10px; }
+.api-tech-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.api-tech-head h3 { margin: 0; }
+.api-tech-actions { justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.api-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; margin: 10px 0; }
+.api-stat-card { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-soft); min-width: 0; }
+.api-stat-card span { color: var(--muted); font-size: 12px; font-weight: 650; }
+.api-stat-card strong { font-size: 20px; }
+.api-stat-card small { color: var(--muted); }
+.api-stat-card .tone-green { color: var(--good); }
+.api-stat-card .tone-amber { color: var(--warn); }
+.api-stat-card .tone-red { color: var(--bad); }
+.api-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 10px 0; font-size: 13px; }
+.api-details dt { font-weight: 650; }
+.api-details dd { margin: 0; overflow-wrap: anywhere; }
+.admin-details { margin-top: 14px; }
+.admin-details summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+.admin-details h5 { margin: 12px 0 4px; }
+.gmail-tester-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; align-items: end; gap: 12px; margin-bottom: 14px; }
+.gmail-tester-send .btn { width: 100%; }
+.gmail-tester-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+.email-preview h4 { margin: 0 0 4px; }
+#email-preview-frame { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: var(--radius); background: #f8fafc; }
+
+/* Account cards: big photo on top, name with a status dot, role label. */
+.account-directory[data-view="grid"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; }
+.account-card { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; text-align: start; font: inherit; color: var(--text); cursor: pointer; }
+.account-card:hover { border-color: var(--accent); }
+.account-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.account-photo { position: relative; display: grid; place-items: center; overflow: hidden; background: var(--accent-soft); color: var(--accent); font-weight: 750; }
+.account-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.account-card .account-photo { width: 100%; aspect-ratio: 4 / 3; font-size: 34px; }
+.account-card-body { display: grid; gap: 3px; padding: 10px 12px 12px; min-width: 0; }
+.account-card-body strong { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.account-card-body small { color: var(--muted); overflow-wrap: anywhere; }
+.account-role { display: inline-block; justify-self: start; padding: 2px 8px; border-radius: 999px; background: var(--bg-soft); color: var(--muted); font-size: 12px; font-weight: 650; }
+.account-popup-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.account-popup-head .account-photo { width: 88px; height: 88px; border-radius: 12px; flex: none; font-size: 28px; }
+.account-popup-head h2 { margin: 0; }
+.account-popup-head p { margin: 2px 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.account-popup-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+#admin-application-detail .admin-dialog-actions { margin-top: 14px; }
+
+/* Responsive: rows wrap; buttons never overflow. */
+@media (max-width: 1024px) {
+  .gmail-tester-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 768px) {
+  .screening-split { grid-template-columns: minmax(0, 1fr); }
+  .admin-head-actions { width: 100%; justify-content: flex-start; margin-inline-start: 0; }
+  #tab-accounts .admin-head-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #tab-accounts .admin-head-actions .btn { width: 100%; }
+  .admin-tabbar { align-items: stretch; }
+  .admin-tabbar-actions { width: 100%; }
+  .admin-tabbar-actions .btn { flex: 1 1 calc(50% - 8px); }
+  .gmail-tester-form { grid-template-columns: minmax(0, 1fr); }
+  #email-preview-frame { height: 360px; }
+  [data-workspace="Admin"] .ui-section-tabs { overflow-x: auto; flex-wrap: nowrap; }
+  [data-workspace="Admin"] .ui-section-tabs > button { flex: none; }
+}
+@media (max-width: 420px) {
+  #tab-accounts .admin-head-actions, .account-popup-actions { grid-template-columns: minmax(0, 1fr); }
+  .admin-tabbar-actions .btn { flex-basis: 100%; }
+  .admin-color-key li { grid-template-columns: minmax(0, 1fr); }
+  .account-popup-head { flex-direction: column; align-items: flex-start; }
+  .admin-dialog-actions .btn { flex: 1 1 auto; }
+}

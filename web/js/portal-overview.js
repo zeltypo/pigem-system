@@ -94,9 +94,49 @@ function overviewTrend(id, records, empty) {
     const day = overviewDateKey(record.created_at);
     if (days.has(day)) days.set(day, days.get(day) + 1);
   });
-  overviewChart(id, Array.from(days, ([date, value]) => ({
-    label: date.slice(5).replace("-", "/"), value, color: "#087da5"
-  })), empty, true);
+  overviewLineChart(id, Array.from(days, ([date, value]) => ({
+    label: overviewShortDay.format(overviewDate(date)), value
+  })), empty, {xLabel: "Date (Philippine time)", yLabel: "Count"});
+}
+
+const overviewShortDay = new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", month: "short", day: "numeric" });
+
+// Up-and-down line chart with a labelled y-axis (counts) and x-axis (dates).
+function overviewLineChart(target, points, empty, options = {}) {
+  const node = typeof target === "string" ? document.getElementById(target) : target;
+  if (!node) return;
+  const max = Math.max(0, ...points.map(point => point.value));
+  if (!points.length || (!max && !options.showEmpty)) {
+    overviewListMarkup.delete(node);
+    node.innerHTML = '<p class="muted small">' + escapeHtml(empty) + "</p>";
+    return;
+  }
+  overviewListMarkup.delete(node);
+  const width = 600, height = 220, left = 44, right = 12, top = 16, bottom = 46;
+  const step = Math.max(1, Math.ceil(max / 4));
+  const limit = Math.max(step * 4, 4);
+  const plotW = width - left - right, plotH = height - top - bottom;
+  const x = i => left + (points.length === 1 ? plotW / 2 : i * plotW / (points.length - 1));
+  const y = v => top + plotH - v / limit * plotH;
+  const ticks = Array.from({length: 5}, (_, i) => i * limit / 4);
+  const every = Math.max(1, Math.ceil(points.length / 10));
+  const path = points.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.value).toFixed(1)).join(" ");
+  const area = path + " L" + x(points.length - 1).toFixed(1) + " " + y(0) + " L" + x(0).toFixed(1) + " " + y(0) + " Z";
+  const html = '<figure class="overview-line"><svg viewBox="0 0 ' + width + " " + height + '" role="img" aria-label="' +
+    escapeHtml(points.map(p => p.label + ": " + p.value).join(", ")) + '">' +
+    ticks.map(t => '<line class="line-grid" x1="' + left + '" x2="' + (width - right) + '" y1="' + y(t) + '" y2="' + y(t) + '"/>' +
+      '<text x="' + (left - 6) + '" y="' + (y(t) + 4) + '" text-anchor="end">' + Math.round(t) + "</text>").join("") +
+    '<line class="line-axis" x1="' + left + '" x2="' + left + '" y1="' + top + '" y2="' + y(0) + '"/>' +
+    '<line class="line-axis" x1="' + left + '" x2="' + (width - right) + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' +
+    '<path class="line-area" d="' + area + '"/><path class="line-path" d="' + path + '"/>' +
+    points.map((p, i) => '<circle class="line-point" r="4" cx="' + x(i) + '" cy="' + y(p.value) + '"><title>' +
+      escapeHtml(p.label + ": " + p.value) + "</title></circle>" +
+      (points.length <= 12 ? '<text class="line-value" x="' + x(i) + '" y="' + (y(p.value) - 9) + '" text-anchor="middle">' + p.value + "</text>" : "") +
+      (i % every === 0 || i === points.length - 1 ? '<text x="' + x(i) + '" y="' + (y(0) + 16) + '" text-anchor="middle">' + escapeHtml(p.label) + "</text>" : "")).join("") +
+    (options.xLabel ? '<text class="line-axis-title" x="' + (left + plotW / 2) + '" y="' + (height - 6) + '" text-anchor="middle">' + escapeHtml(options.xLabel) + "</text>" : "") +
+    (options.yLabel ? '<text class="line-axis-title" transform="rotate(-90)" x="' + -(top + plotH / 2) + '" y="11" text-anchor="middle">' + escapeHtml(options.yLabel) + "</text>" : "") +
+    "</svg></figure>";
+  if (node.innerHTML !== html) node.innerHTML = html;
 }
 
 function initOverviewCalendar() {
@@ -110,6 +150,9 @@ function initOverviewCalendar() {
   let records = [];
   let state = "loading";
   let preferenceKey = "";
+  let activityPage = 0;
+  const dateOnly = compact.dataset.calendarCompact === "date-only";
+  const activityPageSize = 8;
   const widgets = Array.from(document.querySelectorAll("[data-overview-widget]"));
   const customize = document.querySelector("[data-customize-overview]");
   const options = customize?.querySelector("[data-widget-options]");
@@ -166,6 +209,7 @@ function initOverviewCalendar() {
   }
 
   function open(date = selected) {
+    if (date !== selected) activityPage = 0;
     selected = date;
     compactDate = date;
     view = "Month";
@@ -212,25 +256,37 @@ function initOverviewCalendar() {
         }).join("") + "</div>";
     }
 
-    function activities(day = selected, limit = Infinity) {
+    function activities(day = selected, limit = Infinity, paged = false) {
       const items = byDay.get(day) || [];
       if (!items.length) {
         return '<p class="muted">' + (state === "loading" ? "Loading activities." :
           state === "error" ? "Activities could not be loaded. Refresh to retry." : "No activities for this date.") + "</p>";
       }
-      return items.slice(0, limit).map(record => {
+      let shown = items.slice(0, limit);
+      let pager = "";
+      if (paged) {
+        const pages = Math.max(1, Math.ceil(items.length / activityPageSize));
+        activityPage = Math.min(pages - 1, Math.max(0, activityPage));
+        shown = items.slice(activityPage * activityPageSize, (activityPage + 1) * activityPageSize);
+        if (pages > 1) pager = '<div class="calendar-activity-pager"><span>' + items.length + " activities · Page " + (activityPage + 1) + " of " + pages +
+          '</span><div class="row"><button type="button" class="btn btn-outline btn-sm" data-activity-page="-1"' + (activityPage === 0 ? " disabled" : "") +
+          '>Previous</button><button type="button" class="btn btn-outline btn-sm" data-activity-page="1"' + (activityPage === pages - 1 ? " disabled" : "") +
+          ">Next</button></div></div>";
+      }
+      return shown.map(record => {
         const text = '<strong>' + escapeHtml(record.title) + '</strong><small>' + escapeHtml(record.detail) + '</small>' +
           (record.status ? statusBadge(record.status) : '');
         if (!record.action) return '<div class="overview-record"><span>' + text + '</span></div>';
         return '<button class="overview-record" type="button" data-calendar-record="' + records.indexOf(record) + '"><span>' + text + '</span></button>';
-      }).join("");
+      }).join("") + pager;
     }
 
-    const compactHtml = header(compactDate, true) + grid(compactDate, false) +
+    const compactHtml = header(compactDate, true) + grid(compactDate, false) + (dateOnly ?
+      '<p class="compact-calendar-date">' + overviewDayFormat.format(overviewDate(compactDate)) + '</p>' :
       (state === "loading" ? '<p class="muted small">Loading activities…</p>' : state === "error" ? '<p class="muted small">Activities unavailable.</p>' : "") +
       (state === "ready" ? '<div class="compact-calendar-activities"><h3>' +
         overviewDayFormat.format(overviewDate(compactDate)) + '</h3>' + activities(compactDate, 3) + '</div>' : "") +
-      '<button type="button" class="btn btn-outline btn-sm calendar-open" data-calendar-open>Open full calendar</button>';
+      '<button type="button" class="btn btn-outline btn-sm calendar-open" data-calendar-open>Open full calendar</button>');
     const workspaceHtml = '<section class="card overview-panel"><div class="overview-panel-head"><div><h2 tabindex="-1">Calendar</h2>' +
       '<p class="muted small">Philippine time (Asia/Manila)</p></div><button type="button" class="btn btn-outline btn-sm" data-calendar-today>Today</button></div>' +
       '<div class="calendar-views" role="group" aria-label="Calendar view">' + ["Month", "Week"].map(mode =>
@@ -238,7 +294,7 @@ function initOverviewCalendar() {
       '<div class="calendar-workspace-grid"><div>' + header(selected, false) +
       grid(selected, view === "Week") +
       '</div><div class="calendar-activities"><h3>' + overviewDayFormat.format(overviewDate(selected)) + '</h3>' +
-      (state === "error" && byDay.size ? '<p class="muted small">Could not update activities. Showing last loaded data.</p>' : "") + activities() + '</div></div></section>';
+      (state === "error" && byDay.size ? '<p class="muted small">Could not update activities. Showing last loaded data.</p>' : "") + activities(selected, Infinity, true) + '</div></div></section>';
     if (compact.innerHTML !== compactHtml) compact.innerHTML = compactHtml;
     if (workspace.innerHTML !== workspaceHtml) workspace.innerHTML = workspaceHtml;
     if (focusIndex >= 0 && !focus.isConnected) focusRoot.querySelectorAll("button")[focusIndex]?.focus({preventScroll: true});
@@ -250,6 +306,12 @@ function initOverviewCalendar() {
     const data = button.dataset;
     const isCompact = event.currentTarget === compact;
     if ("calendarOpen" in data) return open(compactDate);
+    if (data.activityPage) {
+      activityPage += Number(data.activityPage);
+      render();
+      workspace.querySelector('[data-activity-page="' + data.activityPage + '"]:not(:disabled)')?.focus({preventScroll: true});
+      return;
+    }
     if (data.calendarDay && isCompact) {
       if (window.SYSTEM === "customer") return open(data.calendarDay);
       compactDate = data.calendarDay;
@@ -257,6 +319,7 @@ function initOverviewCalendar() {
       compact.querySelector('[data-calendar-day="' + compactDate + '"]')?.focus({preventScroll:true});
       return;
     }
+    const before = selected;
     if (data.calendarDay) selected = data.calendarDay;
     if ("calendarToday" in data) selected = today();
     if (data.calendarView) view = data.calendarView;
@@ -266,6 +329,7 @@ function initOverviewCalendar() {
       else selected = view === "Week" ? shiftOverviewDate(selected, 7 * step) : shiftOverviewDate(selected, 0, step);
     }
     if (data.calendarRecord) return records[Number(data.calendarRecord)]?.action?.();
+    if (selected !== before) activityPage = 0;
     render();
     if (data.calendarDay) workspace.querySelector('[data-calendar-day="' + selected + '"]')?.focus({preventScroll:true});
   }

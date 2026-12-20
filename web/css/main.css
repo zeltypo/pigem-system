@@ -6,9 +6,9 @@
 @import "./agent.css?v=queue-legend";
 @import "./navigation.css";
 @import "./customer.css";
-@import "./portal-layout.css?v=queue-legend";
+@import "./portal-layout.css?v=b1-1220";
 @import "./manager.css";
 @import "./agent-referrals.css";
 @import "./customer-notifications.css";
-@import "./admin.css?v=queue-legend";
-@import "./site-content.css?v=communications-1";
+@import "./admin.css?v=b1-1220";
+@import "./site-content.css?v=b1-1220";

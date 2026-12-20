@@ -34,17 +34,10 @@ function copyToClipboard(text) {
 }
 
 function confirmDashboardSignOut() {
-  if (dashCurrentUser?.role !== "customer") {
-    openConfirmPopup("Sign out?", "Are you sure you want to sign out?", "Sign Out",
-      function () { return signOutAndGoLogin("", true); }, true);
-    return;
-  }
-  openPopup(
-    '<div class="row between"><h2>Sign out?</h2><button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button></div>' +
-    '<p class="mt muted">You can sign in again to view your applications.</p>' +
-    '<div class="row mt" style="justify-content:flex-end"><button type="button" class="btn btn-red" onclick="signOutAndGoLogin(&quot;&quot;, true)">Sign Out</button></div>',
-    { closeOnBackdrop: true, closeOnEscape: true }
-  );
+  var customer = dashCurrentUser?.role === "customer";
+  openConfirmPopup("Log out?",
+    customer ? "You can sign in again any time to check your applications." : "Are you sure you want to log out?",
+    "Log out", function () { return signOutAndGoLogin("", true); }, true);
 }
 
 function startDashSecurityWatchers() {
@@ -480,7 +473,7 @@ function onNotificationItemClick(index, navigateOut, opener) {
     } else if (titleLow.indexOf("api") !== -1) {
       targetTab = role === "admin" ? "tab-apis" : "tab-overview";
     } else if (titleLow.indexOf("screening") !== -1) {
-      if (role === "admin") targetTab = "tab-ai";
+      if (role === "admin") targetTab = "tab-screening";
       else if (role === "manager") targetTab = "tab-app-all";
       else if (role === "agent") targetTab = "tab-queue";
       else targetTab = "tab-overview";
@@ -734,18 +727,6 @@ async function saveProfileChanges() {
   }
 }
 
-async function sendProfilePwOtp() {
-  if (!dashCurrentUser) return;
-  try {
-    var code = await dbStartPasswordReset(dashCurrentUser.email);
-    await apiSendOtpEmail(dashCurrentUser.email, code, "Password Change Verification");
-    document.getElementById("prof-pw-step2").classList.remove("hidden");
-    showMsg("prof-pw-msg", "info", "Verification code sent to your email. Please check your inbox or spam folder.");
-  } catch (err) {
-    showMsg("prof-pw-msg", "error", err.message);
-  }
-}
-
 async function confirmDirectProfilePassword() {
   if (!dashCurrentUser) return;
   const submit = document.getElementById("prof-pw-save");
@@ -798,40 +779,6 @@ async function confirmDirectProfilePassword() {
     }
   } finally {
     if (submit) submit.disabled = false;
-  }
-}
-
-async function confirmProfilePwOtp() {
-  if (!dashCurrentUser) return;
-  hideMsg("prof-pw-msg");
-  if (typeof clearFieldError === "function") {
-    clearFieldError("prof-pw-code");
-    clearFieldError("prof-pw-new");
-  }
-  var code = document.getElementById("prof-pw-code").value.trim();
-  var newPw = document.getElementById("prof-pw-new").value;
-  if (!code || code.length < 6) {
-    if (typeof setFieldError === "function") setFieldError("prof-pw-code", "Please enter the 6-digit verification code.");
-    return;
-  }
-  if (typeof isStrongPassword === "function" && !isStrongPassword(newPw)) {
-    if (typeof setFieldError === "function") setFieldError("prof-pw-new", "Password must be at least 8 characters with uppercase, lowercase, number, and special symbol.");
-    else showMsg("prof-pw-msg", "error", "Password must be at least 8 characters with uppercase, lowercase, number, and special symbol.");
-    return;
-  }
-  try {
-    await dbFinishPasswordReset(dashCurrentUser.email, code, newPw);
-    document.getElementById("prof-pw-step2").classList.add("hidden");
-    showMsg("prof-pw-msg", "ok", "Password updated!");
-  } catch (err) {
-    var msg = err.message || "Could not update password.";
-    if (typeof setFieldError === "function" && msg.toLowerCase().indexOf("code") !== -1) {
-      setFieldError("prof-pw-code", msg);
-    } else if (typeof setFieldError === "function" && msg.toLowerCase().indexOf("reuse") !== -1) {
-      setFieldError("prof-pw-new", msg);
-    } else {
-      showMsg("prof-pw-msg", "error", msg);
-    }
   }
 }
 
@@ -1125,20 +1072,13 @@ function renderReportTrend(box, records, mode, period) {
     const index = Number(mode === "yearly" ? key.slice(5, 7) : key.slice(8, 10)) - 1;
     if (index >= 0 && index < count) buckets[index]++;
   });
-  const max = Math.max(1, ...buckets);
-  const x = index => 22 + index * 556 / Math.max(1, count - 1);
-  const y = value => 98 - value * 80 / max;
-  const points = buckets.map((value, index) => x(index) + "," + y(value)).join(" ");
-  const labels = buckets.map((value, index) =>
-    '<li>' + (mode === "yearly" ? new Date(Date.UTC(2020, index, 1)).toLocaleString("en", {month: "short", timeZone: "UTC"}) : index + 1) +
-    ': ' + value + '</li>').join("");
-  box.innerHTML = '<h3>Applications received by ' + (mode === "yearly" ? "month" : "day") + '</h3>' +
-    '<svg viewBox="0 0 600 112" aria-hidden="true"><path d="M22 18V98H578" fill="none" stroke="currentColor" />' +
-    '<text x="0" y="22">' + max + '</text><text x="4" y="101">0</text>' +
-    '<polyline points="' + points + '" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke" />' +
-    '</svg><div class="row between small muted"><span>' + (mode === "yearly" ? "Jan" : "Day 1") +
-    '</span><span>' + (mode === "yearly" ? "Dec" : "Day " + count) + '</span></div>' +
-    '<details><summary>Show chart values</summary><ul>' + labels + '</ul></details>';
+  box.innerHTML = '<h3>Applications received by ' + (mode === "yearly" ? "month" : "day") + '</h3><div data-report-line></div>';
+  overviewLineChart(box.querySelector("[data-report-line]"), buckets.map((value, index) => ({
+    label: mode === "yearly" ? new Date(Date.UTC(2020, index, 1)).toLocaleString("en", {month: "short", timeZone: "UTC"}) : String(index + 1),
+    value
+  })), "No applications match this period and status.", {
+    xLabel: mode === "yearly" ? "Month" : "Day of month", yLabel: "Applications", showEmpty: true
+  });
 }
 
 function getLocalTodayIso() {

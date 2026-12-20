@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 from os import getenv
 from datetime import datetime, timezone
 import json
+import secrets
 import re
 from urllib.parse import quote, unquote
 from pathlib import Path
@@ -939,6 +940,59 @@ def worker_diagnostics(request: Request, response: Response):
         raise HTTPException(403, "Admin sign-in required.")
     response.headers["Cache-Control"] = "no-store"
     return site_content.rpc("pigem_worker_diagnostics")
+
+
+class TestEmailRequest(BaseModel):
+    to: str = Field(default="", max_length=254)
+    template: str = Field(max_length=30)
+    preview_only: bool = False
+
+
+def _test_email(template):
+    """Sample email for the Admin Gmail tester, built with the same text the real flows use."""
+    sample = {"reference": "PIGEM-20261220-0001", "first_name": "Juan",
+              "rejection_reason": "The ID photo is blurry. Please upload a clearer photo."}
+    if template == "code":
+        code = f"{secrets.randbelow(900000) + 100000}"
+        return {"subject": f"{code} is your PIGEM code", "code": code,
+                "message": "Use this code to verify your Gmail address on PIGEM.\n"
+                           "It expires in 10 minutes. Never share it with anyone."}
+    statuses = {"received": ("Pending Review", ""), "approved": ("Approved", ""),
+                "rejected_minor": ("Rejected", "minor"), "rejected_major": ("Rejected", "major")}
+    if template in statuses:
+        status, level = statuses[template]
+        title, message = communications.status_email(status, {**sample, "rejection_level": level})
+        return {"subject": "PIGEM - " + title, "message": message,
+                "button_label": "Open my PIGEM account", "button_url": communications.portal_url("login.html")}
+    if template == "offer":
+        return {"subject": "PIGEM - New internet offer",
+                "message": "Hello Juan,\nA new PIGEM internet offer is available in your area.\n"
+                           "Visit the PIGEM website to see the plans and apply.",
+                "button_label": "Visit PIGEM", "button_url": communications.portal_url("index.html")}
+    raise HTTPException(422, "Choose an email template.")
+
+
+@app.post("/api/admin/test-email")
+def admin_test_email(data: TestEmailRequest, request: Request):
+    """Admin-only: preview one sample email, or send it to a Gmail test address."""
+    if access.verified_actor(request.headers.get("authorization")).role != "admin":
+        raise HTTPException(403, "Admin sign-in required.")
+    email = _test_email(data.template)
+    title = email["subject"].removeprefix("PIGEM - ")
+    preview = {"subject": email["subject"], "message": email["message"],
+               "html": mailer.render_email(title, email["message"], email.get("button_label", ""),
+                                           email.get("button_url", ""), email.get("code", ""))}
+    if data.preview_only:
+        return preview
+    to = data.to.strip().lower()
+    if not mailer.is_Allowed_customer_gmail(to):
+        raise HTTPException(422, "Enter a @gmail.com address.")
+    result = mailer.send(to=to, subject=email["subject"], message=email["message"],
+                         button_label=email.get("button_label", ""), button_url=email.get("button_url", ""),
+                         code=email.get("code", ""))
+    return {**preview, "sent": result.get("sent") is True,
+            "reason": "" if result.get("sent") else (result.get("reason") or result.get("error") or
+                                                     ("Delivery result unknown." if result.get("delivery_unknown") else "Not sent."))}
 
 
 @app.get("/api/screen/session")

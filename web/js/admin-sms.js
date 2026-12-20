@@ -1,23 +1,31 @@
-document.addEventListener("DOMContentLoaded", () => {
+// Admin → APIs → Notifications → SMS (Textbee): summary cards, paged history, details.
+(function () {
   const panel = document.getElementById("sms-monitor");
+  if (!panel) return;
   const summary = panel.querySelector("[data-sms-summary]");
-  const activity = panel.querySelector("tbody");
+  const details = panel.querySelector("[data-sms-details]");
+  const history = panel.querySelector("[data-sms-history]");
+  const body = document.getElementById("sms-history-body");
+  const pager = document.getElementById("sms-history-pager");
   const result = panel.querySelector("[data-sms-result]");
-  const refresh = panel.querySelector("[data-sms-refresh]");
+  const pageSize = 10;
+  let page = 0;
+  let rows = [];
   const showTime = value => value ? contentTime(value) : "Unavailable";
   const statusLabel = value => value === "completed" ? "Completed by provider" : value || "Unknown";
 
-  async function run(button, action, value = "") {
-    button.disabled = true;
-    result.textContent = "Checking…";
+  async function request(action, value = "") {
     try {
-      return await securedContent("admin/sms", {action, value});
+      return action ? await securedContent("admin/sms", {action, value}) : await securedContent("admin/sms");
     } catch (error) {
-      result.textContent = error.message || "SMS service check unavailable.";
+      result.textContent = error.message || "SMS monitoring is unavailable.";
       return null;
-    } finally {
-      button.disabled = false;
     }
+  }
+
+  function card(label, value, tone, note) {
+    return '<div class="api-stat-card"><span>' + escapeHtml(label) + '</span><strong' + (tone ? ' class="tone-' + tone + '"' : '') + '>' +
+      escapeHtml(value) + '</strong>' + (note ? '<small>' + escapeHtml(note) + '</small>' : '') + '</div>';
   }
 
   function showLowBanner(used, limit) {
@@ -29,85 +37,105 @@ document.addEventListener("DOMContentLoaded", () => {
       (used >= limit ? " SMS is paused until tomorrow; emails still go out." : "");
   }
 
-  function render(data) {
-    const config = data.configuration || {};
-    const device = data.device || {};
-    showLowBanner(data.day ?? 0, config.daily_limit || 50);
-    const values = [
-      ["Provider", "Textbee"], ["Plan", "Free"],
-      ["Provider connection", !config.configured ? "Unconfigured" : data.checked_at ? "Checked" : "Unknown"],
-      ["SMS mode", config.mode || "Off"], ["Mobile recovery", config.recovery_enabled ? "Configured" : "Disabled"],
-      ["Last provider check", data.checked_at ? showTime(data.checked_at * 1000) : "Unknown"],
-      ["Gateway heartbeat", showTime(device.heartbeat)],
-      ["Heartbeat age", device.heartbeat ? Math.max(0, Math.floor((Date.now() - Date.parse(device.heartbeat)) / 60000)) + " min" : "Unknown"],
-      ["Gateway warning", device.reason?.replaceAll("_", " ") ||
-        (device.heartbeat && Date.now() - Date.parse(device.heartbeat) > 900000 ? "Heartbeat is stale" : "None reported")],
-      ["Connection reported", device.connection || "Unknown"], ["Battery", device.battery == null ? "Unknown" : device.battery + "%"],
-      ["Charging", device.charging == null ? "Unknown" : device.charging ? "Yes" : "No"],
-      ["SIM slot", device.sim_slot == null ? "Unknown" : device.sim_slot + 1],
-      ["Local attempts today", (data.day ?? 0) + " / " + config.daily_limit],
-      ["Local attempts this month", (data.month ?? 0) + " / " + config.monthly_limit],
-      ["Carrier SIM load", "Check on the registered phone"]
-    ];
-    summary.replaceChildren(...values.map(([label, value]) => {
-      const line = document.createElement("p");
-      line.textContent = label + ": " + value;
-      return line;
-    }));
-
-    activity.replaceChildren(...(data.activity || []).map(item => {
+  function renderHistory() {
+    const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    page = Math.max(0, Math.min(pages - 1, page));
+    body.replaceChildren(...rows.slice(page * pageSize, (page + 1) * pageSize).map(item => {
       const row = document.createElement("tr");
       for (const value of [item.kind, item.masked_recipient, showTime(item.timestamp), statusLabel(item.status), item.credits ?? "—"]) {
         row.insertCell().textContent = value || "—";
       }
+      const cell = row.insertCell();
       if (item.batch_id) {
         const track = document.createElement("button");
         track.type = "button";
         track.className = "btn btn-outline btn-sm";
         track.textContent = "Check status";
         track.onclick = async () => {
-          const checked = await run(track, "status", item.batch_id);
+          track.disabled = true;
+          const checked = await request("status", item.batch_id);
+          track.disabled = false;
           if (checked) {
+            item.status = checked.status;
             row.cells[3].textContent = statusLabel(checked.status);
             result.textContent = "Provider status updated.";
           }
         };
-        row.insertCell().append(track);
+        cell.append(track);
       } else {
-        row.insertCell().textContent = "—";
+        cell.textContent = "—";
       }
       return row;
     }));
-    const history = panel.querySelector("[data-sms-history]");
+    if (!rows.length) body.innerHTML = '<tr><td colspan="6" class="muted">No SMS sent yet.</td></tr>';
+    pager.querySelector("p").textContent = rows.length + " messages · Page " + (page + 1) + " of " + pages;
+    pager.querySelectorAll("[data-page-step]").forEach(button => {
+      const step = Number(button.dataset.pageStep);
+      button.disabled = step < 0 ? page === 0 : page === pages - 1;
+      button.onclick = () => { page += step; renderHistory(); };
+    });
+  }
+
+  function render(data) {
+    const config = data.configuration || {};
+    const device = data.device || {};
+    const daily = config.daily_limit || 50;
+    const monthly = config.monthly_limit || 300;
+    const day = data.day ?? 0;
+    const month = data.month ?? 0;
+    showLowBanner(day, daily);
+    const ageMin = device.heartbeat ? Math.max(0, Math.floor((Date.now() - Date.parse(device.heartbeat)) / 60000)) : null;
+    const fresh = ageMin != null && ageMin <= 15;
+    summary.innerHTML =
+      card("Today used", day + " / " + daily, day >= daily ? "red" : day >= Math.floor(daily * 4 / 5) ? "amber" : "green") +
+      card("Month used", month + " / " + monthly, month >= monthly ? "red" : month >= Math.floor(monthly * 4 / 5) ? "amber" : "green") +
+      card("Heartbeat", ageMin == null ? "Unknown" : fresh ? "Online" : "Offline", ageMin == null ? "" : fresh ? "green" : "red",
+        ageMin == null ? "No signal from the phone yet" : ageMin + " min ago") +
+      card("Battery", device.battery == null ? "Unknown" : device.battery + "%",
+        device.battery == null ? "" : device.battery < 20 ? "red" : device.battery < 40 ? "amber" : "green",
+        device.charging == null ? "" : device.charging ? "Charging" : "Not charging");
+
+    const values = [
+      ["Provider", "Textbee (free plan)"],
+      ["Provider connection", !config.configured ? "Not set up" : data.checked_at ? "Checked" : "Unknown"],
+      ["SMS mode", config.mode || "Off"], ["Mobile recovery", config.recovery_enabled ? "On" : "Off"],
+      ["Last provider check", data.checked_at ? showTime(data.checked_at * 1000) : "Unknown"],
+      ["Gateway warning", device.reason?.replaceAll("_", " ") || (device.heartbeat && !fresh ? "Heartbeat is stale" : "None reported")],
+      ["Connection reported", device.connection || "Unknown"],
+      ["SIM slot", device.sim_slot == null ? "Unknown" : device.sim_slot + 1],
+      ["Carrier SIM load", "Check on the registered phone"]
+    ];
+    details.innerHTML = '<dl class="api-details">' + values.map(([label, value]) =>
+      '<dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(String(value)) + '</dd>').join("") + '</dl>';
+
+    rows = data.activity || [];
+    renderHistory();
+
     history.replaceChildren();
     for (const [label, days] of [["7-day", 7], ["30-day", 30]]) {
-      const heading = document.createElement("h4");
+      const heading = document.createElement("h5");
       heading.textContent = label + " local activity";
       const list = document.createElement("ul");
       const first = new Date(Date.now() + 8 * 3600000 - (days - 1) * 86400000).toISOString().slice(0, 10);
-      const rows = (data.history || []).filter(row => row.day >= first);
-      for (const day of new Set(rows.map(row => row.day))) {
-        const entries = rows.filter(row => row.day === day);
-        const count = entries.reduce((sum, row) => sum + row.count, 0);
+      const recent = (data.history || []).filter(row => row.day >= first);
+      for (const date of new Set(recent.map(row => row.day))) {
+        const entries = recent.filter(row => row.day === date);
         const line = document.createElement("li");
-        const meter = document.createElement("meter");
-        meter.max = Math.max(count, config.daily_limit || 50);
-        meter.value = count;
-        line.append(day + " · " + entries.map(row => row.kind + " " + row.state + ": " + row.count).join(", ") + " ", meter);
+        line.textContent = date + " · " + entries.map(row => row.kind + " " + row.state + ": " + row.count).join(", ");
         list.append(line);
       }
-      if (!rows.length) list.textContent = "No local attempts recorded for this period.";
+      if (!recent.length) list.textContent = "No local attempts recorded for this period.";
       history.append(heading, list);
     }
-    result.textContent = "Local activity excludes messages sent outside PIGEM. Provider quota estimates are unavailable.";
+    result.textContent = "Counts include only messages sent by PIGEM.";
     const provider = data.provider_history;
     if (provider) {
-      const heading = document.createElement("h4");
+      const heading = document.createElement("h5");
       heading.textContent = "Provider outbound activity (last 30 days)";
       const list = document.createElement("ul");
-      for (const [day, states] of Object.entries(provider.days || {})) {
+      for (const [date, states] of Object.entries(provider.days || {})) {
         const item = document.createElement("li");
-        item.textContent = day + " · " + Object.entries(states).map(([state, count]) => state + ": " + count).join(", ");
+        item.textContent = date + " · " + Object.entries(states).map(([state, count]) => state + ": " + count).join(", ");
         list.append(item);
       }
       if (!list.childElementCount) list.textContent = "No outbound activity returned.";
@@ -117,21 +145,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (data.history_warning) result.textContent += " Provider history check: " + data.history_warning.replaceAll("_", " ") + ".";
   }
 
-  refresh.onclick = async () => {
-    const data = await run(refresh, "refresh");
+  // live = true asks Textbee directly; otherwise the saved status is shown.
+  window.refreshSmsMonitor = async function (live) {
+    const data = await request(live ? "refresh" : "");
     if (data) render(data);
+    return data;
   };
-  const cached = async () => {
-    try { render(await securedContent("admin/sms")); }
-    catch { result.textContent = "SMS monitoring is unavailable."; }
-  };
-  const tab = document.getElementById("tab-apis");
-  const showCached = new MutationObserver(() => {
-    if (!tab.classList.contains("hidden")) {
-      showCached.disconnect();
-      void cached();
-    }
-  });
-  if (tab.classList.contains("hidden")) showCached.observe(tab, {attributes: true, attributeFilter: ["class"]});
-  else void cached();
-});
+})();
