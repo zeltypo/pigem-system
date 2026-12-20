@@ -888,11 +888,11 @@ function attachPasswordRegexChecklist(inputEl) {
   box.innerHTML =
     '<div class="pw-regex-title">Remaining Password Requirements:</div>' +
     '<div class="pw-regex-grid">' +
-      '<span data-rule="length">&#9675; At least 8 characters</span>' +
-      '<span data-rule="upper">&#9675; 1 uppercase letter (A-Z)</span>' +
-      '<span data-rule="lower">&#9675; 1 lowercase letter (a-z)</span>' +
-      '<span data-rule="digit">&#9675; 1 number (0-9)</span>' +
-      '<span data-rule="special">&#9675; 1 special symbol (!@#$...)</span>' +
+      '<span data-rule="length"><span class="icon icon-circle" aria-hidden="true"></span> At least 8 characters</span>' +
+      '<span data-rule="upper"><span class="icon icon-circle" aria-hidden="true"></span> 1 uppercase letter (A-Z)</span>' +
+      '<span data-rule="lower"><span class="icon icon-circle" aria-hidden="true"></span> 1 lowercase letter (a-z)</span>' +
+      '<span data-rule="digit"><span class="icon icon-circle" aria-hidden="true"></span> 1 number (0-9)</span>' +
+      '<span data-rule="special"><span class="icon icon-circle" aria-hidden="true"></span> 1 special symbol (!@#$...)</span>' +
     '</div>';
 
   var targetParent = inputEl.closest(".pw-wrap") || inputEl;

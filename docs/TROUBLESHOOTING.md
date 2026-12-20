@@ -89,6 +89,52 @@ Vercel → Deployments → find the last deployment that worked → **⋯ → Pr
 
 ---
 
+## 7. Make a new worker secret
+
+Do this if the worker secret was shown to someone (for example in a screenshot or a shared chat).
+The same secret must be in **two places**: Vercel and the Supabase Vault.
+
+1. Make a new secret in PowerShell. It prints 64 letters and numbers:
+   ```powershell
+   $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ($b | ForEach-Object { $_.ToString('x2') }) -join ''
+   ```
+   Copy it into your private note.
+2. Vercel → pigem → Settings → Environment Variables → edit `SCREENING_WORKER_SECRET` → paste the new value → Save.
+3. Vercel → Deployments → latest Production → **⋯ → Redeploy**.
+4. Supabase → SQL Editor → run this ONE line with the new value, then delete the value from the editor:
+   ```sql
+   SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'pigem_worker_secret'), 'PASTE_THE_NEW_SECRET_HERE');
+   ```
+5. Run Step 0 with the new secret. Then check section 3: `status_code` should be 200, not 401.
+
+---
+
+## 8. Create a new Admin
+
+There is only **one** Admin. The Admin signs in with a username, and their Gmail is the "owner" login.
+
+**A. First Admin (or after a database reset)**
+1. Supabase → Authentication → Users → **Add user** → **Create new user**: the owner Gmail and a strong password, tick **Auto Confirm User**.
+2. Supabase → SQL Editor → run (use the same Gmail):
+   ```sql
+   SELECT public.pigem_generate_admin_code('owner@gmail.com');
+   ```
+   Copy the code it returns. It works for **15 minutes**.
+3. Open `https://pigem-seven.vercel.app/admin-login.html` → **First Admin setup**: enter the owner Gmail, its password, the code, an Admin username and the full name → **Activate Admin**.
+4. Sign in on the Admin login with the new username and the owner password.
+
+**B. Replace the Admin (the old Admin login is lost)**
+1. Supabase → SQL Editor → run this. The old Admin stays in the records (logs, offers) but can no longer sign in:
+   ```sql
+   UPDATE public.users SET role = 'manager', active = false, username = left(username, 26) || '_old' WHERE role = 'admin';
+   ```
+2. Do steps A1 to A4 for the new owner Gmail.
+
+**C. The Admin only forgot the password**
+Supabase → Authentication → Users → find the owner Gmail → **⋯ → Send password recovery** (or set a new password there). No SQL needed.
+
+---
+
 ## Keep your keys safe from now on
 
 Vercel hides secret values after saving. Whenever you create or change a key, also save it in a private note (or a password manager) on your phone. Never put keys in GitHub.

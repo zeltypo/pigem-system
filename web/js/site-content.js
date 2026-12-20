@@ -129,19 +129,60 @@ document.addEventListener("click", async event => {
   }
 });
 
-function renderSiteContent(data) {
+const NOTICE_TYPES = {
+  scheduled_maintenance: ["Scheduled maintenance", "is-maintenance"],
+  emergency_maintenance: ["Emergency maintenance", "is-maintenance"],
+  service_advisory: ["Service advisory", "is-advisory"],
+  general: ["Announcement", "is-general"]
+};
+
+// "Dec 20, 2026, 3:06 PM - 3:10 PM" (the date is shown once when start and end are on the same day).
+function noticeTimeRange(start, end) {
+  const day = value => new Intl.DateTimeFormat("en-PH", {timeZone: "Asia/Manila", dateStyle: "medium"}).format(new Date(value));
+  const time = value => new Intl.DateTimeFormat("en-PH", {timeZone: "Asia/Manila", timeStyle: "short"}).format(new Date(value));
+  return day(start) === day(end) ? day(start) + ", " + time(start) + " - " + time(end)
+    : contentTime(start) + " - " + contentTime(end);
+}
+
+function noticeHidden(id) {
+  try { return localStorage.getItem("pigem_hidden_notice_" + id) === "1"; } catch (error) { return false; }
+}
+
+function hideNotice(button) {
+  try { localStorage.setItem("pigem_hidden_notice_" + button.dataset.noticeId, "1"); } catch (error) {}
+  button.closest(".site-notice").remove();
   const notices = document.getElementById("site-announcements");
-  const announcements = (data.announcements || []).filter(item => item.content && item.content.title);
-  if (notices) {
-    notices.hidden = !announcements.length && !data.maintenance;
-    notices.innerHTML = notices.hidden ? "" : (data.maintenance ? '<p><strong>New application submissions are paused.</strong> You can still sign in and check existing applications.</p>' : '') +
-      announcements.map(({content, starts_at, ends_at}) =>
-        '<article><h2>' + escapeHtml(content.title) + '</h2><p>' + escapeHtml(content.description) + '</p>' +
-        '<p class="small">' + contentTime(starts_at) + ' to ' + contentTime(ends_at) + ' (Philippine time)</p>' +
-        (content.services ? '<p>Affected services: ' + escapeHtml(content.services) + '</p>' : '') +
-        (content.instructions ? '<p>' + escapeHtml(content.instructions) + '</p>' : '') + '</article>'
-      ).join("") + '<p class="small">PIGEM support: <a href="tel:+63464580908">(046) 458-0908</a></p>';
-  }
+  if (notices && !notices.querySelector(".site-notice")) notices.hidden = true;
+}
+
+// Public announcements: one card per announcement, colored by type, with a Hide button.
+// Pages without #site-announcements (the Apply form) show only the "submissions paused" note.
+function renderAnnouncements(data) {
+  const paused = document.getElementById("apply-maintenance-note");
+  if (paused) paused.hidden = !data.maintenance;
+  const notices = document.getElementById("site-announcements");
+  if (!notices) return;
+  const list = (data.announcements || []).filter(item => item.content && item.content.title && !noticeHidden(item.id));
+  notices.hidden = !list.length && !data.maintenance;
+  notices.innerHTML = (data.maintenance
+    ? '<p class="site-notice is-maintenance"><strong>New applications are paused during maintenance.</strong> You can still sign in and check your applications.</p>' : "") +
+    list.map(({id, content, starts_at, ends_at}) => {
+      const type = NOTICE_TYPES[content.type] || NOTICE_TYPES.general;
+      return '<article class="site-notice ' + type[1] + '"><div class="site-notice-body">' +
+        '<p class="site-notice-type">' + type[0] + '</p>' +
+        '<h2>' + escapeHtml(content.title) + '</h2>' +
+        '<p>' + escapeHtml(content.description) + '</p>' +
+        (content.services ? '<p><b>Affected:</b> ' + escapeHtml(content.services) + '</p>' : '') +
+        (content.instructions ? '<p>' + escapeHtml(content.instructions) + '</p>' : '') +
+        '<p class="site-notice-meta">' + noticeTimeRange(starts_at, ends_at) + ' (Philippine time) &middot; ' +
+        'Questions? Call <a href="tel:+63464580908">(046) 458-0908</a></p></div>' +
+        '<button type="button" class="site-notice-close" data-notice-id="' + Number(id) + '" onclick="hideNotice(this)" aria-label="Hide this announcement">' +
+        '<span class="icon icon-close" aria-hidden="true"></span></button></article>';
+    }).join("");
+}
+
+function renderSiteContent(data) {
+  renderAnnouncements(data);
   const promotions = document.getElementById("published-promotions");
   const promotionItems = (data.promotions || []).filter(item => item.content && item.content.title);
   if (promotions) {

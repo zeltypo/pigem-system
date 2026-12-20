@@ -91,8 +91,9 @@ class ScreeningWorker:
         correction_sides = ["front", "back"] if quality.get("duplicate_front_back") else sorted({d["side"] for d in defects})
         labels = {"name": "Name", "birth_date": "Birth date", "id_number": "ID number"}
         statuses = {"match": "match", "mismatch": "difference", "partial": "partial",
-                    "missing": "missing", "low_confidence": "low_confidence"}
+                    "missing": "missing", "low_confidence": "low_confidence", "not_on_id": "not_on_id"}
         compared = {item["key"]: item["status"] for item in result["comparisons"]}
+        notes = {item["key"]: item.get("note", "") for item in result["comparisons"]}
         return {
             "route": result.get("route", "good"),
             "triage": result.get("triage", "yellow"),
@@ -106,7 +107,8 @@ class ScreeningWorker:
             "targetFields": guidance.get("target_fields") or [],
             "queueSummary": guidance.get("queue_summary", ""),
             "finalRecommendation": guidance.get("final_recommendation", ""),
-            "fields": [{"key": key, "label": label, "status": statuses.get(compared.get(key), "unreadable")} for key, label in labels.items()],
+            "fields": [{"key": key, "label": label, "status": statuses.get(compared.get(key), "unreadable"),
+                        "note": notes.get(key, "")} for key, label in labels.items()],
             "unclearSides": [side for side, readable in (("Front", extraction.get("front_readable")), ("Back", not back or extraction.get("back_readable"))) if not readable],
             "unavailableSides": [],
             "failedReads": [],

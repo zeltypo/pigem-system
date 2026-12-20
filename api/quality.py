@@ -10,8 +10,12 @@ from typing import Any, Dict, List, Literal, Optional
 from PIL import Image, ImageFilter, ImageStat
 from pydantic import BaseModel, ValidationError
 
+import id_types
 import openai_client
+from comparison import FieldComparisonEngine
 from photos import PHOTO_ERRORS, decode_photo, jpeg_bytes
+
+_ID_MATCHER = FieldComparisonEngine()
 
 QUALITY_PROMPT = """\
 ROLE
@@ -31,6 +35,9 @@ showing an ID; loyalty or membership cards; objects, pets, rooms or scenery; a p
 
 INPUT
 - declared_id_type: the ID type the customer selected on the form.
+- id_type_profile: what this ID type normally shows on the front and back, and whether it prints a birth date
+  or an expiry date. Judge each photo against this layout: for example a Student or Company ID with no
+  birth date is normal and is not a reason for "unfixable".
 - application_field_checks: true/false checks on the form (name present, age 18+, ID number format...). They do not verify identity.
 - "Expected upload slot: FRONT" / "BACK": the photo after this label was uploaded in that slot.
 
@@ -59,7 +66,7 @@ RULES
 - Verdicts:
   good = upright, sharp, well lit, all printed text on this side readable as-is.
   fixable = all printed fields visible, but sideways/upside-down, tilted, dim or low contrast.
-  unfixable = name, birth date or ID number blurred, under glare, covered or cut off, or the photo is not an ID.
+  unfixable = name, birth date (when this ID type prints one) or ID number blurred, under glare, covered or cut off, or the photo is not an ID.
   Set quality_score below 20 when the photo is unusable.
 - clearly_unrelated and not_accepted_document both need: verdict=unfixable, is_id_document=false,
   accepted_id_type=false, side_matches_expected=false, issues=[not_an_id_card] only.
@@ -225,6 +232,7 @@ def _assess_application(photos, declared_id_type, form_quality):
               if isinstance(form_quality.get(key), bool)}
     parts = [{"text": json.dumps({
         "declared_id_type": declared_id_type or "Philippine Valid ID",
+        "id_type_profile": id_types.model_summary(_ID_MATCHER._classify_id_category(declared_id_type or "")[0]),
         "application_field_checks": checks,
     }, ensure_ascii=False)}]
     schema_fields = {
@@ -292,7 +300,7 @@ def _read_side_reviews(meta, photos, checks, model):
             "visual_subject": review.visual_subject,
             "side_matches_expected": review.side_matches_expected,
             "detected_side": review.detected_side,
-            "rotation_degrees": review.rotation_degrees if verdict == "fixable" else 0,
+            "rotation_degrees": review.rotation_degrees if verdict != "unfixable" else 0,
             "issues": list(review.issues),
             "customer_issue_summary": review.customer_issue_summary.strip(),
             "model": meta.get("model") or model,

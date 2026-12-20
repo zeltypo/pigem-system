@@ -19,6 +19,7 @@ function customerChannelSettings() {
     '<h3 class="preference-heading">Notification choices</h3>' +
     '<label class="check"><input type="checkbox" id="customer-email-updates"> Optional email updates</label>' +
     '<label class="check"><input type="checkbox" id="customer-sms-updates" disabled> Optional SMS updates</label>' +
+    '<label class="check"><input type="checkbox" id="customer-offers"> Send me PIGEM offers and promos</label>' +
     '<p class="small muted">Account security messages remain enabled.</p>' +
     '<button type="button" class="btn btn-primary" onclick="saveCustomerChannels()">Save preferences</button></section>';
 }
@@ -39,6 +40,7 @@ async function loadCustomerChannels() {
   try {
     const options = await securedContent("communication/preferences");
     document.getElementById("customer-email-updates").checked = options.email;
+    document.getElementById("customer-offers").checked = Boolean(options.offers);
     const sms = document.getElementById("customer-sms-updates");
     sms.checked = options.sms;
     sms.disabled = !options.phone || !window.PIGEM_CONFIG.SMS_UPDATES_ENABLED;
@@ -157,7 +159,8 @@ async function saveCustomerChannels() {
   const state = document.getElementById("customer-phone-state");
   try {
     await securedContent("communication/preferences", {email: document.getElementById("customer-email-updates").checked,
-      sms: document.getElementById("customer-sms-updates").checked});
+      sms: document.getElementById("customer-sms-updates").checked,
+      offers: document.getElementById("customer-offers").checked});
     await loadCustomerChannels();
     state.append(" Preferences saved.");
   } catch (error) {

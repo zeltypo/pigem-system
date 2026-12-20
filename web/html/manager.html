@@ -8,7 +8,7 @@
 
   <link rel="icon" type="image/png" href="/api/assets/black-logo-white-mode.png" />
 
-  <link rel="stylesheet" href="../css/main.css?v=b3-1220" />
+  <link rel="stylesheet" href="../css/main.css?v=fix-1220" />
 </head>
 <body class="portal-page">
 
@@ -303,7 +303,7 @@
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px">
           <div>
             <b><img data-img="icons/content.png" src="/api/assets/icons/content.png" alt="" class="icon-img" />Website content</b>
-            <p id="cms-lock-note" class="small" style="margin-top:4px; color:#b54708" hidden>&#128274; Publish an announcement first to unlock website editing.</p>
+            <p id="cms-lock-note" class="small cms-lock-note" hidden><span class="icon icon-lock" aria-hidden="true"></span> <span id="cms-lock-reason">Publish an announcement first to unlock website editing.</span></p>
             <p id="cms-draft-note" class="small muted" style="margin-top:4px">Saved drafts stay hidden from customers until you click Publish changes.</p>
           </div>
           <div id="cms-publish-controls" style="display:flex; gap:8px; flex-wrap:wrap">
@@ -753,10 +753,10 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=support-1220"></script>
+  <script src="../js/config.js?v=fix-1220"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
-  <script src="../js/db.js?v=b3-1220"></script>
+  <script src="../js/db.js?v=fix-1220"></script>
 
   <script src="../js/api.js?v=b3-1220"></script>
 
@@ -767,8 +767,8 @@ window.SYSTEM = "staff";
   <script src="../js/portal-overview.js?v=b2-1220"></script>
   <script src="../js/application-workspace.js?v=b2-1220"></script>
 
-  <script src="../js/manager.js?v=b2-1220"></script>
-  <script src="../js/site-content.js?v=b3-1220"></script>
+  <script src="../js/manager.js?v=fix-1220"></script>
+  <script src="../js/site-content.js?v=fix-1220"></script>
   <script src="../js/content-editor.js?v=b2-1220"></script>
 </body>
 </html>

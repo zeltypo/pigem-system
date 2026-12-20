@@ -31,3 +31,12 @@
   #tab-agent-registration-links form .field { min-width: 0 !important; flex-basis: 100%; }
   #tab-cms-preview iframe { height: 520px !important; }
 }
+
+/* Website content lock note above the section buttons. */
+.cms-lock-note { margin-top: 4px; color: #b54708; display: flex; gap: 6px; align-items: flex-start; }
+.cms-lock-note .icon { margin-top: 2px; }
+
+/* Referral links table: long link codes wrap, so the Approve button stays visible without scrolling. */
+#tab-agent-referral-links td code { word-break: break-all; }
+#tab-agent-referral-links td:nth-child(2) { min-width: 12rem; max-width: 18rem; }
+#tab-agent-referral-links td:last-child { white-space: nowrap; }

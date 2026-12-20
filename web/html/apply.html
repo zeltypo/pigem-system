@@ -10,7 +10,7 @@
 
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
-  <link rel="stylesheet" href="../css/main.css?v=b3-1220">
+  <link rel="stylesheet" href="../css/main.css?v=fix-1220">
 
   <script src="https://www.google.com/recaptcha/api.js" async defer></script>
 </head>
@@ -30,7 +30,7 @@
     </div>
     <p id="apply-phone-status" class="container small muted" role="status"></p>
   </header>
-  <section id="site-announcements" class="site-announcements notice" aria-label="Announcements" hidden></section>
+  <p id="apply-maintenance-note" class="notice warn apply-maintenance-note" role="status" hidden><strong>New applications are paused during maintenance.</strong> Keep this page open: your details and photos stay here, and you can submit when maintenance ends.</p>
 
   <main id="main-content" class="form-wrap">
     <div id="published-form-info"></div>
@@ -225,7 +225,7 @@
         </ul>
         <div class="id-sample-grid">
           <div style="border:2px solid #12b76a; border-radius:10px; padding:10px; background:#fff;">
-            <div style="font-size:12px; font-weight:700; color:#027a48; margin-bottom:6px;">&#10003; GOOD SAMPLE (CLEAR FRONT AND BACK)</div>
+            <div style="font-size:12px; font-weight:700; color:#027a48; margin-bottom:6px;"><span class="icon icon-check" aria-hidden="true"></span> GOOD SAMPLE (CLEAR FRONT AND BACK)</div>
             <svg viewBox="0 0 320 96" width="100%" height="84" style="display:block; background:#f8fafc; border-radius:6px; border:1px solid #d0d5dd;">
               <rect x="8" y="10" width="142" height="76" rx="6" fill="#ffffff" stroke="#12b76a" stroke-width="2"/>
               <rect x="16" y="22" width="34" height="42" rx="4" fill="#e2e8f0"/>
@@ -245,7 +245,7 @@
           </div>
 
           <div style="border:2px solid #f04438; border-radius:10px; padding:10px; background:#fff;">
-            <div style="font-size:12px; font-weight:700; color:#b42318; margin-bottom:6px;">&#10005; AVOID (BLURRY, GLARE, OR DUPLICATE)</div>
+            <div style="font-size:12px; font-weight:700; color:#b42318; margin-bottom:6px;"><span class="icon icon-close" aria-hidden="true"></span> AVOID (BLURRY, GLARE, OR DUPLICATE)</div>
             <svg viewBox="0 0 320 96" width="100%" height="84" style="display:block; background:#fef3f2; border-radius:6px; border:1px solid #fecdca;">
               <rect x="20" y="14" width="130" height="70" rx="6" fill="#ffffff" stroke="#f04438" stroke-width="2" stroke-dasharray="4 2"/>
               <rect x="30" y="26" width="30" height="36" rx="4" fill="#cbd5e1" opacity="0.4"/>
@@ -463,17 +463,17 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=support-1220"></script>
+  <script src="../js/config.js?v=fix-1220"></script>
 
   <script src="../js/secure-access.js?v=ownership-1"></script>
-  <script src="../js/db.js?v=b3-1220"></script>
+  <script src="../js/db.js?v=fix-1220"></script>
   <script src="../js/public-customer.js?v=1"></script>
 
   <script src="../js/api.js?v=b3-1220"></script>
 
   <script src="../js/phone-transfer.js?v=b3-1220"></script>
-  <script src="../js/apply.js?v=b3-1220"></script>
+  <script src="../js/apply.js?v=fix-1220"></script>
   <script src="../js/back-to-top.js" data-phone-only></script>
-  <script src="../js/site-content.js?v=b3-1220"></script>
+  <script src="../js/site-content.js?v=fix-1220"></script>
 </body>
 </html>

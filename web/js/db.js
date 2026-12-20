@@ -366,83 +366,6 @@ async function checkPageAccess(allowedRoles) {
   return null;
 }
 
-async function dbIsAccountActivated(email) {
-  var cleanEmail = String(email || "").trim().toLowerCase();
-  if (IS_DEMO_MODE) {
-    var u = findDemoUserByEmail(cleanEmail);
-    return Boolean(u && u.activated && (u.password || u.password_hash));
-  }
-  var res = await supabaseClient.from("users").select("activated,password_hash").eq("email", cleanEmail).maybeSingle();
-  return Boolean(res.data && res.data.activated && res.data.password_hash);
-}
-
-async function dbResendCustomerActivationCode(email) {
-  var cleanEmail = String(email || "").trim().toLowerCase();
-  if (!cleanEmail || (typeof isCustomerGmail === "function" && !isCustomerGmail(cleanEmail))) {
-    throw new Error("Please enter a valid @gmail.com email address.");
-  }
-  var newCode = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-  var fullName = "Valued Subscriber";
-  var username = "";
-  var refNo = "PENDING";
-  var planName = "Plan 1400";
-
-  if (IS_DEMO_MODE) {
-    var users = getDemoUsers();
-    var target = null;
-    for (var i = 0; i < users.length; i++) {
-      if (users[i].email === cleanEmail) {
-        target = users[i];
-        break;
-      }
-    }
-    if (!target) throw new Error("No customer account found for " + cleanEmail + ".");
-    if (target.activated && (target.password || target.password_hash)) {
-      throw new Error("This account is already activated. Please sign in on the Customer Login page.");
-    }
-    target.activated = false;
-    target.activation_code = newCode;
-    if (!target.username) target.username = await dbGenerateUniqueUsername(target.full_name, cleanEmail);
-    writeSaved("pigem_users", users);
-    fullName = target.full_name || fullName;
-    username = target.username || "";
-  } else if (supabaseClient) {
-    var existing = await supabaseClient.from("users").select("*").eq("email", cleanEmail).maybeSingle();
-    var appRes = await supabaseClient.from("applications").select("*").eq("email", cleanEmail).order("created_at", { ascending: false }).limit(1);
-    var latestApp = (appRes.data && appRes.data[0]) || null;
-    if (!existing.data && !latestApp) {
-      throw new Error("No customer application was found for " + cleanEmail + ".");
-    }
-    if (existing.data && existing.data.activated && existing.data.password_hash) {
-      throw new Error("This account is already activated. Please sign in on the Customer Login page.");
-    }
-    fullName = (existing.data && existing.data.full_name) || (latestApp && latestApp.full_name) || fullName;
-    username = (existing.data && existing.data.username) || (await dbGenerateUniqueUsername(fullName, cleanEmail));
-    if (latestApp) {
-      refNo = latestApp.reference_no || latestApp.ref_no || refNo;
-      planName = latestApp.plan_name || latestApp.plan || planName;
-    }
-    if (!existing.data || existing.data.role !== "customer" || existing.data.active === false) {
-      throw new Error("No pending customer account is available.");
-    }
-    if (newCode === existing.data.activation_code) newCode = newCode === "999999" ? "100000" : String(Number(newCode) + 1);
-    var updated = await supabaseClient.from("users").update({ activation_code: newCode })
-      .eq("id", existing.data.id).eq("role", "customer").eq("active", true)
-      .eq("activated", false).select("id").maybeSingle();
-    if (updated.error) throw new Error(updated.error.message);
-    if (!updated.data) throw new Error("This account has already been activated.");
-  }
-
-  return {
-    email: cleanEmail,
-    full_name: fullName,
-    username: username,
-    code: newCode,
-    ref_no: refNo,
-    plan_name: planName
-  };
-}
-
 async function dbCreateAgentAccount(fullName, email, password, username) {
   return await dbCreateUserAccount(fullName, email, password, "agent", username);
 }
@@ -841,7 +764,11 @@ async function dbListActivity() {
 
 async function dbListProfiles() {
   if (IS_DEMO_MODE) return getDemoUsers();
-  var res = await supabaseClient.from("users").select("*").order("created_at", { ascending: false });
+  // Only these columns are readable in the browser (see the GRANT on public.users).
+  var res = await supabaseClient.from("users")
+    .select("id,username,full_name,role,email,phone,active,activated,agree_offers,avatar_url,intro,created_at")
+    .order("created_at", { ascending: false });
+  if (res.error) throw new Error("Could not load accounts: " + res.error.message);
   return res.data || [];
 }
 
@@ -1659,30 +1586,9 @@ async function dbAdminUpdateStaffAccount(userId, changes) {
     }
     updates.role = changes.role;
   }
-  if (changes.new_password) {
-    if (typeof validatePasswordStrength === "function") {
-      var pwCheck = validatePasswordStrength(changes.new_password);
-      if (!pwCheck.valid) throw new Error(pwCheck.message);
-    }
-    var curUser = null;
-    if (!IS_DEMO_MODE && supabaseClient) {
-      var cuRes = await supabaseClient.from("users").select("*").eq("id", userId).maybeSingle();
-      curUser = cuRes.data || null;
-    } else {
-      var dl = getDemoUsers();
-      for (var k = 0; k < dl.length; k++) if (dl[k].id === userId) { curUser = dl[k]; break; }
-    }
-    var nextHash = await hashPassword(changes.new_password);
-    if (curUser) {
-      var reuse = checkPasswordHistoryReuse(curUser, nextHash);
-      if (reuse.reused) throw new Error(reuse.message);
-      updates.password_history = buildNextPasswordHistory(curUser);
-    }
-    updates.password_hash = nextHash;
-    updates.password_changed_at = new Date().toISOString();
-    updates.activation_code = null;
-  }
   var updated = await dbUpdateProfile(userId, updates);
+  // A new password goes through the server, which changes it in Supabase Auth.
+  if (changes.new_password) await dbAdminResetUserPassword(userId, changes.new_password);
   await dbAddActivity("staff_account_updated", (updates.username ? "@" + updates.username : userId) + " updated");
   return updated;
 }

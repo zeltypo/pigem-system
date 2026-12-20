@@ -69,15 +69,29 @@ class StaffPassword(BaseModel):
 @app.post("/api/account/staff-password")
 def reset_staff_password(data: StaffPassword, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
-    if actor.role != "admin":
-        raise HTTPException(403, "Admin sign-in required.")
+    if actor.role not in {"admin", "manager"}:
+        raise HTTPException(403, "Admin or Manager sign-in required.")
     if len(data.password.encode()) > 72:
         raise HTTPException(422, "Password is too long.")
+    if actor.role == "manager":
+        # A Manager may reset Agent passwords only.
+        target = access.service_json("GET", "/rest/v1/users", params={
+            "select": "id", "id": "eq." + data.profile_id, "role": "eq.agent", "limit": "1"})
+        if not target:
+            raise HTTPException(403, "A Manager can reset Agent passwords only.")
     auth_id = access.service_json("POST", "/rest/v1/rpc/pigem_staff_auth_id",
                                   json={"profile_key": data.profile_id})
     if not auth_id:
         raise HTTPException(404, "Staff account unavailable.")
-    access.service_json("PUT", f"/auth/v1/admin/users/{auth_id}", json={"password": data.password})
+    base, headers = access.service_settings()
+    try:
+        response = httpx.put(base + f"/auth/v1/admin/users/{auth_id}", headers=headers, timeout=12,
+                             json={"password": data.password})
+    except httpx.HTTPError:
+        raise HTTPException(503, "Supabase Auth could not be reached. Try again.") from None
+    if response.status_code >= 400:
+        print(f"auth update_password status={response.status_code} body={response.text[:300]}", flush=True)
+        raise HTTPException(422, "Supabase refused this password. Choose a longer, less common password.")
     return {"updated": True}
 
 
@@ -92,19 +106,54 @@ def create_staff(data: StaffAccount, request: Request):
         for check in (str.islower, str.isupper, str.isdigit, lambda char: not char.isalnum() and not char.isspace())
     ):
         raise HTTPException(422, "Enter a name and a strong staff password.")
+    if access.identity_for(data.username, "staff"):
+        raise HTTPException(409, "That username is already in use.")
+    # Staff sign in with a username, so their login email is a private placeholder.
     email = f"{uuid4().hex}@staff.pigem.invalid"
-    user = access.service_json("POST", "/auth/v1/admin/users", json={
-        "email": email, "password": data.password, "email_confirm": True,
-    })
+    user = _create_auth_user(email, data.password)
     try:
         return access.service_json("POST", "/rest/v1/rpc/pigem_bind_staff", json={
             "auth_user": user["id"], "staff_username": data.username,
             "staff_name": data.name.strip(), "staff_role": data.role,
         })
-    except HTTPException:
-        if not access.identity_for(data.username, "staff"):
-            raise
-        raise HTTPException(409, "That username is already in use.") from None
+    except HTTPException as error:
+        # Do not leave a login without a PIGEM account behind.
+        try:
+            access.service_json("DELETE", f"/auth/v1/admin/users/{user['id']}")
+        except HTTPException:
+            pass
+        if error.status_code == 409:
+            raise HTTPException(409, "That username is already in use.") from None
+        raise
+
+
+AUTH_MESSAGES = {
+    "weak_password": "Supabase refused this password as too weak or too common. Choose a longer, less common password.",
+    "email_address_invalid": "Supabase refused the staff login email. Tell the developer (see the Vercel log).",
+    "email_exists": "That login already exists. Try again.",
+    "over_request_rate_limit": "Too many accounts were created just now. Wait a minute and try again.",
+}
+
+
+def _create_auth_user(email, password):
+    """Create the Supabase Auth login and explain any refusal in plain words."""
+    base, headers = access.service_settings()
+    try:
+        response = httpx.post(base + "/auth/v1/admin/users", headers=headers, timeout=12,
+                              json={"email": email, "password": password, "email_confirm": True})
+    except httpx.HTTPError:
+        raise HTTPException(503, "Supabase Auth could not be reached. Try again.") from None
+    if response.status_code < 400:
+        return response.json()
+    try:
+        error = response.json()
+    except ValueError:
+        error = {}
+    code = str(error.get("error_code") or error.get("code") or "")
+    message = str(error.get("msg") or error.get("message") or "")[:300]
+    print(f"auth create_user status={response.status_code} code={code} message={message}", flush=True)
+    raise HTTPException(422, AUTH_MESSAGES.get(code) or ("Supabase Auth refused the account: " + message
+                                                         if message else "Supabase Auth refused the account."))
 
 
 class ReferralLinkRequest(BaseModel):
@@ -371,6 +420,7 @@ def submit_application(request: Request, data: ApplicationSubmission):
 
 class ActivationRequest(BaseModel):
     username: str = Field(pattern=r"^[A-Za-z0-9_.]{3,30}$")
+    agree_offers: bool = False
 
 
 class StaffRecoveryRequest(BaseModel):
@@ -397,6 +447,11 @@ def activate_customer(data: ActivationRequest, request: Request):
         raise HTTPException(409, "This Gmail address is already registered. Sign in instead.")
     # Connect every application that was submitted with this verified Gmail.
     attached = access.attach_applications(user["id"])
+    if data.agree_offers:
+        # The customer ticked "Send me PIGEM offers" on the Register page.
+        profile = access.actor_for_user(user)
+        access.service_json("PATCH", "/rest/v1/users", params={"id": "eq." + profile.profile_id},
+                            json={"agree_offers": True})
     return {"activated": True, "attached": attached}
 
 

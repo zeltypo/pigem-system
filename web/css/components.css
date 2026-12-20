@@ -78,3 +78,31 @@ input:invalid { border-color: var(--danger); }
 #cms-ann-editor-msg { margin-bottom: 8px; }
 .cms-ann-record { border-left: 3px solid var(--accent); padding-left: 12px; margin-bottom: 8px; }
 [data-theme="dark"] .validation-error { color: #fca5a5; }
+
+/* A button that looks like a text link (e.g. "Sign out" inside a sentence). */
+.link-button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+
+/* Icons: one SVG file per icon in css/icons/. To use a Flaticon icon instead,
+   save it over the file with the same name. Usage: <span class="icon icon-lock" aria-hidden="true"></span>
+   The icon takes the text color. */
+.icon { display: inline-block; flex: none; width: 1.05em; height: 1.05em; vertical-align: -0.17em; background-color: currentColor;
+  -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+.btn .icon { margin-right: 6px; }
+.icon-lock { -webkit-mask-image: url("icons/lock.svg"); mask-image: url("icons/lock.svg"); }
+.icon-close { -webkit-mask-image: url("icons/close.svg"); mask-image: url("icons/close.svg"); }
+.icon-check { -webkit-mask-image: url("icons/check.svg"); mask-image: url("icons/check.svg"); }
+.icon-circle { -webkit-mask-image: url("icons/circle.svg"); mask-image: url("icons/circle.svg"); }
+.icon-file { -webkit-mask-image: url("icons/file.svg"); mask-image: url("icons/file.svg"); }
+.icon-save { -webkit-mask-image: url("icons/save.svg"); mask-image: url("icons/save.svg"); }
+.icon-download { -webkit-mask-image: url("icons/download.svg"); mask-image: url("icons/download.svg"); }
+.icon-print { -webkit-mask-image: url("icons/print.svg"); mask-image: url("icons/print.svg"); }
+.icon-link { -webkit-mask-image: url("icons/link.svg"); mask-image: url("icons/link.svg"); }
+.icon-warning { -webkit-mask-image: url("icons/warning.svg"); mask-image: url("icons/warning.svg"); }
+.icon-info { -webkit-mask-image: url("icons/info.svg"); mask-image: url("icons/info.svg"); }
+.icon-tools { -webkit-mask-image: url("icons/tools.svg"); mask-image: url("icons/tools.svg"); }
+.icon-clipboard { -webkit-mask-image: url("icons/clipboard.svg"); mask-image: url("icons/clipboard.svg"); }
+.icon-paperclip { -webkit-mask-image: url("icons/paperclip.svg"); mask-image: url("icons/paperclip.svg"); }
+
+/* A small label that starts a group of tabs (e.g. "Provider review:"), on the same line as the tabs. */
+.ui-tab-group-label { align-self: center; padding: 0 4px 0 12px; margin-left: 4px; border-left: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 700; }

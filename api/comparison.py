@@ -5,6 +5,8 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 import unicodedata
 
+import id_types
+
 
 MONTH_MAP = {
     "JAN": "01", "JANUARY": "01", "ENE": "01", "ENERO": "01",
@@ -26,11 +28,11 @@ NAME_SUFFIXES = {"JR", "SR", "II", "III", "IV", "V"}
 _ID_FORMAT_RULES = {
     "national_id": (re.compile(r"^\d{16}$"), "PhilSys 16-digit PCN"),
     "driver_license": (re.compile(r"^[A-Z]\d{10}$"), "LTO 11-character License No."),
-    "umid": (re.compile(r"^(?:CRN)?\d{10,12}$"), "UMID/SSS 10â€“12 digit CRN"),
-    "sss_gsis": (re.compile(r"^\d{10,12}$"), "SSS/GSIS 10â€“12 digit No."),
+    "umid": (re.compile(r"^(?:CRN)?\d{10,12}$"), "UMID/SSS 10-12 digit CRN"),
+    "sss_gsis": (re.compile(r"^\d{10,12}$"), "SSS/GSIS 10-12 digit No."),
     "passport": (re.compile(r"^(?:[A-Z]\d{7}[A-Z]|[A-Z]{2}\d{7})$"), "Philippine Passport 9-character No."),
-    "prc": (re.compile(r"^\d{7,8}$"), "PRC 7â€“8 digit Registration No."),
-    "tin": (re.compile(r"^\d{9,14}$"), "BIR 9â€“12 digit TIN"),
+    "prc": (re.compile(r"^\d{7,8}$"), "PRC 7-8 digit Registration No."),
+    "tin": (re.compile(r"^\d{9,14}$"), "BIR 9-12 digit TIN"),
     "postal": (re.compile(r"^(?:PRN)?[A-Z0-9]{11,16}$"), "PHLPost Postal ID No."),
 }
 
@@ -232,8 +234,18 @@ class FieldComparisonEngine(BaseTextMatcher):
             "note": note,
         }
 
-    def _compare_birth_date(self, entered_dob: str, ext_dob: str, lines: list) -> dict:
+    def _compare_birth_date(self, entered_dob: str, ext_dob: str, lines: list, category: str = "") -> dict:
         clean_entered = (entered_dob or "").strip()
+        prints_birth_date = id_types.profile_for(category)["birth_date"]
+        not_on_id = {
+            "field": "Birth Date",
+            "key": "birth_date",
+            "entered": clean_entered,
+            "found_on_id": "Not printed on this ID type",
+            "status": "not_on_id",
+            "result": "not_on_id",
+            "note": "This ID type usually does not print a birth date. Check the age from the form.",
+        }
         ext_dob_dates = self._extract_dates(ext_dob) if ext_dob else set()
         if ext_dob and re.match(r"^\d{4}-\d{2}-\d{2}$", ext_dob):
             ext_dob_dates.add(ext_dob)
@@ -248,6 +260,9 @@ class FieldComparisonEngine(BaseTextMatcher):
                     "note": "Birth date matches the date printed on the ID.",
                 }
             dob_found = sorted(ext_dob_dates)[0]
+            if prints_birth_date == "no":
+                return {**not_on_id, "note": f"This ID type usually does not print a birth date. "
+                                             f"The date read ({dob_found}) may be a validity date. Check the age from the form."}
             return {
                 "field": "Birth Date",
                 "key": "birth_date",
@@ -275,7 +290,7 @@ class FieldComparisonEngine(BaseTextMatcher):
                 "status": "match",
                 "note": "Birth date matches the date printed on the ID.",
             }
-        if candidate_dates:
+        if candidate_dates and prints_birth_date != "no":
             dob_found = sorted(candidate_dates)[0]
             return {
                 "field": "Birth Date",
@@ -285,6 +300,8 @@ class FieldComparisonEngine(BaseTextMatcher):
                 "status": "mismatch",
                 "note": f"Entered birth date ({clean_entered}) differs from ID date ({dob_found}).",
             }
+        if prints_birth_date == "no":
+            return not_on_id
         return {
             "field": "Birth Date",
             "key": "birth_date",
@@ -444,7 +461,10 @@ class FieldComparisonEngine(BaseTextMatcher):
         elif mrz_msg:
             checksum_note = mrz_msg
 
-        dob_raw = str(ocr_payload.get("extracted_birth_date") or entered.get("birth_date") or "").strip()
+        # IDs that do not print a birth date (Student, Company): a date read from the card may be a
+        # validity date, so the age comes from the form only.
+        id_birth_date = ocr_payload.get("extracted_birth_date") if id_types.profile_for(decl_cat)["birth_date"] != "no" else ""
+        dob_raw = str(id_birth_date or entered.get("birth_date") or "").strip()
         dob_dates = self._extract_dates(dob_raw)
         if re.match(r"^\d{4}-\d{2}-\d{2}$", dob_raw):
             dob_dates.add(dob_raw)
@@ -459,7 +479,7 @@ class FieldComparisonEngine(BaseTextMatcher):
                 age_years = today.year - bdate.year - ((today.month, today.day) < (bdate.month, bdate.day))
                 if age_years < 18:
                     age_eligible = False
-                    age_note = f"Applicant is under 18 years old ({age_years} yrs) â€” ineligible for service contract."
+                    age_note = f"Applicant is under 18 years old ({age_years} yrs) - ineligible for service contract."
                 elif age_years > 110:
                     age_eligible = False
                     age_note = f"Implausible birth year detected ({iso_dob})."
@@ -497,10 +517,12 @@ class FieldComparisonEngine(BaseTextMatcher):
             except ValueError:
                 pass
 
-        if not ocr_payload.get("extracted_birth_date") and age_years is not None:
+        if not id_birth_date and age_years is not None:
             age_note = f"Age based on the entered birth date: {age_years} years. Confirm against the ID."
         if not ocr_payload.get("extracted_id_number") and checksum_valid:
             checksum_note = "The entered ID number matches the expected format; the ID itself is not verified."
+        if not exp_dates and id_types.profile_for(decl_cat)["expiry"] == "no":
+            expiry_note = "This ID type has no expiry date."
         if not ocr_payload.get("available"):
             expiry_note = "ID expiration could not be checked because the document could not be read."
 
@@ -577,7 +599,8 @@ class FieldComparisonEngine(BaseTextMatcher):
             results.append(self._compare_name(entered, ext_name, ext_first, ext_middle, ext_last))
 
         if (entered.get("birth_date") or "").strip():
-            results.append(self._compare_birth_date(entered["birth_date"], ext_dob, lines))
+            declared_category, _ = self._classify_id_category(entered_doc)
+            results.append(self._compare_birth_date(entered["birth_date"], ext_dob, lines, declared_category))
 
         if (entered.get("id_number") or "").strip():
             results.append(self._compare_id_number(entered.get("id_number") or "", ext_id, alt_ids))
@@ -588,7 +611,7 @@ class FieldComparisonEngine(BaseTextMatcher):
                      "id_number": bool(ext_id or alt_ids)}
         for result in results:
             key = result["key"]
-            if key not in extracted:
+            if key not in extracted or result["status"] == "not_on_id":
                 continue
             confidence = confidences.get(key)
             if extracted[key] and (key in unreadable or (

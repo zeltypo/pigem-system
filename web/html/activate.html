@@ -8,7 +8,7 @@
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
   <title>Customer Registration | Combined Facilities Support Services</title>
 
-  <link rel="stylesheet" href="../css/main.css?v=b3-1220">
+  <link rel="stylesheet" href="../css/main.css?v=fix-1220">
 </head>
 <body class="gray-bg">
 
@@ -59,6 +59,10 @@
           <label for="act-pass2">Confirm Password <span class="req-mark">*</span></label>
           <input id="act-pass2" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat password">
         </div>
+        <label class="check mt">
+          <input id="act-offers" type="checkbox">
+          <span>Send me PIGEM offers and promos by Gmail (optional). You can turn this off in Settings.</span>
+        </label>
         <button type="submit" class="btn btn-primary btn-full mt-big">Register Account</button>
       </form>
     </div>
@@ -71,9 +75,9 @@ window.SYSTEM = "customer";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=support-1220"></script>
+  <script src="../js/config.js?v=fix-1220"></script>
   <script src="../js/secure-access.js?v=ownership-1"></script>
-  <script src="../js/db.js?v=b3-1220"></script>
+  <script src="../js/db.js?v=fix-1220"></script>
   <script src="../js/api.js?v=b3-1220"></script>
   <script>
     function showActivationStatus(title, message) {
@@ -96,7 +100,11 @@ window.SYSTEM = "customer";
         if (error) throw error;
         button.textContent = "Code sent";
       } catch (error) {
-        setFieldError("act-code", "Could not send the code. Try again.");
+        // Supabase sends codes only to a Gmail that already applied (no new logins here).
+        const noApplication = /signups? not allowed|otp_disabled|user not found/i.test((error && (error.message || error.code)) || "");
+        setFieldError(noApplication ? "act-email" : "act-code", noApplication
+          ? "We found no application with this Gmail. Apply first, then register with the same Gmail."
+          : "Could not send the code. Try again.");
         button.disabled = false;
       }
     });
@@ -153,7 +161,7 @@ window.SYSTEM = "customer";
           method: "POST", headers: {
             "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token
           },
-          body: JSON.stringify({username})
+          body: JSON.stringify({username, agree_offers: document.getElementById("act-offers").checked})
         });
         if (activatedUser) {
           document.getElementById("activate-form").reset();

@@ -31,14 +31,36 @@ def service_json(method, route, *, headers_extra=None, **kwargs):
     headers.update(headers_extra or {})
     try:
         response = httpx.request(method, base + route, headers=headers, timeout=12, **kwargs)
-        if response.status_code in (409, 503):
-            error = response.json()
-            if error.get("code") in {"PT409", "PT503"}:
-                raise HTTPException(response.status_code, error["message"])
-        response.raise_for_status()
-        return response.json() if response.content else None
-    except (httpx.HTTPError, ValueError):
+    except httpx.HTTPError:
+        print(f"supabase route={route.split('?')[0]} error=unreachable", flush=True)
         raise HTTPException(503, "Secure data service unavailable.") from None
+    if response.status_code >= 400:
+        raise _upstream_error(route, response)
+    try:
+        return response.json() if response.content else None
+    except ValueError:
+        raise HTTPException(503, "Secure data service unavailable.") from None
+
+
+def _upstream_error(route, response):
+    """Log the real Supabase error (never the keys) and turn it into a clear message."""
+    try:
+        error = response.json()
+    except ValueError:
+        error = {}
+    if not isinstance(error, dict):
+        error = {}
+    code = str(error.get("code") or error.get("error_code") or "")
+    message = str(error.get("message") or error.get("msg") or error.get("error_description") or "")[:300]
+    print(f"supabase route={route.split('?')[0]} status={response.status_code} code={code} message={message}", flush=True)
+    if code in {"PT409", "PT503"}:
+        return HTTPException(int(code[2:]), message)
+    # P0001 = a RAISE EXCEPTION written in our own SQL, so the text is safe to show.
+    if code == "P0001" and message:
+        return HTTPException(409, message)
+    if code == "23505":
+        return HTTPException(409, "That record already exists.")
+    return HTTPException(503, "Secure data service unavailable.")
 
 
 @dataclass(frozen=True)

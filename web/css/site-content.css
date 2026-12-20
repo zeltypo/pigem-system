@@ -1,6 +1,18 @@
-.site-announcements { max-width: 70rem; margin: 12px auto; }
-.site-announcements article + article { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
-.site-announcements h2 { font-size: 1rem; }
+/* Public announcements: one card each, the left border color shows the type. */
+.site-announcements { max-width: 70rem; margin: 12px auto; padding: 0 16px; display: grid; gap: 10px; }
+.site-notice { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-left: 5px solid #2563eb; border-radius: 10px; }
+.site-notice.is-maintenance { border-left-color: #dc2626; }
+.site-notice.is-advisory { border-left-color: #d97706; }
+.site-notice-body { flex: 1; min-width: 0; }
+.site-notice-body p { margin: 2px 0; }
+.site-notice-type { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.site-notice.is-maintenance .site-notice-type { color: #b42318; }
+.site-notice.is-advisory .site-notice-type { color: #b54708; }
+.site-notice h2 { margin: 2px 0 4px; font-size: 1.05rem; }
+.site-notice-meta { font-size: 13px; color: var(--muted); }
+.site-notice-close { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.site-notice-close:hover { background: var(--bg-soft); color: var(--text); }
+.apply-maintenance-note { max-width: 70rem; margin: 12px auto; }
 .content-editor-grid, .published-promotions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: 12px; }
 .published-promotions > h2 { grid-column: 1 / -1; }
 .published-promotions img { max-width: 100%; height: auto; }

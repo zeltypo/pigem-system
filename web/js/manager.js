@@ -1844,16 +1844,19 @@ async function confirmPublishOffers() {
   var ids = Array.from(offersDraftSelection);
   if (!ids.length) return;
   var customers = 0;
+  var total = 0;
   try {
     var res = await securedContent("offers/count");
     customers = (res && res.customers) || 0;
+    total = (res && res.total) || 0;
   } catch (e) {
     showAlert("Could not count customers", escapeHtml(e.message || "Please try again."), "bad");
     return;
   }
   var what = ids.length === 1 ? "the offer" : "these " + ids.length + " offers";
   openConfirmPopup("Publish " + (ids.length === 1 ? "offer" : ids.length + " offers") + "?",
-    "This will send " + what + " to all " + customers + " customer account" + (customers === 1 ? "" : "s") + " by Gmail. Continue?",
+    "This will send " + what + " by Gmail and in the dashboard to " + customers + " of " + total +
+      " customer" + (total === 1 ? "" : "s") + " (only customers who turned on \"Send me PIGEM offers\"). Continue?",
     "Publish", async function () {
       try {
         await securedContent("offers/publish", { ids: ids });
@@ -2225,12 +2228,26 @@ async function loadCmsState() {
   try {
     var state = await securedContent("content/website");
     cmsUnlocked = Boolean(state && state.unlocked);
+    // The lock note names the last announcement that ended.
+    if (!cmsUnlocked && !cmsAnnouncements.length) {
+      var records = await securedContent("content/manage");
+      cmsAnnouncements = (records && records.announcements) || [];
+    }
   } catch (e) {
     cmsUnlocked = false;
   }
   cmsStateLoaded = true;
   updateAllCmsLockIndicators();
   if (!cmsUnlocked && CMS_LOCKABLE_TABS.indexOf(activeMgrTab) !== -1) showTab("cms-announcements");
+}
+
+// Explains the lock in plain words, e.g. "The last announcement ended Dec 20, 3:10 PM."
+function cmsLockReason() {
+  var ended = (cmsAnnouncements || []).filter(function (a) { return a.state === "ended"; })
+    .sort(function (a, b) { return String(b.ends_at).localeCompare(String(a.ends_at)); })[0];
+  return "Website editing is locked because no announcement is active." +
+    (ended ? " The last one ended " + formatDate(ended.ends_at) + "." : "") +
+    " Publish an announcement to unlock it.";
 }
 
 function isCmsTabLocked(tab) {
@@ -2251,7 +2268,7 @@ function updateAllCmsLockIndicators() {
       btn.setAttribute("aria-disabled", locked ? "true" : "false");
       btn.title = locked ? CMS_LOCK_TEXT : "";
       if (locked && !lock) {
-        btn.insertAdjacentHTML("beforeend", '<span class="cms-lock-indicator" aria-hidden="true">&#128274;</span>');
+        btn.insertAdjacentHTML("beforeend", '<span class="cms-lock-indicator icon icon-lock" aria-hidden="true"></span>');
       } else if (!locked && lock) {
         lock.remove();
       }
@@ -2259,6 +2276,8 @@ function updateAllCmsLockIndicators() {
   });
   var note = document.getElementById("cms-lock-note");
   if (note) note.hidden = cmsUnlocked;
+  var reason = document.getElementById("cms-lock-reason");
+  if (reason) reason.textContent = cmsLockReason();
   var publishBtn = document.getElementById("cms-publish-btn");
   if (publishBtn) publishBtn.disabled = !cmsUnlocked;
 }
@@ -2367,7 +2386,6 @@ function renderCmsAnnouncementsList() {
     if (a.state === "draft") {
       actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="openCmsAnnouncementEditor(' + a.id + ')">Edit</button>');
       actions.push('<button type="button" class="btn btn-primary btn-sm" onclick="cmsAnnouncementAction(\'publish\', ' + a.id + ')">Publish</button>');
-      actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'schedule\', ' + a.id + ')">Schedule</button>');
     }
     if (a.state === "published" || a.state === "scheduled") {
       actions.push('<button type="button" class="btn btn-outline btn-sm" onclick="cmsAnnouncementAction(\'end\', ' + a.id + ')">End</button>');
@@ -2459,8 +2477,7 @@ async function saveCmsAnnouncementDraft(id) {
 
 function cmsAnnouncementAction(action, id) {
   var labels = {
-    publish: ["Publish this announcement?", "It shows on the website now and unlocks website editing.", "Publish"],
-    schedule: ["Schedule this announcement?", "It shows on the website at its start time and unlocks website editing.", "Schedule"],
+    publish: ["Publish this announcement?", "It shows on the website from its start time until its end time. Website editing unlocks right away.", "Publish"],
     end: ["End this announcement?", "It is removed from the website. Website editing locks again if no other announcement is active.", "End"],
     archive: ["Archive this announcement?", "It moves to the archive.", "Archive"]
   };

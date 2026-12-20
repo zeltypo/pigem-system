@@ -1,12 +1,47 @@
 var signedInApplicant = false;
+var signedInEmail = "";
+// A signed-in customer always applies with their own account Gmail.
 async function checkSignedInApplicant() {
   const profile = await validatedPublicCustomer();
   signedInApplicant = Boolean(profile);
   if (!signedInApplicant) return;
+  const { data } = await supabaseClient.auth.getUser();
+  signedInEmail = String((data && data.user && data.user.email) || profile.email || "").toLowerCase();
   document.getElementById("btn-send-otp").hidden = true;
   document.getElementById("apply-contact-instruction").textContent = "Enter your contact details for this application.";
+  const status = document.getElementById("email-otp-inline-status");
+  status.style.display = "block";
+  status.innerHTML = "You are applying as <b>" + escapeHtml(signedInEmail) + "</b>. Not you? " +
+    '<button type="button" class="link-button" onclick="signOutApplicant()">Sign out</button>';
+  useSignedInEmail();
+}
+
+function useSignedInEmail() {
+  if (!signedInApplicant) return;
   const email = document.getElementById("email");
-  if (signedInApplicant && profile.email && !email.value) email.value = profile.email;
+  email.value = signedInEmail;
+  email.readOnly = true;
+}
+
+async function signOutApplicant() {
+  saveApplyDraftState();
+  await supabaseClient.auth.signOut({ scope: "local" }).catch(function () {});
+  window.location.reload();
+}
+
+// A verified Gmail counts only when this device is signed in with that Gmail.
+// A phone that continued the form from a computer must verify again.
+async function confirmVerifiedGmailOnThisDevice() {
+  if (signedInApplicant || !isContactOtpVerified) return;
+  const result = await supabaseClient.auth.getUser().catch(function () { return { data: {} }; });
+  const sessionEmail = String((result.data && result.data.user && result.data.user.email) || "").toLowerCase();
+  if (sessionEmail && sessionEmail === verifiedEmailAddress) return;
+  isContactOtpVerified = false;
+  verifiedEmailAddress = "";
+  const status = document.getElementById("email-otp-inline-status");
+  status.style.display = "block";
+  status.textContent = "Verify your Gmail on this device: select Send code and enter the 6-digit code.";
+  updateContactOtpButton(document.getElementById("email").value.trim().toLowerCase());
 }
 
 var currentPanel = 0;
@@ -218,7 +253,9 @@ async function initApplyPage() {
     restoreApplyDraftState(Boolean(urlPlan));
     await restoreApplicationHandoffPhotos();
   }
+  useSignedInEmail();
   updateContactOtpButton(document.getElementById("email").value.trim().toLowerCase());
+  await confirmVerifiedGmailOnThisDevice();
   // The security check comes first, before the slower content sync.
   if (!desktopWatch) showApplyCaptcha();
   guardApplicationNavigation();
@@ -1662,7 +1699,7 @@ function advanceLoadingStep(stepNum) {
     if (!el) continue;
     if (i < stepNum) {
       el.className = "reg-step-item done";
-      el.querySelector(".reg-step-icon").innerHTML = "&#10003;";
+      el.querySelector(".reg-step-icon").innerHTML = '<span class="icon icon-check" aria-hidden="true"></span>';
     } else if (i === stepNum) {
       el.className = "reg-step-item active";
       el.querySelector(".reg-step-icon").textContent = String(i);
@@ -1713,7 +1750,8 @@ function resetApplyWizardToStep1() {
     otpBtn.disabled = false;
   }
   var otpSt = document.getElementById("email-otp-inline-status");
-  if (otpSt) otpSt.style.display = "none";
+  if (otpSt && !signedInApplicant) otpSt.style.display = "none";
+  useSignedInEmail();
   var warnBox = document.getElementById("id-screen-warn");
   if (warnBox) warnBox.hidden = true;
   var fpBox = document.getElementById("id-front-preview-box");

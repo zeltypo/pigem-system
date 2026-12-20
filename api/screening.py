@@ -12,6 +12,7 @@ import extraction
 import openai_client
 import enhancement
 import quality
+import id_types
 
 RECOMMENDATION_PROMPT = """\
 ROLE
@@ -28,6 +29,8 @@ INPUT
   "manual_review" = the Agent must check something; "needs_correction" = a confirmed photo problem,
   the customer will be asked to replace the photo.
 - declared_id_type: the ID type the customer selected on the form.
+- id_type_profile: what this ID type normally shows. prints_birth_date: yes / usually / no;
+  has_expiry_date: yes / sometimes / no; front_usually_shows / back_usually_shows.
 - back_uploaded: whether a back photo was uploaded.
 - photos.front / photos.back: what the photo check saw. shows = what the photo shows; accepted_id_type;
   needs_enhancement; verdict (good / fixable / unfixable); issues; detected_side; confirmed_defect.
@@ -40,7 +43,8 @@ INPUT
 - id_details_read: false when the details on the ID were not read.
 - document_type_matches_selected: false when the ID read is a different type; detected_document_type names it.
 - field_comparisons: Full Name, Birth Date and ID Number on the form vs the ID. Status: match, mismatch,
-  partial, missing, low_confidence, unverified (not compared), unreadable.
+  partial, missing, low_confidence, unverified (not compared), unreadable,
+  not_on_id (this ID type does not print that field; this is normal, not a problem).
 - checks: age_eligible (18 or older), is_expired, id_format_valid, mrz_valid.
 - target_fields: the form fields or photos the rules point to.
 
@@ -57,6 +61,9 @@ TASK
      (for example an expired ID or a field that does not match). Otherwise "".
 
 RULES
+- Judge the ID by its own type (id_type_profile). A field the ID type does not print (status not_on_id,
+  or a Student or Company ID without a birth date or expiry) is normal: never call it missing or a problem.
+  Tell the Agent what to check instead (for example: check the age from the form).
 - Use only facts in the input. Never invent details, reasons, names, numbers, dates or deadlines.
 - Never say or suggest the ID is fake, forged, tampered or fraudulent. Never judge authenticity.
 - Never say the application or the internet service is approved or rejected. The Agent and provider decide.
@@ -87,6 +94,15 @@ EXAMPLES
    Output: {"queue_summary": "Name, birth date and ID number match the uploaded passport.",
    "findings": ["Full Name, Birth Date and ID Number match the ID.", "The applicant is 18 or older and the ID is not expired."],
    "final_recommendation": "Look at the original ID photo to confirm the details, then continue to encoding.",
+   "suggested_polite_remark": ""}
+4. Input: {"route": "approve", "declared_id_type": "Student ID (Top 228 Universities and Colleges)",
+   "id_type_profile": {"prints_birth_date": "no", "has_expiry_date": "sometimes"},
+   "photos": {"front": {"shows": "the front of a university student ID", "verdict": "good"}},
+   "field_comparisons": [{"field": "Full Name", "status": "match"}, {"field": "Birth Date", "status": "not_on_id"},
+   {"field": "ID Number", "status": "match"}], "checks": {"age_eligible": true, "is_expired": false}}
+   Output: {"queue_summary": "Name and student number match the Student ID.",
+   "findings": ["Full Name and ID Number match the Student ID.", "Student IDs do not print a birth date, so the age comes from the form."],
+   "final_recommendation": "Confirm the school name and the current school year or validation sticker on the original photo, then continue to encoding.",
    "suggested_polite_remark": ""}
 
 OUTPUT
@@ -161,7 +177,9 @@ class OpenAIScreeningService:
 
         core_keys = ("name", "birth_date", "id_number")
         core_mismatches = [c for c in comparisons if c.get("key") in core_keys and c.get("status") == "mismatch"]
-        all_core_matched = all(any(c.get("key") == key and c.get("status") == "match" for c in comparisons) for key in core_keys)
+        # "not_on_id" = this ID type does not print the field (e.g. no birth date on a Student ID): that is fine.
+        all_core_matched = all(any(c.get("key") == key and c.get("status") in ("match", "not_on_id") for c in comparisons)
+                               for key in core_keys)
         doc_type_mismatch = any(
             c.get("key") in ("document_type", "id_type") and c.get("status") == "mismatch"
             for c in comparisons
@@ -337,6 +355,8 @@ class OpenAIScreeningService:
         return {
             "route": rules["recommendation"],
             "declared_id_type": quality_report.get("declared_id_type", ""),
+            "id_type_profile": id_types.model_summary(
+                _matcher._classify_id_category(quality_report.get("declared_id_type", ""))[0]),
             "back_uploaded": bool(quality_report.get("back")),
             "photos": photos,
             "duplicate_front_back": bool(quality_report.get("duplicate_front_back")),
@@ -673,7 +693,9 @@ def run_conditional_screening_pipeline(
 
     for side, image in (("front", front_bytes), ("back", back_bytes)):
         review = quality_report.get(side)
-        if not image or not review or review["verdict"] != "fixable" or review.get("is_id_document") is not True:
+        # Every readable ID photo is straightened, cropped and turned upright before reading,
+        # not only the ones marked "fixable". The original is kept when no card is found.
+        if not image or not review or review["verdict"] == "unfixable" or review.get("is_id_document") is not True:
             continue
         reading_copy, preparation[side] = enhancement.prepare_photo(
             image, review.get("rotation_degrees", 0), side=side

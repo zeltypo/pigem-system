@@ -36,8 +36,8 @@ def list_offers(request: Request, state: str = "draft"):
 def count_customers(request: Request):
     """How many customers would receive an offer (used in the confirmation text)."""
     staff(request)
-    rows = table("users", select="id", role="eq.customer", active="eq.true", agree_offers="eq.true")
-    return {"customers": len(rows or [])}
+    rows = table("users", select="agree_offers", role="eq.customer", active="eq.true") or []
+    return {"customers": sum(1 for row in rows if row.get("agree_offers")), "total": len(rows)}
 
 
 @router.post("")

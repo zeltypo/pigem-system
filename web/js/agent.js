@@ -389,12 +389,8 @@ function showTab(branch) {
   var pills = document.querySelectorAll("[data-pill]");
   for (var p = 0; p < pills.length; p++) {
     var isMatch = pills[p].getAttribute("data-pill") === branch;
-    if (pills[p].classList.contains("sub-nav-btn")) {
-      pills[p].classList.toggle("active", isMatch);
-    } else {
-      pills[p].classList.toggle("btn-red", isMatch);
-      pills[p].classList.toggle("btn-outline", !isMatch);
-    }
+    // The tab style comes from aria-selected in components.css.
+    if (pills[p].classList.contains("sub-nav-btn")) pills[p].classList.toggle("active", isMatch);
     pills[p].setAttribute("aria-selected", isMatch ? "true" : "false");
   }
 
@@ -716,7 +712,7 @@ function renderAgentCards() {
     var control = "";
     var isEncodingBranch = activeBranch === "encoding";
     var encodingAssistBtn = isEncodingBranch
-      ? '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openEncodingPreparation(this.dataset.id)" title="Open encoding preparation workspace">🛠️ Encoding Prep</button>'
+      ? '<button type="button" class="btn btn-outline btn-sm" data-id="' + id + '" onclick="openEncodingPreparation(this.dataset.id)" title="Open encoding preparation workspace"><span class="icon icon-tools" aria-hidden="true"></span>Encoding Prep</button>'
       : "";
     if (running) {
       control = '<span class="badge workflow-badge workflow-gray" role="status" style="display:inline-flex; align-items:center; gap:6px; padding:6px 10px">' +
@@ -1070,6 +1066,7 @@ function describeAgentIdField(field) {
   if (field.status === "partial") return field.label + ": Partially matches";
   if (field.status === "missing") return field.label + ": No value extracted";
   if (field.status === "low_confidence") return field.label + ": Reading uncertain";
+  if (field.status === "not_on_id") return field.label + ": Not printed on this ID type";
   return field.label + ": Could not verify";
 }
 
@@ -1133,9 +1130,11 @@ async function showAgentPreparedPhoto(container) {
     image.src = url;
   } : null;
   image.src = usingPreview ? preview : url;
+  var side = container.dataset.photoSide || "front";
+  var cleanup = describePhotoCleanup({ [side]: preparation })[0] || "";
   status.textContent = usingPreview
     ? (preparation.suggested_preview_crop ? "Suggested crop. Compare with the original to check all edges."
-      : preparation.cropped ? "Cropped reading copy" : "Adjusted reading copy")
+      : "Cleaned copy. " + cleanup.replace(/^(Front|Back): /, "").replace(/^./, c => c.toUpperCase()) + ".")
     : "Original uploaded photo";
   if (showPreview && !usingPreview) {
     status.textContent += ". No enhanced copy for this photo.";
@@ -1213,8 +1212,8 @@ async function collectAgentIdFindings(sources, expected, job) {
       if (foundComp.status === "mismatch") {
         return { key: key, label: label, status: "difference", found: foundComp.found_on_id };
       }
-      if (["partial", "missing", "low_confidence"].includes(foundComp.status)) {
-        return { key: key, label: label, status: foundComp.status };
+      if (["partial", "missing", "low_confidence", "not_on_id"].includes(foundComp.status)) {
+        return { key: key, label: label, status: foundComp.status, note: foundComp.note || "" };
       }
       return { key: key, label: label, status: "unreadable" };
     }
@@ -1360,7 +1359,7 @@ async function runAgentIdCheckNow(sources, expected) {
 
 function agentFindingsReadyForReview(result) {
   return !result.failed && !result.unavailableSides?.length && !result.failedReads?.length &&
-    result.fields.length === 3 && result.fields.every(function (field) { return field.status === "match"; }) &&
+    result.fields.length === 3 && result.fields.every(function (field) { return field.status === "match" || field.status === "not_on_id"; }) &&
     !result.unclearSides?.length && !result.photoIssues?.length && !result.duplicatePhotos &&
     !result.detectedOtherType && !result.tamperingFlags?.length &&
     result.nlpValidation?.age_eligible !== false && !result.nlpValidation?.is_expired &&
@@ -1512,13 +1511,7 @@ async function showAgentIdFindings(panel, app, copySnapshot) {
   if (!app && copySnapshot && (copySnapshot.screening_findings || copySnapshot.reviewed_findings)) {
     var histResult = copySnapshot.screening_findings || copySnapshot.reviewed_findings;
     panel._documentFindings = histResult;
-    var histHeader = histResult.finalRecommendation || summarizeAgentIdFindings(histResult);
-    var histLines = [histHeader];
-    if (histResult.aiFindings?.length) histLines.push(histResult.aiFindings.join("\n"));
-    if (Array.isArray(histResult.fields) && histResult.fields.some(function (f) { return f.status !== "unreadable"; })) {
-      histLines.push(histResult.fields.filter(function (f) { return f.status !== "unreadable"; }).map(describeAgentIdField).join("\n"));
-    }
-    panel.textContent = histLines.join("\n");
+    panel.innerHTML = renderScreeningCard(histResult, summarizeAgentIdFindings(histResult));
     return;
   }
   if (!agentScreeningAvailable() && !(app && getSavedAgentFindings(app))) {
@@ -1542,21 +1535,8 @@ async function showAgentIdFindings(panel, app, copySnapshot) {
     return;
   }
 
-  var headerLine = result.finalRecommendation || summarizeAgentIdFindings(result);
-  var linesOut = [headerLine];
-  if (result.aiFindings?.length) linesOut.push(result.aiFindings.join("\n"));
-  var readableFields = (result.fields || []).filter(function (field) {
-    return field.status !== "unreadable";
-  });
-  if (readableFields.length) linesOut.push(readableFields.map(describeAgentIdField).join("\n"));
-  if (!result.failed && result.nlpValidation) {
-    var nlpLines = [];
-    if (result.nlpValidation.age_note) nlpLines.push("Age check: " + result.nlpValidation.age_note);
-    if (result.nlpValidation.expiry_note) nlpLines.push("Validity: " + result.nlpValidation.expiry_note);
-    if (result.nlpValidation.id_format_note) nlpLines.push("ID number format: " + result.nlpValidation.id_format_note);
-    if (nlpLines.length) linesOut.push(nlpLines.join("\n"));
-  }
-  panel.textContent = linesOut.join("\n");
+  // The colored card is built in screening-card.js.
+  panel.innerHTML = renderScreeningCard(result, summarizeAgentIdFindings(result));
   if ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window) {
     let read = panel.parentElement.querySelector("[data-read-findings]");
     if (!read) {
@@ -1811,7 +1791,7 @@ async function renderDetailModalContent(updateResultsOnly) {
           '<input id="det-provider-ref" type="text" placeholder="e.g. RF-10492" value="' + escapeHtml(app.provider_ref || "") + '" />' +
         '</div>' +
         '<div class="field" style="margin-bottom:0">' +
-          (selectedReqStatus === "Encoding" ? '<button type="button" class="btn btn-outline" style="margin-top:24px; width:100%" onclick="openEncodingPreparation(\'' + escapeHtml(app.id) + '\')">🛠️ Open Encoding Preparation</button>' : '') +
+          (selectedReqStatus === "Encoding" ? '<button type="button" class="btn btn-outline" style="margin-top:24px; width:100%" onclick="openEncodingPreparation(\'' + escapeHtml(app.id) + '\')"><span class="icon icon-tools" aria-hidden="true"></span>Open Encoding Preparation</button>' : '') +
         '</div>' +
         '</div>' +
         '<div class="field" style="margin-bottom:0">' +
@@ -2068,24 +2048,24 @@ function renderEncodingPreparationModal(app) {
   var missingFields = fields.filter(function(f) { return f.value === "—" || f.value === ""; }).map(function(f) { return f.label; });
 
   return '<div class="encoding-preparation-modal">' +
-    '<h3 style="margin-bottom:12px">🛠️ Encoding Preparation — ' + escapeHtml(app.reference_no) + ' <span class="badge badge-' + (canEncode ? 'blue' : 'gray') + '">' + escapeHtml(status) + '</span></h3>' +
+    '<h3 style="margin-bottom:12px"><span class="icon icon-tools" aria-hidden="true"></span>Encoding Preparation — ' + escapeHtml(app.reference_no) + ' <span class="badge badge-' + (canEncode ? 'blue' : 'gray') + '">' + escapeHtml(status) + '</span></h3>' +
 
     (missingFields.length > 0
       ? '<div class="card" style="margin-bottom:16px; border-left:3px solid var(--bad); background:#fff5f5">' +
-        '<strong>⚠️ Missing information:</strong> ' + escapeHtml(missingFields.join(", ")) +
+        '<strong>Missing information:</strong> ' + escapeHtml(missingFields.join(", ")) +
         '<div class="muted small mt">Complete these fields before encoding to avoid provider rejection.</div>' +
         '</div>'
       : '<div class="card" style="margin-bottom:16px; border-left:3px solid var(--ok); background:#f0fdf4">' +
-        '<strong>✅ All required fields present.</strong> Agent review recommended before provider encoding.' +
+        '<strong>All required fields present.</strong> Agent review recommended before provider encoding.' +
         '</div>') +
 
     '<div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px">' +
       '<div class="card">' +
-        '<h4 style="margin-bottom:8px">📋 Applicant Details (Quick-Copy)</h4>' +
+        '<h4 style="margin-bottom:8px"><span class="icon icon-clipboard" aria-hidden="true"></span>Applicant Details (Quick-Copy)</h4>' +
         '<table style="width:100%; font-size:13px; border-collapse:collapse">' + rowsHtml + '</table>' +
       '</div>' +
       '<div class="card">' +
-        '<h4 style="margin-bottom:8px">📄 Documents & Screening</h4>' +
+        '<h4 style="margin-bottom:8px"><span class="icon icon-file" aria-hidden="true"></span>Documents & Screening</h4>' +
         '<div class="field"><label>Front ID Photo</label>' +
         (hasFrontId
           ? '<span class="badge badge-' + (frontEnhanced ? 'green' : 'blue') + '">' + (frontEnhanced ? "Enhanced available" : "Original only") + '</span>'
@@ -2099,14 +2079,14 @@ function renderEncodingPreparationModal(app) {
           ? '<span class="badge badge-gray">Unavailable — Manual review required</span>'
           : '<span class="badge badge-' + (screeningTriage === "green" ? 'green' : screeningTriage === "yellow" ? 'yellow' : 'red') + '">' + escapeHtml(screeningTriage) + '</span>') + '</div>' +
         '<div class="field"><label>Application PDF</label>' +
-        '<button type="button" class="btn btn-primary btn-sm" onclick="downloadApplicantCopy()">📥 Download PDF</button>' +
-        '<button type="button" class="btn btn-outline btn-sm" onclick="printApplicantCopy()">🖨️ Print</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" onclick="downloadApplicantCopy()"><span class="icon icon-download" aria-hidden="true"></span>Download PDF</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="printApplicantCopy()"><span class="icon icon-print" aria-hidden="true"></span>Print</button>' +
         '</div>' +
       '</div>' +
     '</div>' +
 
     '<div class="card" style="margin-top:16px">' +
-      '<h4 style="margin-bottom:8px">📎 Encoding Proof & Provider Reference</h4>' +
+      '<h4 style="margin-bottom:8px"><span class="icon icon-paperclip" aria-hidden="true"></span>Encoding Proof & Provider Reference</h4>' +
       encodingProofHtml +
       '<div class="field" style="margin-top:12px">' +
         '<label for="encoding-prep-proof">Attach Encoding Proof Screenshot</label>' +
@@ -2121,12 +2101,12 @@ function renderEncodingPreparationModal(app) {
     '</div>' +
 
     '<div class="card" style="margin-top:16px">' +
-      '<h4 style="margin-bottom:8px">🔗 Quick Actions</h4>' +
+      '<h4 style="margin-bottom:8px"><span class="icon icon-link" aria-hidden="true"></span>Quick Actions</h4>' +
       '<div class="row" style="gap:8px; flex-wrap:wrap">' +
-        '<button type="button" class="btn btn-primary" onclick="openAppDetail(\'' + escapeHtml(app.id) + '\', \'documents\')">📄 Review Documents</button>' +
-        '<button type="button" class="btn btn-success" onclick="saveEncodingPrepProof(\'' + escapeHtml(app.id) + '\')">💾 Save Encoding Proof</button>' +
-        '<button type="button" class="btn btn-outline" onclick="downloadApplicantCopy()">📥 Download Application PDF</button>' +
-        '<button type="button" class="btn btn-outline" onclick="openAppDetail(\'' + escapeHtml(app.id) + '\', \'status\', \'Encoding\')">✅ Set Status: Encoding</button>' +
+        '<button type="button" class="btn btn-primary" onclick="openAppDetail(\'' + escapeHtml(app.id) + '\', \'documents\')"><span class="icon icon-file" aria-hidden="true"></span>Review Documents</button>' +
+        '<button type="button" class="btn btn-success" onclick="saveEncodingPrepProof(\'' + escapeHtml(app.id) + '\')"><span class="icon icon-save" aria-hidden="true"></span>Save Encoding Proof</button>' +
+        '<button type="button" class="btn btn-outline" onclick="downloadApplicantCopy()"><span class="icon icon-download" aria-hidden="true"></span>Download Application PDF</button>' +
+        '<button type="button" class="btn btn-outline" onclick="openAppDetail(\'' + escapeHtml(app.id) + '\', \'status\', \'Encoding\')"><span class="icon icon-check" aria-hidden="true"></span>Set Status: Encoding</button>' +
       '</div>' +
       '<div class="muted small mt" style="margin-top:8px">Note: Provider-specific procedures and portal URLs are managed by your team lead. This workspace consolidates application data for efficient encoding.</div>' +
     '</div>' +
@@ -2188,7 +2168,7 @@ async function saveEncodingPrepProof(appId) {
     }
   } catch (e) {
     showAlert("Upload Failed", "Could not upload encoding proof: " + (e.message || e));
-    if (btn) { btn.disabled = false; btn.textContent = "💾 Save Encoding Proof"; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="icon icon-save" aria-hidden="true"></span>Save Encoding Proof'; }
   }
 }
 

@@ -295,7 +295,9 @@ function openScreeningDetail(appId) {
     '<dt>Screening</dt><dd>' + workflowBadge(...(screeningStates[bg] || screeningStates.unknown)) + '</dd>' +
     (app.screening?.phase ? '<dt>Result</dt><dd>' + escapeHtml(app.screening.phase) + '</dd>' : '') +
     (app.rejection_reason ? '<dt>Reason</dt><dd>' + escapeHtml(app.rejection_reason) + '</dd>' : '') +
-    '</dl>');
+    '</dl>' +
+    // The same colored result card the Agent sees.
+    (app.screening?.background_findings ? '<div class="mt">' + renderScreeningCard(app.screening.background_findings) + '</div>' : ''));
 }
 
 async function renderScreeningActivity() {

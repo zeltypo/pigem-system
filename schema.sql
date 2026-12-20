@@ -1558,7 +1558,7 @@ BEGIN
     INSERT INTO public.notifications(user_id,role,title,message,event_key)
       SELECT id, role, 'Maintenance mode is on',
         'New applications are paused while PIGEM is under maintenance.',
-        concat('maintenance:',(now() AT TIME ZONE 'Asia/Manila')::date,':',id)
+        concat('maintenance:',item,':',id)
       FROM public.users
       WHERE role IN ('agent','manager','admin') AND active AND id IS DISTINCT FROM actor->>'id'
       ON CONFLICT(event_key) DO NOTHING;
@@ -1964,9 +1964,16 @@ CREATE FUNCTION public.pigem_publish_due_announcements() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE changed integer;
 BEGIN
+  -- Scheduled announcements go live at their start time.
   UPDATE public.site_announcements SET state='published'
     WHERE state='scheduled' AND starts_at<=now() AND ends_at>now();
   GET DIAGNOSTICS changed=ROW_COUNT;
+  -- Announcements past their end time become "ended" (this also locks website editing again).
+  UPDATE public.system_settings SET maintenance_mode=false, maintenance_announcement_id=NULL
+    WHERE id='main' AND maintenance_announcement_id IN
+      (SELECT id FROM public.site_announcements WHERE state IN ('published','scheduled') AND ends_at<=now());
+  UPDATE public.site_announcements SET state='ended'
+    WHERE state IN ('published','scheduled') AND ends_at<=now();
   RETURN changed;
 END $$;
 
@@ -1991,8 +1998,11 @@ BEGIN
   IF coalesce(actor->>'role','') NOT IN ('manager','admin') THEN RETURN false; END IF;
   IF collection='announcements' THEN
     PERFORM pg_advisory_xact_lock(71437010);
-    UPDATE public.site_announcements SET state=CASE action WHEN 'publish' THEN 'published'
-      WHEN 'schedule' THEN 'scheduled' WHEN 'end' THEN 'ended' ELSE 'archived' END
+    -- "publish" goes live now, or waits as "scheduled" when the start time is still ahead.
+    UPDATE public.site_announcements SET state=CASE
+      WHEN action='publish' AND starts_at>now() THEN 'scheduled'
+      WHEN action='publish' THEN 'published'
+      WHEN action='schedule' THEN 'scheduled' WHEN action='end' THEN 'ended' ELSE 'archived' END
     WHERE id=item AND ((action='publish' AND state IN ('draft','scheduled') AND ends_at>now())
       OR (action='schedule' AND state='draft' AND starts_at>now())
       OR (action='end' AND state IN ('published','scheduled'))

@@ -221,6 +221,7 @@ def current_customer(request):
 class Preferences(BaseModel):
     email: bool
     sms: bool
+    offers: bool | None = None
 
 
 class Reminder(BaseModel):
@@ -253,16 +254,29 @@ def contact_reminder(data: Reminder, request: Request):
     return {"reminder": rpc("pigem_contact_reminder", account_id=user["id"], choice=data.choice)}
 
 
+def _offers_choice(user, value=None):
+    """Read or change users.agree_offers ("Send me PIGEM offers") for this customer."""
+    profile_id = access.actor_for_user(user).profile_id
+    if value is not None:
+        access.service_json("PATCH", "/rest/v1/users", params={"id": "eq." + profile_id},
+                            json={"agree_offers": value})
+    rows = access.service_json("GET", "/rest/v1/users", params={"select": "agree_offers", "id": "eq." + profile_id})
+    return bool(rows and rows[0].get("agree_offers"))
+
+
 @router.get("/preferences")
 def preferences(request: Request):
     user = current_customer(request)
-    return rpc("pigem_customer_channels", auth_user=user["id"])
+    result = rpc("pigem_customer_channels", auth_user=user["id"])
+    return {**(result or {}), "offers": _offers_choice(user)}
 
 
 @router.post("/preferences")
 def change_preferences(data: Preferences, request: Request):
     user = current_customer(request)
-    return rpc("pigem_customer_channels", auth_user=user["id"], prefs=data.model_dump())
+    result = rpc("pigem_customer_channels", auth_user=user["id"], prefs={"email": data.email, "sms": data.sms})
+    offers = _offers_choice(user, data.offers)
+    return {**(result or {}), "offers": offers}
 
 
 class PhoneChange(BaseModel):
