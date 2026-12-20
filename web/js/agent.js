@@ -12,7 +12,6 @@ window.openDashTabById = function (tabId, targetId) {
   if (targetApp && (!cleanTab || cleanTab === "apps" || cleanTab === "queue")) {
     var st = targetApp.status || "Pending Review";
     if (st === "Encoding") cleanTab = "encoding";
-    else if (st === "Needs Correction") cleanTab = "correction";
     else if (st === "Approved" || st === "Submitted to Provider") cleanTab = "approved";
     else if (st === "Rejected") cleanTab = "rejected";
     else if (targetApp.assigned_agent && isAssignedToStaff(targetApp.assigned_agent, currentAgent)) cleanTab = targetApp.status === "Pending Review" ? "myqueue" : "claimed";
@@ -103,12 +102,6 @@ var STATUS_INSTRUCTION_PRESETS = {
     { label: "Approved - Standard 3 to 5 Days Installation Schedule", text: "Congratulations! Your application has been approved by the provider validator. Please allow 3 to 5 business days for installation scheduling and keep your mobile number open for our dispatch call." },
     { label: "Approved - Prepare Valid ID and Installation Fee on Dispatch", text: "Your fiber application is approved! Please prepare one (1) original Valid ID and the 50% discounted installation fee (PHP 1,000) upon the arrival of our installation technicians." },
     { label: "Approved - Priority Barangay Dispatch Queue", text: "Your application is approved and assigned to our local Dasmariñas field installation team. Expect a coordination call or SMS within 3 to 5 business days." }
-  ],
-  "Rejected": [
-    { label: "Rejected - No Available Fiber Facility / NAP Port in Area", text: "We regret to inform you that your application could not be approved because all fiber NAP ports in your pinned street/subdivision are currently at full capacity." },
-    { label: "Rejected - Outside Serviceable Fiber Coverage Area", text: "We regret to inform you that your pinned installation location is currently outside our active fiber distribution coverage area." },
-    { label: "Rejected - Existing Unpaid Balance / Duplicate Account Record", text: "Your application did not pass provider validation due to an existing active or unsettled account record under the same subscriber details." },
-    { label: "Rejected - Unverified / Invalid Identification Document", text: "Your application could not be approved because the submitted identification document did not pass final provider authentication." }
   ]
 };
 
@@ -304,7 +297,6 @@ async function refreshAgentData(silent) {
   var myClaimed = 0;
   var myQueue = 0;
   var encodingCount = 0;
-  var fix = 0;
   var approvedCount = 0;
   var rejectedCount = 0;
 
@@ -315,9 +307,8 @@ async function refreshAgentData(silent) {
     if (!a.assigned_agent && st === "Pending Review") unclaimed++;
     if (isAssignedToStaff(a.assigned_agent, currentAgent) && st === "Pending Review") myQueue++;
     if (isAssignedToStaff(a.assigned_agent, currentAgent) && st === "Under Agent Review") myClaimed++;
-    if (!isAssignedToStaff(a.assigned_agent, currentAgent) && !(st === "Needs Correction" && !a.assigned_agent && a.screening?.auto_correction_sent)) continue;
+    if (!isAssignedToStaff(a.assigned_agent, currentAgent) && !isUnassignedScreeningRejection(a)) continue;
     if (st === "Encoding") encodingCount++;
-    if (st === "Needs Correction") fix++;
     if (st === "Approved") approvedCount++;
     if (st === "Rejected") rejectedCount++;
 
@@ -332,7 +323,6 @@ async function refreshAgentData(silent) {
   setTxt("cnt-myqueue", myQueue);
   setTxt("cnt-claimed", myClaimed);
   setTxt("cnt-encoding", encodingCount);
-  setTxt("cnt-correction", fix);
   setTxt("cnt-approved", approvedCount);
   setTxt("cnt-rejected", rejectedCount);
 
@@ -340,17 +330,16 @@ async function refreshAgentData(silent) {
   setTxt("st-myqueue", myQueue);
   setTxt("st-myclaimed", myClaimed);
   setTxt("st-encoding", encodingCount);
-  setTxt("st-fix", fix);
   setTxt("st-approved", approvedCount);
   setTxt("st-rejected", rejectedCount);
 
-  var workQueues = ["queue", "myqueue", "claimed", "encoding", "correction", "approved", "rejected"];
+  var workQueues = ["queue", "myqueue", "claimed", "encoding", "approved", "rejected"];
   var visibleApps = allApps.filter(app => workQueues.some(branch => isAppVisibleInAgentQueue(app, branch)));
   var assigned = visibleApps.filter(app => isAssignedToStaff(app.assigned_agent, currentAgent));
   var rows = [
     ["Public queue", unclaimed, "Pending Review"], ["My queue", myQueue, "Pending Review"],
     ["Claimed", myClaimed, "Under Agent Review"], ["Encoding", encodingCount, "Encoding"],
-    ["Needs correction", fix, "Needs Correction"], ["Approved", approvedCount, "Approved"], ["Rejected", rejectedCount, "Rejected"]
+    ["Approved", approvedCount, "Approved"], ["Rejected", rejectedCount, "Rejected"]
   ];
   overviewChart("chart-agent-bars", rows.map(([label, value, status]) => ({label, value, color: "var(--status-" + applicationStatusTone(status) + ")"})), "No applications in your queues.");
   var intakeBox = document.getElementById("chart-agent-intake");
@@ -385,7 +374,7 @@ function showTab(branch) {
   if (branch === "encoded") branch = "encoding";
   if (branch === "links") branch = "myqueue";
   activeBranch = branch;
-  var navIds = ["overview", "calendar", "queue", "myqueue", "claimed", "encoding", "correction", "approved", "rejected", "reports"];
+  var navIds = ["overview", "calendar", "queue", "myqueue", "claimed", "encoding", "approved", "rejected", "reports"];
   for (var i = 0; i < navIds.length; i++) {
     var btn = document.getElementById("nav-" + navIds[i]);
     if (btn) btn.classList.toggle("active", navIds[i] === branch);
@@ -414,11 +403,11 @@ function showTab(branch) {
     branch === "queue" || branch === "myqueue" ||
     branch === "claimed" ||
     branch === "encoding" ||
-    branch === "correction" ||
     branch === "approved" ||
     branch === "rejected"
   );
   document.getElementById("tab-apps").classList.toggle("hidden", !isAppBranch);
+  document.getElementById("q-reject-filters").hidden = branch !== "rejected";
   updateOverviewOnlyVisibility(branch === "overview");
   if (branch === "reports") renderAgentReport();
 
@@ -428,9 +417,8 @@ function showTab(branch) {
       myqueue: ["My Queue", "Applications received through your personal link or assigned to you."],
       claimed: ["My Claimed Applications", "Applications claimed by you for Valid ID review and provider encoding."],
       encoding: ["Encoding Queue", "Verified applications forwarded to the provider portal and awaiting validator decision."],
-      correction: ["Needs Correction", "Applications awaiting customer updates for an unclear ID or field discrepancy."],
       approved: ["Approved Applications", "Applications approved by the provider validator and scheduled for installation."],
-      rejected: ["Rejected Applications", "Applications that did not pass provider validation."]
+      rejected: ["Rejected Applications", "Rejected by screening, by you, or by the provider. Minor rejections can be corrected by the customer."]
     };
     document.getElementById("apps-heading").textContent = titles[branch][0];
     document.getElementById("apps-subtitle").textContent = titles[branch][1];
@@ -551,7 +539,7 @@ function getAgentQueueTone(app) {
   var saved = getSavedAgentFindings(app);
   if (saved && saved.triage) return saved.triage;
   if (app && app.screening && app.screening.triage) return app.screening.triage;
-  if (app.status === "Needs Correction" || app.status === "Rejected") return "red";
+  if (app.status === "Rejected") return "red";
   if (isScreeningActiveOnApp(app)) return "neutral";
   var check = getAgentAppIdCheck(app, true)?.result;
   if (check) {
@@ -576,12 +564,12 @@ function openTriageQuestionPopup(appId) {
   if (tone === "red" && app.screening?.auto_correction_sent) {
     openPopup(
       '<div style="border-left:4px solid #dc2626; padding-left:12px">' +
-        '<span class="badge badge-red" style="margin-bottom:6px">Automatic Needs Correction (Document Check)</span>' +
-        '<h3>Why a correction was requested</h3>' +
+        '<span class="badge badge-red" style="margin-bottom:6px">Rejected by Screening (Minor)</span>' +
+        '<h3>Why screening rejected this application</h3>' +
         '<p class="mt" style="font-size:13.5px; line-height:1.5"><b>Screening Summary:</b> ' + escapeHtml(summary) + '</p>' +
         (finalRec ? '<p class="small muted mt"><b>Preliminary recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
         (sentMsg ? '<div class="notice warn mt" style="font-size:12.5px"><b>Automatic Instruction Sent to Customer:</b><br>' + escapeHtml(sentMsg) + '</div>' : '') +
-        '<p class="tiny muted mt">The system confirmed an objective upload problem, such as identical, blank, tiny or unreadable photos. No provider decision has been made. Wait for the customer to upload a replacement.</p>' +
+        '<p class="tiny muted mt">The system confirmed an objective upload problem, such as identical, blank, tiny or unreadable photos. No provider decision has been made. The customer can correct and resubmit.</p>' +
       '</div>' +
       '<div class="row mt" style="gap:8px; justify-content:flex-end; flex-wrap:wrap">' +
         '<button type="button" class="btn btn-outline" data-id="' + id + '" onclick="closePopup(); openAppDetail(this.dataset.id, \'documents\')">Check documents</button>' +
@@ -599,7 +587,7 @@ function openTriageQuestionPopup(appId) {
       '<h3>Please review this finding before claiming</h3>' +
       '<p class="mt" style="font-size:13.5px; line-height:1.5"><b>Screening Summary:</b> ' + escapeHtml(summary) + '</p>' +
       (finalRec ? '<p class="small muted mt"><b>Preliminary recommendation:</b> ' + escapeHtml(finalRec) + '</p>' : '') +
-      '<p class="tiny muted mt">The applicant\'s submission is reasonable and was NOT automatically rejected. Please inspect the ID photo and details before deciding whether to claim for ISP Encoding or send a Needs Correction request.</p>' +
+      '<p class="tiny muted mt">The applicant\'s submission is reasonable and was NOT automatically rejected. Please inspect the ID photo and details before deciding whether to claim for ISP Encoding or reject it.</p>' +
     '</div>' +
     '<div class="row mt" style="gap:8px; justify-content:flex-end; flex-wrap:wrap">' +
       '<button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
@@ -615,7 +603,7 @@ const queueScreeningLabels = new Map([
   ["neutral", ["Not Yet Screened", "gray", "Screening has not produced a result yet."]],
   ["green", ["No Issues Found", "green", "The preliminary check found no issues. The provider still decides."]],
   ["yellow", ["Needs Review", "amber", "Review the flagged details and documents."]],
-  ["red", ["Needs Correction", "red", "A confirmed issue requires a correction before review continues."]]
+  ["red", ["Clear Defect", "red", "Screening confirmed a clear upload problem and rejected the application as minor."]]
 ]);
 
 function showQueueGuide() {
@@ -630,25 +618,37 @@ function showQueueGuide() {
     '<section aria-labelledby="queue-guide-provider"><h3 id="queue-guide-provider">Provider Review</h3>' +
     rows([
       ["For Encoding", "blue", "The application is authorized for encoding or has been forwarded for provider review."],
-      ["Needs Correction", "red", "The customer must update the requested information or documents."],
       ["Approved", "green", "The provider approved the application."],
-      ["Rejected", "red", "The provider rejected the application."]
+      ["Rejected · Minor", "red", "Rejected by screening, an Agent or the provider. The customer can correct and resubmit."],
+      ["Rejected · Major", "red", "Rejected and cannot be corrected (for example an outstanding balance or a duplicate account)."]
     ]) + '</section><div class="queue-guide-actions">' +
     '<button type="button" class="btn btn-primary" onclick="closePopup()">Got it</button></div></div>',
     {wide: true, closeOnEscape: true}
   );
 }
 
+// A screening rejection that no Agent claimed yet (still shown in the Rejected tab).
+function isUnassignedScreeningRejection(app) {
+  return !app.assigned_agent && app.status === "Rejected" && app.rejection_source === "screening";
+}
+
 function isAppVisibleInAgentQueue(app, branch) {
   var status = app.status || "Pending Review";
   if (branch === "queue") return !app.assigned_agent && status === "Pending Review";
   var visible = isAssignedToStaff(app.assigned_agent, currentAgent) ||
-    (branch === "correction" && !app.assigned_agent && app.screening?.auto_correction_sent);
+    (branch === "rejected" && isUnassignedScreeningRejection(app));
   var statuses = {
     myqueue: "Pending Review", claimed: "Under Agent Review", encoding: "Encoding",
-    correction: "Needs Correction", approved: "Approved", rejected: "Rejected"
+    approved: "Approved", rejected: "Rejected"
   };
   return visible && (!statuses[branch] || status === statuses[branch]);
+}
+
+// Rejected tab filters: who rejected it, and minor or major.
+function matchesRejectionFilters(app) {
+  var source = document.getElementById("q-reject-source").value;
+  var level = document.getElementById("q-reject-level").value;
+  return (source === "all" || app.rejection_source === source) && (level === "all" || app.rejection_level === level);
 }
 
 function renderAgentCards() {
@@ -659,7 +659,8 @@ function renderAgentCards() {
   var q = document.getElementById("q-filter");
   var statusFilter = document.getElementById("q-status-filter");
   var sizeFilter = document.getElementById("q-size");
-  var branchApps = allApps.filter(app => isAppVisibleInAgentQueue(app, activeBranch));
+  var branchApps = allApps.filter(app => isAppVisibleInAgentQueue(app, activeBranch) &&
+    (activeBranch !== "rejected" || matchesRejectionFilters(app)));
   var filtered = applicationListPage(box, branchApps, renderAgentCards, {
     toolbar: toolbar,
     pager: pager,
@@ -702,8 +703,11 @@ function renderAgentCards() {
 
     var actions = '<option value="">Choose an action</option><option value="documents">Check documents (Document Check)</option>';
     if (owned) {
-      actions += '<option value="correction">Needs correction (PIGEM / ISP)</option><option value="status">Provider decision</option>' +
-        '<option value="Encoding">ISP Encoding</option><option value="Approved">ISP Approved</option><option value="Rejected">ISP Rejected</option>';
+      actions += '<option value="status">Provider decision</option>' +
+        '<option value="Encoding">ISP Encoding</option><option value="Approved">ISP Approved</option>';
+      if (canChangeApplicationStatus(app.status, "Rejected")) {
+        actions += '<option value="correction">Reject - customer can correct (minor)</option><option value="reject">Reject...</option>';
+      }
       if (activeBranch === "claimed") actions += '<option value="unclaim">Unclaim and return to Public Queue</option>';
     }
 
@@ -734,13 +738,7 @@ function renderAgentCards() {
       '</div>';
     }
 
-    var corrTrackBadge = "";
-    if (app.status === "Needs Correction") {
-      var isAutoPigem = Boolean(app.screening && app.screening.auto_correction_sent);
-      corrTrackBadge = isAutoPigem
-        ? '<span class="badge badge-red">Auto Needs Correction (Document Check)</span>'
-        : '<span class="badge workflow-badge workflow-red">Needs Correction (Agent / ISP Validator)</span>';
-    }
+    var corrTrackBadge = app.status === "Rejected" ? workflowBadge(rejectionLabel(app), "red") : "";
 
     return '<div class="q-card agent-queue-item workflow-' + cardTone + '"><div class="agent-queue-header"><details class="agent-queue-toggle" data-id="' + id + '"' + (expandedSummaryCards[app.id] ? " open" : "") +
       ' ontoggle="expandedSummaryCards[this.dataset.id] = this.open; if(this.open && !getAgentAppIdCheck(findAppById(this.dataset.id), true)) checkAgentQueueDocument(this.dataset.id)">' +
@@ -771,7 +769,9 @@ function runAgentQueueAction(select) {
   select.value = "";
   if (action === "unclaim") {
     confirmReleaseClaim(select.dataset.id);
-  } else if (["Encoding", "Approved", "Rejected"].includes(action)) {
+  } else if (action === "reject") {
+    openAgentReject(select.dataset.id);
+  } else if (["Encoding", "Approved"].includes(action)) {
     openAppDetail(select.dataset.id, "status", action);
   } else if (action) {
     openAppDetail(select.dataset.id, action);
@@ -1629,7 +1629,7 @@ async function renderDetailModalContent(updateResultsOnly) {
   }
 
   var currentSt = app.status || "Under Agent Review";
-  var selectedReqStatus = (currentSt === "Approved" || currentSt === "Rejected" || currentSt === "Encoding" || currentSt === "Under Agent Review")
+  var selectedReqStatus = (currentSt === "Approved" || currentSt === "Encoding" || currentSt === "Under Agent Review")
     ? currentSt
     : "Encoding";
   var hasRealQualityOrFieldConcern = Boolean(
@@ -1646,7 +1646,8 @@ async function renderDetailModalContent(updateResultsOnly) {
     : ((app.correction_fields && app.correction_fields.length)
       ? app.correction_fields.join(",")
       : ((scr.suggested_fields && scr.suggested_fields.length) ? scr.suggested_fields[0] : (Number(res.blur_score) < 55 ? "id_photo" : "")));
-  var prefillRawNote = (currentSt === "Needs Correction" && app.validator_raw_remark)
+  var waitingForCustomer = currentSt === "Rejected" && app.rejection_level === "minor";
+  var prefillRawNote = (waitingForCustomer && app.validator_raw_remark)
     ? stripFalseReuploadMsg(app.validator_raw_remark, dupCheck)
     : (dupCheck.isDup ? dupCheck.reason : (hasPrelimConcern ? (cleanIssuesList[0] || "") : ""));
   var dupPoliteDefault = dupCheck.type === "front_back"
@@ -1654,8 +1655,8 @@ async function renderDetailModalContent(updateResultsOnly) {
     : (dupCheck.type === "reupload_same"
       ? "The re-uploaded Valid ID photo is identical to the previous unclear image. Please capture a new, clearer photo of the Front and Back of your Valid ID and upload it in your Customer Account."
       : "The uploaded Valid ID photo matches an image already used in another record. Please sign in to your Customer Account and upload clear photos of the Front and Back of your own Valid ID.");
-  var prefillPoliteMsg = currentSt === "Needs Correction"
-    ? (app.agent_remarks || "")
+  var prefillPoliteMsg = waitingForCustomer
+    ? (app.rejection_reason || app.agent_remarks || "")
     : (dupCheck.isDup
       ? dupPoliteDefault
       : (hasPrelimConcern ? (cleanSuggestedRemark || "") : ""));
@@ -1758,7 +1759,6 @@ async function renderDetailModalContent(updateResultsOnly) {
             '<option value="Under Agent Review" ' + (selectedReqStatus === "Under Agent Review" ? "selected" : "") + '>Under Agent Review (In Progress)</option>' +
             '<option value="Encoding" ' + (selectedReqStatus === "Encoding" ? "selected" : "") + '>Encoding (Forwarded to Validator)</option>' +
             '<option value="Approved" ' + (selectedReqStatus === "Approved" ? "selected" : "") + '>Approved (Validator Decision)</option>' +
-            '<option value="Rejected" ' + (selectedReqStatus === "Rejected" ? "selected" : "") + '>Rejected (Validator Decision)</option>' +
           '</select>' +
         '</div>' +
         '<div class="field" style="margin-bottom:0">' +
@@ -1784,33 +1784,36 @@ async function renderDetailModalContent(updateResultsOnly) {
       '</div>' +
       '<div class="field" style="margin-bottom:12px">' +
         '<label>Customer Instruction / Validator Remarks (Agent Can Type or Customize)</label>' +
-        '<textarea id="det-remarks" rows="2" placeholder="Select a common instruction above or type the specific instruction/reason for Approved, Rejected, or Encoding...">' + escapeHtml(currentSt !== "Needs Correction" ? (app.agent_remarks || "") : "") + '</textarea>' +
+        '<textarea id="det-remarks" rows="2" placeholder="Select a common instruction above or type the specific instruction for Approved or Encoding...">' + escapeHtml(currentSt !== "Rejected" ? (app.agent_remarks || "") : "") + '</textarea>' +
       '</div>' +
-      '<div class="row" style="justify-content:flex-end">' +
+      (currentSt === "Rejected" ? '<p class="notice bad">' + escapeHtml(rejectionLabel(app)) + ': ' + escapeHtml(app.rejection_reason || "") + '</p>' : '') +
+      '<div class="row" style="justify-content:flex-end; gap:8px">' +
+        (canChangeApplicationStatus(currentSt, "Rejected")
+          ? '<button type="button" class="btn btn-outline" onclick="openAgentReject(activeDetailAppId)">' + (currentSt === "Encoding" ? "Record Provider Rejection..." : "Reject...") + '</button>' : '') +
         '<button type="button" class="btn btn-red" onclick="saveSelectedStatus()">Save Status Update</button>' +
       '</div>' +
     '</div>';
   var correctionSection =
-    (currentSt === "Needs Correction"
+    (waitingForCustomer
       ? '<div class="section-card notice warn">' +
           '<div class="section-head" style="margin-bottom:8px">' +
-            '<div class="section-head-title">Customer Update Request Sent (Awaiting Customer Resubmission)</div>' +
+            '<div class="section-head-title">' + escapeHtml(rejectionLabel(app)) + ' (Awaiting Customer Resubmission)</div>' +
             '<span class="badge badge-yellow">Waiting for Customer</span>' +
           '</div>' +
           '<div class="small">' +
             '<div><b>Requested Field(s):</b> ' + escapeHtml(FIELD_SUMMARY_LABELS[activeCorrFields] || activeCorrFields || "Application / Valid ID Update") + '</div>' +
             (prefillRawNote ? '<div style="margin-top:4px"><b>Review / Validator Note:</b> ' + escapeHtml(prefillRawNote) + '</div>' : '') +
             '<div style="margin-top:4px"><b>Instruction Sent to Customer:</b> ' + escapeHtml(app.agent_remarks || prefillPoliteMsg || "Please submit the requested correction in your Customer Account.") + '</div>' +
-            '<div class="tiny muted" style="margin-top:8px">This update request form is hidden while awaiting the customer\'s response and will automatically reopen once the customer resubmits their updated application or requirements.</div>' +
+            '<div class="tiny muted" style="margin-top:8px">This form is hidden while the customer corrects the application. When they resubmit, it returns to you as Under Agent Review.</div>' +
           '</div>' +
         '</div>'
       : '<details open' + ' class="section-card" style="background:var(--soft)">' +
           '<summary style="cursor:pointer; font-weight:700; font-size:14.5px; color:var(--text); display:flex; align-items:center; gap:8px">' +
-              '<span>Request Customer Update (Needs Correction)</span>' +
+              '<span>Reject - Customer Can Correct (Minor)</span>' +
             (app.has_correction ? '<span class="badge badge-blue" style="margin-left:auto">Customer Resubmitted - Reopened for Review</span>' : '') +
           '</summary>' +
           '<div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--line)">' +
-            '<p class="muted" style="font-size:12.5px; margin-bottom:12px">Use this section when the customer needs to correct a detail or upload clearer Front and Back Valid ID photos.</p>' +
+            '<p class="muted" style="font-size:12.5px; margin-bottom:12px">Use this when the customer can fix the problem: a wrong detail or unclear Front and Back Valid ID photos. The application is rejected as minor and the customer can correct and resubmit it.</p>' +
 
             '<div class="grid-2" style="margin-bottom:10px">' +
               '<div class="field" style="margin-bottom:0">' +
@@ -1850,7 +1853,7 @@ async function renderDetailModalContent(updateResultsOnly) {
             '</div>' +
 
             '<div class="row" style="justify-content:flex-end">' +
-              '<button type="button" class="btn btn-outline" style="border-color:#d97706; color:#b45309; font-weight:700" onclick="saveAgentDecision(\'Needs Correction\')">Send Update Request to Customer</button>' +
+              '<button type="button" class="btn btn-outline" style="border-color:#d97706; color:#b45309; font-weight:700" onclick="saveAgentDecision(\'Rejected\', \'minor\')">Reject as Minor and Ask Customer to Correct</button>' +
             '</div>' +
           '</div>' +
         '</details>');
@@ -1891,6 +1894,16 @@ function saveSelectedStatus() {
   var sel = document.getElementById("det-status-select");
   var chosen = sel ? sel.value : "Encoding";
   saveAgentDecision(chosen);
+}
+
+// Opens the shared Reject dialog (minor or major + reason) for one application.
+function openAgentReject(appId) {
+  var app = findAppById(appId);
+  if (!app || !isAssignedToStaff(app.assigned_agent, currentAgent)) return;
+  openRejectDialog(app, function (choice) {
+    activeDetailAppId = app.id;
+    return saveAgentDecision("Rejected", choice.level, choice.reason);
+  });
 }
 
 async function convertValidatorToPoliteRemark() {
@@ -2147,7 +2160,9 @@ function openEncodingPreparation(appId) {
   openPopup(renderEncodingPreparationModal(app), { wide: true, title: "Encoding Preparation" });
 }
 
-async function saveAgentDecision(newStatus) {
+// rejectionLevel is "minor" or "major" when newStatus is "Rejected".
+// dialogReason comes from the Reject dialog; the minor panel uses its own message box.
+async function saveAgentDecision(newStatus, rejectionLevel, dialogReason) {
   var app = findAppById(activeDetailAppId);
   if (!app || !isAssignedToStaff(app.assigned_agent, currentAgent)) return;
   if (!canChangeApplicationStatus(app.status, newStatus)) {
@@ -2159,7 +2174,8 @@ async function saveAgentDecision(newStatus) {
   var chosenField = document.getElementById("det-correction-field") ? document.getElementById("det-correction-field").value : "auto";
   var statusRemarks = document.getElementById("det-remarks") ? document.getElementById("det-remarks").value.trim() : "";
   var corrRemarks = document.getElementById("det-correction-message") ? document.getElementById("det-correction-message").value.trim() : "";
-  var remarks = newStatus === "Needs Correction" ? (corrRemarks || statusRemarks) : statusRemarks;
+  var isFixable = newStatus === "Rejected" && rejectionLevel === "minor";
+  var remarks = dialogReason || (isFixable ? (corrRemarks || statusRemarks) : statusRemarks);
   var providerRef = document.getElementById("det-provider-ref") ? document.getElementById("det-provider-ref").value.trim() : (app.provider_ref || "");
   var isEncoded = Boolean(app.encoded || newStatus === "Encoding" || newStatus === "Approved");
 
@@ -2173,11 +2189,10 @@ async function saveAgentDecision(newStatus) {
     remarks = "Your application requirements passed initial verification and are now being encoded into the provider portal.";
   } else if (newStatus === "Approved" && !remarks) {
     remarks = getApplicationStatusNotice(newStatus);
-  } else if (newStatus === "Rejected" && !remarks) {
+  } else if (newStatus === "Rejected" && !isFixable && !remarks) {
     showAlert("Reason needed", "Enter a short reason the customer can understand.");
-    document.getElementById("det-remarks")?.focus();
     return;
-  } else if (newStatus === "Needs Correction" && !remarks) {
+  } else if (isFixable && !remarks) {
     if (rawValidator || chosenField !== "auto" || getFindingCorrectionDraft(getCurrentCorrectionFindings())) {
       var gen = await convertValidatorToPoliteRemark();
       if (gen && gen.polite_message) {
@@ -2190,7 +2205,7 @@ async function saveAgentDecision(newStatus) {
     }
   }
 
-  if (newStatus === "Needs Correction" && !targetFields.length) {
+  if (isFixable && !dialogReason && !targetFields.length) {
     showAlert("Choose a correction", "Select the exact detail or photo the customer needs to update.");
     document.getElementById("det-correction-field")?.focus();
     return;
@@ -2209,13 +2224,13 @@ async function saveAgentDecision(newStatus) {
   var observed = getCurrentCorrectionFindings() || getSavedAgentFindings(app);
   var observedFindings = observed && !observed.failed ? buildSavedAgentFindings(observed) : null;
   var updatedScreening = Object.assign({}, app.screening || {}, {
-    correction_findings: newStatus === "Needs Correction" ? observedFindings : null,
-    correction_photo_sides: newStatus === "Needs Correction" ? requestedSides : [],
-    correction_fields: newStatus === "Needs Correction" ? targetFields : [],
+    correction_findings: isFixable ? observedFindings : null,
+    correction_photo_sides: isFixable ? requestedSides : [],
+    correction_fields: isFixable ? targetFields : [],
     auto_correction_sent: false,
     validator_raw_remark: rawValidator,
-    flagged_front_sha256: newStatus === "Needs Correction" ? ((app.screening && app.screening.front_sha256) || "") : "",
-    flagged_back_sha256: newStatus === "Needs Correction" ? ((app.screening && app.screening.back_sha256) || "") : ""
+    flagged_front_sha256: isFixable ? ((app.screening && app.screening.front_sha256) || "") : "",
+    flagged_back_sha256: isFixable ? ((app.screening && app.screening.back_sha256) || "") : ""
   });
 
 
@@ -2226,10 +2241,13 @@ async function saveAgentDecision(newStatus) {
     assigned_agent: staffId,
     agent_remarks: remarks,
     correction_note: remarks,
-    correction_fields: newStatus === "Needs Correction" ? targetFields : [],
+    correction_fields: isFixable ? targetFields : [],
+    rejection_source: newStatus === "Rejected" ? rejectionSourceFor(app) : null,
+    rejection_level: newStatus === "Rejected" ? rejectionLevel : null,
+    rejection_reason: newStatus === "Rejected" ? remarks : null,
     validator_raw_remark: rawValidator,
     customer_instruction: remarks,
-    has_correction: newStatus === "Needs Correction" ? false : app.has_correction,
+    has_correction: isFixable ? false : app.has_correction,
     encoded: isEncoded,
     provider_ref: providerRef,
     encoding_proof_url: proofUrl
@@ -2249,7 +2267,7 @@ async function saveAgentDecision(newStatus) {
   );
 
   var emailNoticeNote = "";
-  if (newStatus !== app.status && ["Encoding", "Approved", "Rejected", "Needs Correction"].includes(newStatus)) {
+  if (newStatus !== app.status && ["Encoding", "Approved", "Rejected"].includes(newStatus)) {
     var targetSummaryLabel = targetFields.map(function (field) { return FIELD_SUMMARY_LABELS[field]; }).filter(Boolean).join(", ");
     var recipientEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
 
@@ -2263,12 +2281,13 @@ async function saveAgentDecision(newStatus) {
 
   closeDetailModal();
   await refreshAgentData();
-  var statusTab = { "Under Agent Review": "claimed", "Encoding": "encoding", "Needs Correction": "correction", "Approved": "approved", "Rejected": "rejected" };
+  var statusTab = { "Under Agent Review": "claimed", "Encoding": "encoding", "Approved": "approved", "Rejected": "rejected" };
   if (statusTab[newStatus]) {
     expandedSummaryCards[app.id] = true;
     showTab(statusTab[newStatus]);
   }
-  showAlert("Status Updated", "Application " + app.reference_no + " is now marked as " + newStatus + "." + emailNoticeNote);
+  var statusName = newStatus === "Rejected" ? rejectionLabel({ status: newStatus, rejection_source: rejectionSourceFor(app), rejection_level: rejectionLevel }) : newStatus;
+  showAlert("Status Updated", "Application " + app.reference_no + " is now marked as " + statusName + "." + emailNoticeNote);
 }
 
 function getAgentSubmissionCopies(app) {
@@ -2455,7 +2474,6 @@ function populateAgentReportFilters() {
     '<option value="Pending Review">Pending Review</option>' +
     '<option value="Under Agent Review">Under Agent Review</option>' +
     '<option value="Encoding">Encoding</option>' +
-    '<option value="Needs Correction">Needs Correction</option>' +
     '<option value="Approved">Approved</option>' +
     '<option value="Rejected">Rejected</option>';
 }

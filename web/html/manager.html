@@ -37,9 +37,6 @@
         <button id="nav-app-encoding" data-nav-label="Encoding (With Validator)" data-nav-target="app-encoding" onclick="showTab('app-encoding')">
           <span>Encoding</span>
         </button>
-        <button id="nav-app-override" data-nav-label="Needs Correction" data-nav-target="app-override" onclick="showTab('app-override')">
-          <span>Needs Correction</span>
-        </button>
         <button id="nav-app-approved" data-nav-label="Approved Applications" data-nav-target="app-approved" onclick="showTab('app-approved')">
           <span>Approved</span>
         </button>
@@ -123,7 +120,7 @@
             <div class="overview-metrics">
               <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-all')"><span>All applications</span><strong id="st-total">—</strong></button>
               <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-encoding')"><span>Encoding</span><strong id="st-pending">—</strong></button>
-              <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-override')"><span>Needs correction</span><strong id="st-fix">—</strong></button>
+              <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-rejected')"><span>Rejected</span><strong id="st-rejected">—</strong></button>
               <button type="button" class="overview-metric" onclick="openManagerOverviewQueue('app-approved')"><span>Approved / submitted</span><strong id="st-approved">—</strong></button>
             </div>
             <section class="card overview-panel" data-overview-widget="trend" data-widget-name="Activity chart">
@@ -172,7 +169,6 @@
           <div class="sub-nav portal-context-alternative" role="tablist">
             <button type="button" class="sub-nav-btn active" id="mgr-sub-app-all" onclick="showTab('app-all')">All Applications</button>
             <button type="button" class="sub-nav-btn" id="mgr-sub-app-encoding" onclick="showTab('app-encoding')">Encoding</button>
-            <button type="button" class="sub-nav-btn" id="mgr-sub-app-override" onclick="showTab('app-override')">Needs Correction</button>
             <button type="button" class="sub-nav-btn" id="mgr-sub-app-approved" onclick="showTab('app-approved')">Approved</button>
             <button type="button" class="sub-nav-btn" id="mgr-sub-app-rejected" onclick="showTab('app-rejected')">Rejected</button>
           </div>
@@ -203,7 +199,7 @@
                   <th>Agent Name</th>
                   <th>Username</th>
                   <th>Active Claimed</th>
-                  <th>Needs Correction</th>
+                  <th>Rejected</th>
                   <th>Encoding / Approved</th>
                   <th>Total Handled</th>
                   <th>Actions</th>
@@ -805,21 +801,21 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=screening-intake-1"></script>
+  <script src="../js/config.js?v=ownership-1"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
-  <script src="../js/db.js?v=communications-1"></script>
+  <script src="../js/db.js?v=ownership-1"></script>
 
   <script src="../js/api.js"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js" integrity="sha256-5lUfzcMvCdaFOyxRJtGNAdlEfg2mGKQaEevu4PbCDVQ=" crossorigin="anonymous"></script>
   <script src="../js/pdf-export.js"></script>
   <script src="../js/portal-shell.js?v=communications-1"></script>
-  <script src="../js/dash-ui.js?v=communications-1"></script>
+  <script src="../js/dash-ui.js?v=ownership-1"></script>
   <script src="../js/portal-overview.js?v=communications-1"></script>
   <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/manager.js?v=screening-intake-1"></script>
+  <script src="../js/manager.js?v=ownership-1"></script>
   <script src="../js/site-content.js?v=communications-1"></script>
   <script src="../js/content-editor.js?v=communications-1"></script>
 </body>

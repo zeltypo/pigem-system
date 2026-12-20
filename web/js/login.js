@@ -370,21 +370,6 @@ async function handleLogin(event) {
     writeSaved(loginAttemptKey(login.value), { attempts: 0, until: 0 });
     var bannerEl = document.getElementById("login-attempt-banner");
     if (bannerEl) bannerEl.hidden = true;
-    if (user.role === "customer" && new URLSearchParams(location.search).get("claim") === "1") {
-      try {
-        await pigemRequest("guest/claim", {method: "POST", headers: {Authorization: "Bearer " + await dbGetToken()}});
-        location.replace("customer.html#application-linked");
-        return;
-      } catch (error) {
-        var alert = document.getElementById("login-attempt-banner");
-        alert.hidden = false;
-        alert.textContent = "You are signed in. " + error.message;
-        btn.textContent = "Open My Account";
-        btn.disabled = false;
-        btn.onclick = event => { event.preventDefault(); location.assign("customer.html"); };
-        return;
-      }
-    }
     window.location.replace(getHomeForRole(user.role));
   } catch (err) {
     resetLoginFieldsAndCaptcha();
@@ -407,7 +392,7 @@ async function handleLogin(event) {
         if (banner) banner.hidden = true;
         var message = err.message || "Sign-in failed. Check your username and password.";
         if (message.includes("activate.html") || message.toLowerCase().includes("activate your account")) {
-          message = "Open the activation email we sent after you applied and set your password.";
+          message = "Register first with the Gmail address you used to apply.";
         }
         setFieldError("password", message + " (" + remaining + " attempts remaining)");
         return;

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
   <link rel="icon" href="/api/assets/black-logo-white-mode.png">
-  <title>Customer Account Activation | Combined Facilities Support Services</title>
+  <title>Customer Registration | Combined Facilities Support Services</title>
 
   <link rel="stylesheet" href="../css/main.css?v=communications-1">
 </head>
@@ -15,15 +15,15 @@
   <header class="simple-bar">
     <div class="container" style="display:flex; align-items:center; gap:12px;">
       <a class="logo" href="index.html" aria-label="PIGEM home"><img data-img="black-logo-white-mode.png" src="/api/assets/black-logo-white-mode.png" alt="" style="height:38px; width:auto;"></a>
-      <span style="font-weight:700; font-size:16px; cursor:default; user-select:none;">Customer Account Activation</span>
+      <span style="font-weight:700; font-size:16px; cursor:default; user-select:none;">Customer Registration</span>
     </div>
   </header>
 
   <main class="auth-page" style="min-height:calc(100vh - 62px);">
     <div class="card auth-card">
       <div class="auth-head">
-        <h2>Activate Your Account</h2>
-        <p>Create your Customer Account password and confirm your username using the one-time activation link sent to your Gmail.</p>
+        <h2>Register Your Customer Account</h2>
+        <p>Use the same Gmail address you used to apply. Your applications with that Gmail are added to your account automatically.</p>
       </div>
 
       <div id="already-active-box" class="notice warn mt" hidden>
@@ -48,8 +48,8 @@
           <button type="button" class="btn btn-outline" id="send-activation-code">Send email code</button>
         </div>
         <div class="mt">
-          <label for="act-code">8-digit activation code</label>
-          <input id="act-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="00000000">
+          <label for="act-code">6-digit code from your Gmail</label>
+          <input id="act-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
         </div>
         <div class="mt">
           <label for="act-pass">Create Password <span class="req-mark">*</span></label>
@@ -59,7 +59,7 @@
           <label for="act-pass2">Confirm Password <span class="req-mark">*</span></label>
           <input id="act-pass2" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat password">
         </div>
-        <button type="submit" class="btn btn-primary btn-full mt-big">Activate Account</button>
+        <button type="submit" class="btn btn-primary btn-full mt-big">Register Account</button>
       </form>
     </div>
   </main>
@@ -71,9 +71,9 @@ window.SYSTEM = "customer";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=screening-intake-1"></script>
-  <script src="../js/secure-access.js?v=communications-1"></script>
-  <script src="../js/db.js?v=communications-1"></script>
+  <script src="../js/config.js?v=ownership-1"></script>
+  <script src="../js/secure-access.js?v=ownership-1"></script>
+  <script src="../js/db.js?v=ownership-1"></script>
   <script src="../js/api.js"></script>
   <script>
     function showActivationStatus(title, message) {
@@ -126,7 +126,7 @@ window.SYSTEM = "customer";
         hasError = true;
       }
       if (!isValidEmailOtp(code)) {
-        if (typeof setFieldError === "function") setFieldError("act-code", "Please enter the 8-digit activation code from your email.");
+        if (typeof setFieldError === "function") setFieldError("act-code", "Please enter the 6-digit code from your email.");
         hasError = true;
       }
       if (typeof isStrongPassword === "function" && !isStrongPassword(pass)) {
@@ -158,7 +158,9 @@ window.SYSTEM = "customer";
         if (activatedUser) {
           document.getElementById("activate-form").reset();
           history.replaceState(null, "", window.location.pathname);
-          showActivationStatus("Account activated.", "You can now open your Customer Account.");
+          showActivationStatus("Account registered.", activatedUser.attached
+            ? activatedUser.attached + " application(s) with this Gmail are now in your account."
+            : "You can now open your Customer Account.");
           var login = document.querySelector("#already-active-box a");
           login.href = "customer.html";
           login.textContent = "Open My Account";

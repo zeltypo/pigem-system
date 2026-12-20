@@ -261,7 +261,7 @@ function showCustomerNotificationDetail(item, opener) {
   const application = item.target_id ? findMyApp(item.target_id) : null;
   const ref = application?.reference_no || application?.ref_no;
   const validTime = item.created_at && Number.isFinite(Date.parse(item.created_at));
-  const canCorrect = application && customerApplicationStatus(application) === "Needs Correction";
+  const canCorrect = application && canCustomerCorrect(application);
   dialog.querySelector("h2").textContent = item.title || "Notification";
   dialog.querySelector("[data-notification-message]").textContent = item.message || "";
   stamp.textContent = validTime ? formatDate(item.created_at) : "";
@@ -271,7 +271,7 @@ function showCustomerNotificationDetail(item, opener) {
   reference.hidden = !ref;
   dialog.querySelector("[data-notification-status]").innerHTML = applicationNotificationBadge(item);
   action.hidden = !application;
-  action.textContent = canCorrect ? "View Correction Request" : "View Application";
+  action.textContent = canCorrect ? "Correct and resubmit" : "View Application";
   let navigating = false;
   action.onclick = () => {
     const current = findMyApp(item.target_id);
@@ -280,7 +280,7 @@ function showCustomerNotificationDetail(item, opener) {
     portalShell.overview();
     dialog.close();
     document.getElementById("notif-btn")?.focus();
-    if (customerApplicationStatus(current) === "Needs Correction") openCustomerCorrection(current.id);
+    if (canCustomerCorrect(current)) openCustomerCorrection(current.id);
     else selectMyApp(current.id, true);
   };
   dialog.addEventListener("close", () => {
@@ -305,18 +305,6 @@ window.addEventListener("DOMContentLoaded", async function () {
   window.addEventListener("resize", updateCustomerQrButtonVisibility);
 
   await loadMyApplications();
-  const linkButton = document.getElementById("link-application");
-  if (linkButton && window.PIGEM_CONFIG.GUEST_APPLICATION_ENABLED) {
-    linkButton.hidden = false;
-    linkButton.onclick = showApplicationLink;
-  }
-  const confirmation = {"#application-linked": "Application Successfully Linked",
-                        "#account-created": "Account Successfully Registered"}[location.hash];
-  if (confirmation) {
-    document.querySelector('[data-nav-target="applications"]').click();
-    history.replaceState(null, "", location.pathname + location.search + "#my-applications");
-    openPopup("<h2>" + confirmation + "</h2><p>Your application is available in My Applications.</p>");
-  }
   if (currentCustomer) void loadContactReminder();
 
   setInterval(async function () {
@@ -335,54 +323,13 @@ window.addEventListener("DOMContentLoaded", async function () {
   }, 8000);
 });
 
-function showApplicationLink() {
-  openPopup('<h2>Link an Application</h2><p>Use the reference and private code saved when you submitted. ' +
-    'If this is the same browser you used to apply, you can also link a pending application directly.</p>' +
-    '<form id="application-link-form"><label for="link-reference">Application reference</label>' +
-    '<input id="link-reference" name="reference" maxlength="64" required>' +
-    '<label for="link-code">Private recovery code</label><input id="link-code" name="code" type="password" maxlength="64" autocomplete="off">' +
-    '<p><button type="submit" class="btn btn-primary">Link with recovery code</button> ' +
-    '<button type="button" class="btn btn-outline" data-link-browser>Link from this browser</button></p>' +
-    '<p role="status" data-link-status></p></form>');
-  const form = document.getElementById("application-link-form");
-  const status = form.querySelector("[data-link-status]");
-  async function submit(browser) {
-    const buttons = form.querySelectorAll("button");
-    buttons.forEach(button => { button.disabled = true; });
-    try {
-      const headers = {Authorization: "Bearer " + await dbGetToken(), "Content-Type": "application/json"};
-      const result = await pigemRequest(browser ? "guest/claim" : "guest/recover-claim", {
-        method: "POST", headers, ...(browser ? {} : {body: JSON.stringify(Object.fromEntries(new FormData(form)))})
-      });
-      await loadMyApplications();
-      status.textContent = result.status === "already_owned" ? "This application is already in your account." : "Application Successfully Linked";
-      form.elements.code.value = "";
-      if (result.id) {
-        const view = document.createElement("button");
-        view.type = "button";
-        view.textContent = "View Application";
-        view.onclick = () => selectMyApp(result.id, true);
-        status.append(" ", view);
-      }
-    } catch {
-      status.textContent = "Unable to link this application. Check your details or contact support.";
-    } finally {
-      buttons.forEach(button => { button.disabled = false; });
-    }
-  }
-  form.onsubmit = event => { event.preventDefault(); void submit(false); };
-  form.querySelector("[data-link-browser]").onclick = () => submit(true);
-}
-
 function showCustomerLoginUpdates() {
   if (!myApps.length || sessionStorage.getItem("pigem_show_application_updates") !== String(currentCustomer.id)) return;
   if (document.getElementById("popup-modal")) return;
   sessionStorage.removeItem("pigem_show_application_updates");
   var items = myApps.map(function (app) {
     return '<li><b>' + escapeHtml(app.reference_no || app.ref_no || "Application") + '</b> ' +
-      (app.status === "Needs Correction" && !app.correction_declined
-        ? '<span class="badge workflow-badge workflow-red">Needs Correction</span>'
-        : customerStatusBadge(app.status === "Needs Correction" ? "Processing" : app.status)) + '</li>';
+      customerStatusBadge(app.status) + '</li>';
   }).join("");
   openPopup(
     '<h2>Application updates</h2><ul class="customer-update-list">' + items + '</ul>' +
@@ -391,30 +338,37 @@ function showCustomerLoginUpdates() {
   );
 }
 
+// Customers see 3 statuses: Processing (Pending Review, Under Agent Review, Encoding), Approved, Rejected.
 function customerApplicationStatus(app) {
-  if (app.correction_declined) return "Closed";
-  if (app.status === "Needs Correction" && !app.correction_declined) return "Needs Correction";
   return getCustomerStatus(app.status);
+}
+
+// Only a minor rejection can be corrected and resubmitted.
+function canCustomerCorrect(app) {
+  return app.status === "Rejected" && app.rejection_level === "minor";
 }
 
 let monitoredApplicationId = "";
 let customerOverviewMarkup = "";
 
-function customerNextStep(status) {
+function customerNextStep(app) {
+  if (canCustomerCorrect(app)) return "Your application was rejected, but you can fix it. Read the reason, then choose Correct and resubmit.";
+  if (app.status === "Rejected") return "This application cannot be corrected. Please contact PIGEM or submit a new application.";
   return {
-    "Needs Correction": "Update the requested information so we can continue reviewing your application.",
     Processing: "We are reviewing your application. Check here for updates.",
-    Approved: "The provider approved your application. Open its details for any instructions and keep your registered phone available.",
-    Closed: "You closed this application by declining the requested correction.",
-    Rejected: "The provider did not approve your application. Open its details for any recorded reason or instructions."
-  }[status];
+    Approved: "The provider approved your application. Open its details for any instructions and keep your registered phone available."
+  }[customerApplicationStatus(app)];
+}
+
+function rejectionReasonText(app) {
+  return app.rejection_reason || app.agent_remarks || "";
 }
 
 function renderCustomerProgress() {
   const box = document.getElementById("customer-progress-summary");
   const recent = [...myApps].sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
   const app = myApps.find(item => item.id === monitoredApplicationId) ||
-    recent.find(item => customerApplicationStatus(item) === "Needs Correction") || recent[0];
+    recent.find(item => canCustomerCorrect(item)) || recent[0];
   if (!app) {
     box.innerHTML = '<section class="card overview-panel"><h2>Track an application</h2><p class="muted">Your application status and next steps will appear here after you submit.</p><a href="apply.html">Apply for internet service</a> · <a href="index.html#faq">Help and support</a></section>';
     customerOverviewMarkup = "";
@@ -433,15 +387,15 @@ function renderCustomerProgress() {
   const html = '<div class="customer-monitor-grid"><div class="overview-primary"><section class="card overview-panel">' +
     selection + '<div class="overview-panel-head"><div><h2>' + ref(app) + '</h2><p class="muted">' +
     escapeHtml(app.plan_name || "Internet service application") + '</p></div>' +
-    (status === "Needs Correction" ? statusBadge(status, "Action needed") : statusBadge(app.status === "Needs Correction" ? status : app.status, status)) +
+    statusBadge(app.status, status) +
     '</div><h3>Application timeline</h3><ol class="customer-timeline"><li><strong>Application submitted</strong><small>' +
     escapeHtml(formatDate(app.created_at)) + '</small></li><li aria-current="step"><strong>' +
     escapeHtml(status) + '</strong><small>Last recorded update ' + stamp(app) + '</small></li></ol>' +
-    '<div class="customer-next-step' + (status === "Needs Correction" ? ' notice warn' : '') + '"><h3>Next step</h3><p>' +
-    escapeHtml(customerNextStep(status)) + '</p>' +
-    (status === "Needs Correction" && app.agent_remarks ? '<p>' + escapeHtml(app.agent_remarks) + '</p>' : '') +
+    '<div class="customer-next-step' + (status === "Rejected" ? ' notice warn' : '') + '"><h3>Next step</h3><p>' +
+    escapeHtml(customerNextStep(app)) + '</p>' +
+    (status === "Rejected" && rejectionReasonText(app) ? '<p><b>Reason:</b> ' + escapeHtml(rejectionReasonText(app)) + '</p>' : '') +
     '<div class="row"><button class="btn btn-outline" type="button" data-monitor-details>View application details</button>' +
-    (status === "Needs Correction" ? '<button class="btn btn-primary" type="button" data-monitor-correct>Submit correction</button>' : '') +
+    (canCustomerCorrect(app) ? '<button class="btn btn-primary" type="button" data-monitor-correct>Correct and resubmit</button>' : '') +
     '</div></div></section></div><aside class="overview-widgets"><section class="card overview-panel"><h2>Submitted requirements</h2><ul>' +
     requirements.map(([label, value]) => '<li>' + label + ' · ' + (value ? 'On file' : 'No upload recorded') + '</li>').join("") +
     '</ul></section><section class="card overview-panel"><h2>Recent application updates</h2><ul>' +
@@ -482,15 +436,15 @@ function renderAppList() {
   var html = visibleApps.map(function (app) {
     var id = escapeHtml(app.id);
     var status = customerApplicationStatus(app);
-    var needsFix = status === "Needs Correction";
-    var badge = statusBadge(app.status === "Needs Correction" ? status : app.status, status);
+    var needsFix = canCustomerCorrect(app);
+    var badge = statusBadge(app.status, status);
     return '<div class="q-card customer-application-row">' +
       '<div class="q-head"><div><div class="q-name">' + escapeHtml(app.plan_name || "Internet application") + '</div>' +
       '<div class="small muted"><span data-customer-reference="' + id + '"></span> ' + formatDate(app.created_at) + '</div>' +
-      '<div class="q-sub mt">' + badge + '</div><p class="muted small">' + escapeHtml(customerNextStep(status)) + '</p></div>' +
+      '<div class="q-sub mt">' + badge + '</div><p class="muted small">' + escapeHtml(customerNextStep(app)) + '</p></div>' +
       '<div class="row customer-application-actions">' +
       '<button type="button" class="btn btn-outline" data-view="' + id + '">View details</button>' +
-      (needsFix ? '<button type="button" class="btn btn-red" data-correct="' + id + '">Correct</button>' : '') +
+      (needsFix ? '<button type="button" class="btn btn-red" data-correct="' + id + '">Correct and resubmit</button>' : '') +
       '</div></div></div>';
   }).join("");
   listEl.innerHTML = html;
@@ -578,11 +532,14 @@ async function selectMyApp(id, showModal) {
         applicationLocation(app) + '</section><section class="application-detail-section"><h4>Application history</h4>' +
         applicationRecordHistory(app) + '</section>' +
         (app.status === "Approved" && !app.agent_remarks ? '<p class="notice good mt">Please wait 3–5 business days for installation scheduling.</p>' : '') +
-        (app.correction_declined ? '<p class="notice mt">You closed this application by declining the requested correction.</p>' :
-          app.status === "Rejected" && !app.agent_remarks ? '<p class="notice bad mt">Your application could not be approved. Contact PIGEM for help.</p>' : '') +
-        (app.agent_remarks
-          ? '<div class="msg info show" style="margin-bottom:12px;"><b>Verification Team Note:</b><br>' + escapeHtml(app.agent_remarks) + '</div>'
-          : '') +
+        (app.status === "Rejected"
+          ? '<div class="notice bad mt"><b>Reason:</b> ' + escapeHtml(rejectionReasonText(app) || "No reason was recorded.") +
+            '<p>' + escapeHtml(customerNextStep(app)) + '</p>' +
+            (canCustomerCorrect(app) ? '<button type="button" class="btn btn-red" onclick="openCustomerCorrection(\'' + escapeHtml(app.id) + '\')">Correct and resubmit</button>' : '') +
+            '</div>'
+          : app.agent_remarks
+            ? '<div class="msg info show" style="margin-bottom:12px;"><b>Verification Team Note:</b><br>' + escapeHtml(app.agent_remarks) + '</div>'
+            : '') +
         ((frontImg || backImg)
           ? '<section class="application-detail-section"><h4>Submitted requirements</h4><div class="application-detail-grid">' +
               (frontImg ? '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;"><div style="font-size:11px;font-weight:700;margin-bottom:4px;">Front of Valid ID</div><img src="' + escapeHtml(frontImg) + '" alt="Front ID" style="max-height:120px;margin:0 auto;border-radius:6px;object-fit:contain;" /></div>' : '') +
@@ -612,7 +569,7 @@ function handleCorrectionIdTypeChange(select) {
 
 function openCustomerCorrection(id) {
   var app = findMyApp(id);
-  if (!app || app.status !== "Needs Correction" || app.correction_declined) return;
+  if (!app || !canCustomerCorrect(app)) return;
   selectMyApp(id, false);
   stopCustomerPhoneQrPolling();
   _custQrLoadedUrls = { front: "", back: "" };
@@ -628,7 +585,7 @@ function openCustomerCorrection(id) {
   }).join("");
   var html = '<h2>Correct application</h2><p class="small muted mt">' +
     escapeHtml(app.reference_no || app.ref_no) + '</p><p class="notice warn mt">' +
-    escapeHtml(app.agent_remarks || "Update the requested details or ID photos.") + '</p>';
+    escapeHtml(rejectionReasonText(app) || "Update the requested details or ID photos.") + '</p>';
 
   var hiName  = fields.indexOf("name") !== -1 ? 'class="correction-highlight"' : '';
   var hiBdate = fields.indexOf("birth_date") !== -1 ? 'class="correction-highlight"' : '';
@@ -645,7 +602,7 @@ function openCustomerCorrection(id) {
 
   html +=
     '<div style="margin-top:18px; padding-top:16px; border-top:2px solid var(--bad)">' +
-      '<h3 style="margin-bottom:6px; color:var(--bad)">Needs Correction - Submit Updated Details</h3>' +
+      '<h3 style="margin-bottom:6px; color:var(--bad)">Correct and resubmit</h3>' +
       '<p class="muted" style="font-size:13px; margin-bottom:12px">Update only the requested details or photos, then select <b>Resubmit Application</b>.</p>' +
       '<div id="fix-msg" class="msg"></div>' +
       '<div class="grid-3">' +
@@ -749,48 +706,12 @@ function openCustomerCorrection(id) {
   updateCustomerQrButtonVisibility();
 }
 
-function confirmDeclineCorrection(appId) {
-  var app = findMyApp(appId);
-  if (!app || typeof openPopup !== "function") return;
-  openPopup(
-    '<div style="padding:4px 2px;">' +
-      '<h3 style="color:#b42318;margin-bottom:6px;">Confirm Declining Correction</h3>' +
-      '<p class="small" style="line-height:1.6;margin-bottom:12px;">Are you sure? It is better to submit the requested correction so your application (<b>' + escapeHtml(app.reference_no || app.ref_no) + '</b>) can proceed cleanly instead of being closed.</p>' +
-      '<div class="field" style="margin-bottom:14px;">' +
-        '<label for="decline-correction-reason">Reason (Optional)</label>' +
-        '<textarea id="decline-correction-reason" rows="2" placeholder="Optional reason for choosing not to correct..."></textarea>' +
-      '</div>' +
-      '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">' +
-        '<button type="button" class="btn btn-outline btn-sm" onclick="closePopup()">Keep Application &amp; Edit</button>' +
-        '<button type="button" class="btn btn-red btn-sm" onclick="executeDeclineCorrection(\'' + escapeHtml(appId) + '\')">Yes, Close Application</button>' +
-      '</div>' +
-    '</div>',
-    { showCloseX: true, closeOnBackdrop: true }
-  );
-}
-
-async function executeDeclineCorrection(appId) {
-  var app = findMyApp(appId);
-  if (!app) return;
-  var reasonEl = document.getElementById("decline-correction-reason");
-  var reason = reasonEl ? reasonEl.value.trim() : "";
-  try {
-    await dbDeclineApplicationCorrection(appId, reason);
-    closePopup();
-    showAlert("Application Closed", "Your application " + escapeHtml(app.reference_no || app.ref_no) + " has been closed as requested.");
-    await loadMyApplications();
-  } catch (err) {
-    closePopup();
-    showAlert("Action Failed", escapeHtml(err.message || "Could not close application."), "bad");
-  }
-}
-
 async function submitCustomerCorrection(appId) {
   var app = findMyApp(appId);
   if (!app) return;
 
   var btn = document.getElementById("btn-fix");
-  if (!btn || btn.disabled || customerApplicationStatus(app) !== "Needs Correction") return;
+  if (!btn || btn.disabled || !canCustomerCorrect(app)) return;
   btn.disabled = true;
   hideMsg("fix-msg");
   if (typeof clearAllFieldErrors === "function") clearAllFieldErrors();

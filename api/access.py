@@ -152,7 +152,18 @@ def sign_in(identifier, portal, password, captcha):
         service_json("POST", "/rest/v1/rpc/pigem_record_login", json={"auth_user": identity["id"]})
     except HTTPException:
         pass
+    # A Customer who signs in gets every application submitted with the same verified Gmail.
+    attach_applications(identity["id"])
     return {key: data[key] for key in ("access_token", "refresh_token")}
+
+
+def attach_applications(auth_user_id):
+    """Connect unowned applications whose Gmail equals this account's verified Gmail. Returns how many."""
+    try:
+        return service_json("POST", "/rest/v1/rpc/pigem_attach_applications", json={"auth_user": auth_user_id}) or 0
+    except HTTPException:
+        # Sign-in must still work; the next sign-in tries again.
+        return 0
 
 
 def request_recovery(identifier, captcha, *, verified_captcha=False):
@@ -192,7 +203,7 @@ def application_access(actor, application):
 def application_for(actor, reference, *, by_public_reference=False):
     field = "ref_no" if by_public_reference else "id"
     rows = service_json("GET", "/rest/v1/applications", params={
-        "select": "id,ref_no,customer_id,agent_id,assigned_agent,email,status,customer_instruction",
+        "select": "id,ref_no,customer_id,agent_id,assigned_agent,email,status,rejection_level,customer_instruction",
         field: "eq." + reference,
         "limit": "1",
     })
@@ -266,7 +277,8 @@ def validate_uploaded_document(user_id, kind, path):
 
 def attach_uploaded_document(actor, application, kind, user_id, path):
     if kind == "correction":
-        allowed = actor.role == "customer" and application.get("status") == "Needs Correction"
+        allowed = (actor.role == "customer" and application.get("status") == "Rejected"
+                   and application.get("rejection_level") == "minor")
     else:
         allowed = kind == "provider-evidence" and actor.role == "agent" and bool(application.get("assigned_agent"))
     if not allowed or not application_access(actor, application):

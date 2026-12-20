@@ -13,13 +13,76 @@ function canChangeApplicationStatus(current, next) {
   if (current === next) return true;
   var steps = {
     "Pending Review": ["Under Agent Review"],
-    "Under Agent Review": ["Encoding", "Needs Correction"],
-    "Encoding": ["Approved", "Rejected", "Needs Correction"],
-    "Needs Correction": ["Pending Review", "Under Agent Review", "Rejected"],
+    "Under Agent Review": ["Encoding", "Rejected"],
+    "Encoding": ["Approved", "Rejected"],
     "Approved": [],
     "Rejected": []
   };
   return (steps[current] || []).includes(next);
+}
+
+// Common rejection reasons. minor = the customer can correct and resubmit; major = cannot be corrected.
+var REJECTION_REASONS = {
+  minor: [
+    "Wrong or incomplete application details",
+    "Unclear or blurry ID photo",
+    "Name does not match the ID",
+    "ID photo is blank, unrelated or both sides are the same",
+    "ID is not an accepted government ID"
+  ],
+  major: [
+    "Outstanding balance with the provider",
+    "Already registered / duplicate account",
+    "Location is outside the provider's service area",
+    "No available fiber port (NAP) in the area"
+  ]
+};
+
+// Who rejected: before encoding it is the Agent, during encoding it is the provider's validator.
+function rejectionSourceFor(app) {
+  return app.status === "Encoding" ? "provider" : "agent";
+}
+
+// Reject dialog for Agents and Managers. Calls onSave({level, reason}) when confirmed.
+function openRejectDialog(app, onSave) {
+  var source = rejectionSourceFor(app);
+  openPopup(
+    '<h2>' + (source === "provider" ? "Record Provider Rejection" : "Reject Application") + '</h2>' +
+    '<p class="small muted">' + escapeHtml(app.ref_no || "") + ' &middot; ' + escapeHtml(app.full_name || "") + '</p>' +
+    '<fieldset class="mt"><legend>Can the customer fix it?</legend>' +
+      '<label><input type="radio" name="reject-level" value="minor" checked> Minor &mdash; customer can correct and resubmit</label><br>' +
+      '<label><input type="radio" name="reject-level" value="major"> Major &mdash; cannot be corrected</label></fieldset>' +
+    '<label class="mt" for="reject-reason">Reason</label><select id="reject-reason"></select>' +
+    '<label class="mt" for="reject-remark">Remark (optional)</label>' +
+    '<textarea id="reject-remark" rows="3" maxlength="900" placeholder="Extra details for the customer"></textarea>' +
+    '<p id="reject-status" class="small mt" role="status"></p>' +
+    '<div class="row between mt"><button type="button" class="btn btn-outline" onclick="closePopup()">Cancel</button>' +
+    '<button type="button" class="btn btn-red" id="reject-save">Reject</button></div>',
+    { showCloseX: true, closeOnBackdrop: false, closeOnEscape: true }
+  );
+  var select = document.getElementById("reject-reason");
+  function fillReasons() {
+    var level = document.querySelector('input[name="reject-level"]:checked').value;
+    select.innerHTML = REJECTION_REASONS[level].map(function (text) {
+      return '<option>' + escapeHtml(text) + '</option>';
+    }).join("");
+  }
+  document.querySelectorAll('input[name="reject-level"]').forEach(function (input) { input.onchange = fillReasons; });
+  fillReasons();
+  document.getElementById("reject-save").onclick = async function () {
+    var button = this;
+    var remark = document.getElementById("reject-remark").value.trim();
+    var level = document.querySelector('input[name="reject-level"]:checked').value;
+    button.disabled = true;
+    try {
+      await onSave({ level: level, reason: select.value + (remark ? ". " + remark : "") });
+      // Close the dialog unless onSave already replaced it with a result message.
+      if (document.getElementById("reject-save")) closePopup();
+    } catch (error) {
+      document.getElementById("reject-status").textContent = error.message || "Could not reject this application.";
+      button.disabled = false;
+    }
+  };
 }
 
 var CONFIG = {
@@ -49,7 +112,7 @@ var CONFIG = {
     "50% discount on the ₱2,000 one-time installation fee"
   ],
 
-  STATUSES: ["Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected", "Needs Correction"],
+  STATUSES: ["Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected"],
 
   MAP_CENTER: [14.3294, 120.9367],
 
@@ -150,7 +213,7 @@ var DEFAULT_CONTENT = {
     { q: "What do I need to apply?", a: "Have your Gmail address, mobile number, and complete installation address ready. You need one valid government ID, its number, and a clear photo of the front. Add a photo of the back if it has printed details." },
     { q: "Is there a lock-in period?", a: "No. All plans have no lock-in period and zero modem fee." },
     { q: "How will I know the status of my application?", a: "Save the reference number shown after you submit. Your application goes to review. Sign in to your customer account and open My Applications to see its status and any next steps." },
-    { q: "What if there is a problem with my application?", a: "If the status is Needs Correction, open the application in My Applications and review the requested changes. Update the requested information or photos, then select Resubmit Application." },
+    { q: "What if there is a problem with my application?", a: "If the status is Rejected, open the application in My Applications to see the reason. If it can be fixed, select Correct and resubmit, update the requested information or photos, then submit. If it cannot be fixed, contact PIGEM or submit a new application." },
     { q: "How long is installation after approval?", a: "Please allow 3 to 5 business days after approval for installation scheduling." }
   ]
 };
@@ -455,10 +518,8 @@ function getCoverageBadgeHtml(app, alwaysShow) {
 }
 
 function getDefaultStatusInstruction(status, note) {
-  if (status === "Needs Correction") return note || "Please update the information or ID requested below.";
-  if (status === "Encoding") return note || "Your application passed initial verification and is now being encoded into the provider portal.";
   if (status === "Approved") return note || "The provider approved your application. Check your email and keep your phone available for updates.";
-  if (status === "Rejected") return note || "The provider did not approve your application. Check for recorded instructions or contact support.";
+  if (status === "Rejected") return note || "Your application was rejected. See the reason below.";
   return "We are reviewing your application. Please check your email for updates.";
 }
 
@@ -1129,7 +1190,7 @@ var DASHBOARD_TUTORIAL_STEPS = {
     {
       selector: "#cust-detail-box",
       title: "Step 3: Status Details and Requested Updates",
-      text: "If our verification team requests a correction, an update box appears here so you can edit the field or upload a clearer ID photo."
+      text: "If your application is rejected with a minor issue, a Correct and resubmit button appears here so you can fix the field or upload a clearer ID photo."
     },
     {
       selector: "#avatar-btn",
@@ -1159,19 +1220,14 @@ var DASHBOARD_TUTORIAL_STEPS = {
       text: "One-click access to verified applications that are currently being encoded into the provider portal."
     },
     {
-      selector: "#nav-correction",
-      title: "Step 5: Needs Correction",
-      text: "One-click access to applications waiting for the customer to submit a corrected detail or clearer ID photo."
-    },
-    {
       selector: "#nav-approved",
-      title: "Step 6: Approved Applications",
+      title: "Step 5: Approved Applications",
       text: "View all applications that passed provider validation and are scheduled for installation."
     },
     {
       selector: "#nav-rejected",
-      title: "Step 7: Rejected Applications",
-      text: "View applications that did not pass provider validation along with recorded validator remarks."
+      title: "Step 6: Rejected Applications",
+      text: "View rejected applications. Filter by who rejected them (screening, agent or provider) and by minor or major."
     }
   ],
   manager: [
@@ -1183,7 +1239,7 @@ var DASHBOARD_TUTORIAL_STEPS = {
     {
       selector: "#nav-app-all",
       title: "Step 2: All Applications and Status Shortcuts",
-      text: "Inspect any application or use the sidebar shortcuts for Encoding, Needs Correction, Approved, and Rejected."
+      text: "Inspect any application or use the sidebar shortcuts for Encoding, Approved, and Rejected."
     },
     {
       selector: "#nav-agent-links",

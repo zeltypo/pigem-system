@@ -997,7 +997,6 @@ function populateReportStatusFilter(subTab) {
       '<option value="Pending Review">Pending Review</option>' +
       '<option value="Under Agent Review">Under Agent Review</option>' +
       '<option value="Encoding">Encoding</option>' +
-      '<option value="Needs Correction">Needs Correction</option>' +
       '<option value="Approved">Approved / Submitted</option>' +
       '<option value="Rejected">Rejected</option>';
   }

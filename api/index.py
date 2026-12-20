@@ -31,7 +31,6 @@ import notifications_worker
 import phone_transfer
 import access
 import applications
-import guest_intake
 import communications
 import site_content
 import sms_admin
@@ -43,7 +42,6 @@ app.include_router(phone_transfer.router)
 app.include_router(site_content.router)
 app.include_router(communications.router)
 app.include_router(sms_admin.router)
-app.include_router(guest_intake.router)
 app.include_router(verified_contacts.router)
 app.include_router(selftest.router)
 
@@ -280,7 +278,7 @@ def get_referral_attribution(request: Request, response: Response):
             "total_applications": len(link_apps),
             "by_status": {
                 status: len([a for a in link_apps if a.get("status") == status])
-                for status in ["Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected", "Needs Correction"]
+                for status in ["Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected"]
             },
             "applications": link_apps[:20],
         })
@@ -309,18 +307,11 @@ class ApplicationSubmission(BaseModel):
 
 @app.post("/api/applications")
 def submit_application(request: Request, data: ApplicationSubmission):
-    authorization = request.headers.get("authorization")
-    guest = None if authorization else guest_intake.session(request)
-    if guest and guest["submitted"]:
-        return {"ref_no": guest["reference"], "guest": True}
-    user = access.verified_auth_user(authorization) if authorization else None
-    saved = applications.submit(user, data.details, data.front, data.back,
-                                data.form_version, data.custom_answers, data.additional_documents,
-                                submission_key=str(data.submission_key) if data.submission_key else None,
-                                guest=guest)
-    if guest:
-        return {"ref_no": saved["ref_no"], "guest": True}
-    return saved
+    # The applicant is signed in either as a Customer or by the Gmail code from the Apply form.
+    user = access.verified_auth_user(request.headers.get("authorization"))
+    return applications.submit(user, data.details, data.front, data.back,
+                               data.form_version, data.custom_answers, data.additional_documents,
+                               submission_key=str(data.submission_key) if data.submission_key else None)
 
 
 class ActivationRequest(BaseModel):
@@ -348,8 +339,10 @@ def activate_customer(data: ActivationRequest, request: Request):
     if not access.service_json("POST", "/rest/v1/rpc/pigem_activate_customer", json={
         "auth_user": user["id"], "chosen_username": data.username,
     }):
-        raise HTTPException(409, "An inactive Customer application account is required.")
-    return {"activated": True}
+        raise HTTPException(409, "This Gmail address is already registered. Sign in instead.")
+    # Connect every application that was submitted with this verified Gmail.
+    attached = access.attach_applications(user["id"])
+    return {"activated": True, "attached": attached}
 
 
 @app.get("/api/applications/{application_id}/customer-association")
@@ -372,7 +365,9 @@ class ApplicationStatusUpdate(BaseModel):
     status: str
     assigned_agent: Optional[str] = None
     agent_remarks: Optional[str] = ""
-    correction_note: Optional[str] = ""
+    rejection_level: Optional[str] = None
+    rejection_reason: Optional[str] = ""
+    correction_fields: list = Field(default_factory=list)
     customer_instruction: Optional[str] = ""
     encoded: Optional[bool] = None
     provider_ref: Optional[str] = ""
@@ -390,11 +385,8 @@ class ApproveApplicationRequest(BaseModel):
 
 
 class RejectApplicationRequest(BaseModel):
-    agent_remarks: str = Field(min_length=1, max_length=1000)
-
-
-class RequestCorrectionRequest(BaseModel):
-    correction_note: str = Field(min_length=1, max_length=1000)
+    rejection_level: str = Field(pattern=r"^(minor|major)$")
+    rejection_reason: str = Field(min_length=1, max_length=1000)
     correction_fields: list = Field(default_factory=list)
 
 
@@ -421,7 +413,7 @@ def list_applications(
         page = 1
     offset = (page - 1) * limit
 
-    select_fields = "id,ref_no,reference_no,customer_id,agent_id,agent_link_code,assigned_agent,plan,plan_id,plan_name,full_name,customer_name,first_name,middle_name,last_name,birth_date,phone,phone_alt,email,status,created_at,updated_at,screening,correction_fields,correction_note,agent_remarks,provider_ref,provider_remarks,customer_instruction,encoded,encoding_proof_url,form_version_id,agree_tu,has_correction"
+    select_fields = "id,ref_no,reference_no,customer_id,agent_id,agent_link_code,assigned_agent,plan,plan_id,plan_name,full_name,customer_name,first_name,middle_name,last_name,birth_date,phone,phone_alt,email,status,rejection_source,rejection_level,rejection_reason,created_at,updated_at,screening,correction_fields,correction_note,agent_remarks,provider_ref,provider_remarks,customer_instruction,encoded,encoding_proof_url,form_version_id,agree_tu,has_correction"
 
     params = {
         "select": select_fields,
@@ -510,37 +502,34 @@ def release_application(application_id: str, request: Request, response: Respons
 
 @app.post("/api/applications/{application_id}/status")
 def update_application_status(application_id: str, data: ApplicationStatusUpdate, request: Request, response: Response):
-    actor = access.verified_actor(request.headers.get("authorization"))
+    user = access.verified_auth_user(request.headers.get("authorization"))
+    actor = access.actor_for_user(user)
     if actor.role not in {"manager", "admin"}:
         raise HTTPException(403, "Manager or Admin sign-in required.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
         raise HTTPException(404, "Application unavailable.")
     application = access.application_for(actor, application_id)
 
-    allowed_statuses = {"Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected", "Needs Correction"}
+    allowed_statuses = {"Pending Review", "Under Agent Review", "Encoding", "Approved", "Rejected"}
     if data.status not in allowed_statuses:
         raise HTTPException(422, "Invalid status.")
 
-    if data.status == "Needs Correction" and application["status"] != "Needs Correction":
-        if not data.correction_note:
-            raise HTTPException(422, "Correction note is required when requesting correction.")
     if data.status == "Rejected" and application["status"] != "Rejected":
-        if not data.agent_remarks:
-            raise HTTPException(422, "Remarks are required when rejecting an application.")
+        if data.rejection_level not in ("minor", "major") or not (data.rejection_reason or "").strip():
+            raise HTTPException(422, "Choose minor or major and give a reason when rejecting an application.")
 
     # Use appropriate RPC based on target status
     try:
         if data.status == "Encoding" and application["status"] == "Under Agent Review":
-            result = site_content.rpc("pigem_start_encoding", auth_user=actor.auth_user_id, application_key=application_id)
+            result = site_content.rpc("pigem_start_encoding", auth_user=user["id"], application_key=application_id)
         elif data.status == "Approved" and application["status"] == "Encoding":
-            result = site_content.rpc("pigem_approve_application", auth_user=actor.auth_user_id, application_key=application_id,
+            result = site_content.rpc("pigem_approve_application", auth_user=user["id"], application_key=application_id,
                                        provider_ref=data.provider_ref or "", provider_remarks=data.provider_remarks or "")
-        elif data.status == "Rejected" and application["status"] == "Encoding":
-            result = site_content.rpc("pigem_reject_application", auth_user=actor.auth_user_id, application_key=application_id,
-                                       agent_remarks=data.agent_remarks or "")
-        elif data.status == "Needs Correction" and application["status"] in ("Under Agent Review", "Encoding"):
-            result = site_content.rpc("pigem_request_correction", auth_user=actor.auth_user_id, application_key=application_id,
-                                       correction_note=data.correction_note, correction_fields=data.correction_fields or [])
+        elif data.status == "Rejected" and application["status"] in ("Under Agent Review", "Encoding"):
+            # Before encoding = agent rejection; during encoding = provider rejection (decided in the database).
+            result = site_content.rpc("pigem_reject_application", auth_user=user["id"], application_key=application_id,
+                                       level_choice=data.rejection_level, reason_text=data.rejection_reason,
+                                       fields=data.correction_fields or [])
         else:
             # For other transitions (e.g., manager assigning agent, reopening), fall back to direct update
             # but still use optimistic locking
@@ -552,8 +541,6 @@ def update_application_status(application_id: str, data: ApplicationStatusUpdate
                 updates["assigned_agent"] = data.assigned_agent
             if data.agent_remarks is not None:
                 updates["agent_remarks"] = data.agent_remarks
-            if data.correction_note is not None:
-                updates["correction_note"] = data.correction_note
             if data.customer_instruction is not None:
                 updates["customer_instruction"] = data.customer_instruction
             if data.encoded is not None:
@@ -627,10 +614,6 @@ class ResubmitRequest(BaseModel):
     expected_updated_at: str
 
 
-class DeclineCorrectionRequest(BaseModel):
-    explanation: str = Field(default="", max_length=1000)
-
-
 @app.post("/api/applications/{application_id}/resubmit")
 def resubmit_application(application_id: str, data: ResubmitRequest, request: Request, response: Response):
     actor = access.verified_actor(request.headers.get("authorization"))
@@ -639,8 +622,8 @@ def resubmit_application(application_id: str, data: ResubmitRequest, request: Re
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
         raise HTTPException(404, "Application unavailable.")
     application = access.application_for(actor, application_id)
-    if application["status"] != "Needs Correction":
-        raise HTTPException(409, "Application is not awaiting correction.")
+    if application["status"] != "Rejected" or application.get("rejection_level") != "minor":
+        raise HTTPException(409, "Only an application rejected with a minor issue can be corrected.")
     if application["customer_id"] != actor.profile_id:
         raise HTTPException(403, "Not your application.")
 
@@ -655,27 +638,6 @@ def resubmit_application(application_id: str, data: ResubmitRequest, request: Re
 
     response.headers["Cache-Control"] = "no-store"
     return result
-
-
-@app.post("/api/applications/{application_id}/decline-correction")
-def decline_correction(application_id: str, data: DeclineCorrectionRequest, request: Request, response: Response):
-    actor = access.verified_actor(request.headers.get("authorization"))
-    if actor.role != "customer":
-        raise HTTPException(403, "Customer sign-in required.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
-        raise HTTPException(404, "Application unavailable.")
-    application = access.application_for(actor, application_id)
-    if application["status"] != "Needs Correction":
-        raise HTTPException(409, "Application is not awaiting correction.")
-    if application["customer_id"] != actor.profile_id:
-        raise HTTPException(403, "Not your application.")
-
-    declined = site_content.rpc("pigem_decline_correction", application_key=application_id, explanation=data.explanation)
-    if not declined:
-        raise HTTPException(409, "Could not decline correction.")
-
-    response.headers["Cache-Control"] = "no-store"
-    return {"declined": True}
 
 
 @app.get("/api/applications/{application_id}/workflow")
@@ -785,8 +747,7 @@ def browser_config():
     )}
     values.update(DOCUMENT_LIMIT=access.DOCUMENT_LIMIT, IMAGE_MIME=access.IMAGE_MIME,
                   PHONE_TRANSFER_LIMIT=phone_transfer.MAX_PHOTOS, PHONE_AUTH_ENABLED=communications.phone_enabled(),
-                  SMS_UPDATES_ENABLED=communications.sms_mode() == "textbee" and communications.textbee.configured(),
-                  GUEST_APPLICATION_ENABLED=guest_intake.enabled())
+                  SMS_UPDATES_ENABLED=communications.sms_mode() == "textbee" and communications.textbee.configured())
     return Response("window.PIGEM_CONFIG = " + json.dumps(values) + ";",
                     media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
@@ -1009,8 +970,8 @@ def send_notification(data: EmailRequest, request: Request):
         raise HTTPException(403, "Notification unavailable.")
     application = access.application_for(actor, reference, by_public_reference=app_id is None)
     status = application["status"]
-    if ((data.template_type == "correction" and status != "Needs Correction")
-            or status not in {"Needs Correction", "Approved", "Rejected", "Encoding"}):
+    if ((data.template_type == "correction" and status != "Rejected")
+            or status not in {"Approved", "Rejected", "Encoding"}):
         raise HTTPException(403, "Notification unavailable.")
     return {"queued": True}
 

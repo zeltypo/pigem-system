@@ -149,14 +149,14 @@ CREATE TABLE public.applications (
   ai_result                   JSONB,
   ai_log                      JSONB NOT NULL DEFAULT '[]'::jsonb,
 
-  status                      TEXT NOT NULL DEFAULT 'Pending Review' CHECK (status IN ('Pending Review','Under Agent Review','Encoding','Approved','Rejected','Needs Correction')),
+  status                      TEXT NOT NULL DEFAULT 'Pending Review' CHECK (status IN ('Pending Review','Under Agent Review','Encoding','Approved','Rejected')),
+  -- Who rejected the application, whether the customer can fix it, and why.
+  rejection_source            TEXT CHECK (rejection_source IN ('screening','agent','provider')),
+  rejection_level             TEXT CHECK (rejection_level IN ('minor','major')),
+  rejection_reason            TEXT,
   correction_note             TEXT,
   correction_fields           JSONB NOT NULL DEFAULT '[]'::jsonb,
   validator_raw_remark        TEXT,
-  correction_declined         BOOLEAN NOT NULL DEFAULT false,
-  correction_declined_reason  TEXT,
-  correction_declined_at      TIMESTAMPTZ,
-  last_correction_reminder_at TIMESTAMPTZ,
 
   agent_remarks               TEXT,
   provider_ref                TEXT,
@@ -180,14 +180,24 @@ CREATE OR REPLACE FUNCTION public.pigem_validate_status()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 BEGIN
   IF NEW.status = OLD.status THEN RETURN NEW; END IF;
+  -- A rejection must say minor or major, give a reason, and come from the right step:
+  -- screening (automatic, server only), agent (before encoding) or provider (after encoding).
+  IF NEW.status = 'Rejected' AND (
+    NEW.rejection_level IS NULL OR nullif(btrim(NEW.rejection_reason),'') IS NULL OR NOT (
+      (OLD.status IN ('Pending Review','Under Agent Review') AND NEW.rejection_source='screening'
+        AND current_user IN ('postgres','service_role')) OR
+      (OLD.status='Under Agent Review' AND NEW.rejection_source='agent') OR
+      (OLD.status='Encoding' AND NEW.rejection_source='provider'))
+  ) THEN RAISE EXCEPTION 'A rejection needs the correct source, minor or major, and a reason'; END IF;
   IF NOT (
-    (OLD.status='Pending Review' AND NEW.status='Under Agent Review') OR
-    (OLD.status='Pending Review' AND NEW.status='Needs Correction' AND current_user IN ('postgres','service_role') AND NEW.screening->>'auto_correction_sent'='true') OR
-    (OLD.status='Under Agent Review' AND NEW.status IN ('Encoding','Needs Correction')) OR
+    (OLD.status='Pending Review' AND NEW.status IN ('Under Agent Review','Rejected')) OR
+    (OLD.status='Under Agent Review' AND NEW.status IN ('Encoding','Rejected')) OR
     (OLD.status='Under Agent Review' AND NEW.status='Pending Review' AND
       OLD.assigned_agent IS NOT NULL AND NEW.assigned_agent IS NULL AND current_user IN ('postgres','service_role')) OR
-    (OLD.status='Encoding' AND NEW.status IN ('Approved','Rejected','Needs Correction')) OR
-    (OLD.status='Needs Correction' AND NEW.status IN ('Pending Review','Under Agent Review','Rejected'))
+    (OLD.status='Encoding' AND NEW.status IN ('Approved','Rejected')) OR
+    -- Only a minor rejection can go back to review, and only through the customer's resubmission.
+    (OLD.status='Rejected' AND OLD.rejection_level='minor' AND NEW.status IN ('Pending Review','Under Agent Review')
+      AND current_user IN ('postgres','service_role'))
   ) THEN RAISE EXCEPTION 'Invalid application status change: % to %',OLD.status,NEW.status; END IF;
   RETURN NEW;
 END $$;
@@ -526,7 +536,7 @@ BEGIN
     screening=screening || jsonb_build_object(
       'background_state',result_state,'state',CASE WHEN findings IS NULL THEN 'manual_fallback' ELSE 'completed' END,
       'manual_fallback',findings IS NULL OR COALESCE(findings->>'manualFallback'='true',false),'background_revision',job.revision,'background_findings',findings,
-      'phase',CASE WHEN findings IS NULL THEN 'Manual review needed' WHEN auto_correction THEN 'Correction requested' ELSE 'Ready for agent review' END,
+      'phase',CASE WHEN findings IS NULL THEN 'Manual review needed' WHEN auto_correction THEN 'Rejected by screening (customer can correct)' ELSE 'Ready for agent review' END,
       'auto_correction_sent',auto_correction,'auto_correction_type',CASE WHEN auto_correction THEN 'pigem_screening' ELSE '' END,
       'correction_photo_sides',CASE WHEN auto_correction THEN correction_sides ELSE '[]'::jsonb END,
       'finished_at',now(),'eta_seconds',0,'triage',triage,'route',COALESCE(findings->>'route',''),
@@ -535,13 +545,15 @@ BEGIN
       'review_recommended',triage<>'green','overall_match',triage='green',
       'Suggested_remark',COALESCE(findings->>'suggestedPoliteRemark',''),
       'browser_check',jsonb_build_object('reader_version',5,'revision',COALESCE(a.corrected_copy->>'submitted_at',to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),'findings',findings)),
-    updated_at=now(), status=CASE WHEN auto_correction THEN 'Needs Correction' ELSE a.status END,
+    updated_at=now(), status=CASE WHEN auto_correction THEN 'Rejected' ELSE a.status END,
+    rejection_source=CASE WHEN auto_correction THEN 'screening' ELSE a.rejection_source END,
+    rejection_level=CASE WHEN auto_correction THEN 'minor' ELSE a.rejection_level END,
+    rejection_reason=CASE WHEN auto_correction THEN correction_message ELSE a.rejection_reason END,
     correction_fields=CASE WHEN auto_correction THEN '["id_photo"]'::jsonb ELSE a.correction_fields END,
     correction_note=CASE WHEN auto_correction THEN correction_message ELSE a.correction_note END,
     customer_instruction=CASE WHEN auto_correction THEN correction_message ELSE a.customer_instruction END,
     agent_remarks=CASE WHEN auto_correction THEN correction_message ELSE a.agent_remarks END,
-    correction_declined=CASE WHEN auto_correction THEN false ELSE a.correction_declined END,
-    ai_result=jsonb_build_object('overall_status',CASE WHEN triage='green' THEN 'Verified' WHEN auto_correction THEN 'Needs Correction' ELSE 'Needs Review' END,'triage',triage,'route',findings->>'route',
+    ai_result=jsonb_build_object('overall_status',CASE WHEN triage='green' THEN 'Verified' WHEN auto_correction THEN 'Rejected' ELSE 'Needs Review' END,'triage',triage,'route',findings->>'route',
       'name_match',EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(findings->'fields','[]'::jsonb)) f WHERE f->>'key'='name' AND f->>'status'='match'),
       'birth_date_match',EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(findings->'fields','[]'::jsonb)) f WHERE f->>'key'='birth_date' AND f->>'status'='match'),
       'id_number_match',EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(findings->'fields','[]'::jsonb)) f WHERE f->>'key'='id_number' AND f->>'status'='match'),
@@ -552,11 +564,6 @@ BEGIN
     original_copy=CASE WHEN a.corrected_copy IS NULL AND findings IS NOT NULL THEN COALESCE(original_copy,'{}'::jsonb)||jsonb_build_object('screening_findings',findings) ELSE original_copy END,
     original_submission=CASE WHEN a.corrected_copy IS NULL AND findings IS NOT NULL THEN COALESCE(original_submission,'{}'::jsonb)||jsonb_build_object('screening_findings',findings) ELSE original_submission END
   WHERE id=job.application_id;
-  IF auto_correction THEN
-    INSERT INTO public.notifications(user_id,email,role,title,message,target_tab,target_id)
-    VALUES (a.customer_id,COALESCE(a.corrected_copy->>'contact_email',a.email),'customer',
-      'Update needed for application '||a.ref_no,correction_message,'tab-apps',a.id);
-  END IF;
   RETURN true;
 END $$;
 
@@ -923,17 +930,36 @@ BEGIN
 END
 $$;
 
+-- Registration (activate.html): the verified Gmail sign-in becomes a Customer account.
+-- The API then calls pigem_attach_applications to connect this Gmail's applications.
 CREATE FUNCTION public.pigem_activate_customer(auth_user uuid, chosen_username text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  account_email text;
+  profile_key text := gen_random_uuid()::text;
 BEGIN
   IF chosen_username IS NULL OR chosen_username !~ '^[A-Za-z0-9_.]{3,30}$' THEN
     RAISE EXCEPTION 'Invalid username';
   END IF;
-  UPDATE public.users AS u SET username = chosen_username, activated = true
-  FROM pigem_private.account_bindings b JOIN auth.users a ON a.id = b.auth_user_id
-  WHERE b.auth_user_id = auth_user AND a.email_confirmed_at IS NOT NULL AND a.is_anonymous IS NOT TRUE
-    AND u.id = b.profile_id AND u.role = 'customer' AND u.active AND NOT u.activated;
-  RETURN FOUND;
+  SELECT lower(email) INTO account_email FROM auth.users
+  WHERE id = auth_user AND email_confirmed_at IS NOT NULL AND is_anonymous IS NOT TRUE
+    AND lower(email) ~ '^[a-z0-9.]+@gmail[.]com$';
+  IF account_email IS NULL THEN RETURN false; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(auth_user::text, 0));
+  -- Already registered (or a staff account): nothing to create.
+  IF EXISTS (SELECT 1 FROM pigem_private.account_bindings WHERE auth_user_id = auth_user) THEN
+    RETURN false;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.users WHERE lower(username) = lower(chosen_username)) THEN
+    RAISE SQLSTATE 'PT409' USING MESSAGE = 'That username is already taken.';
+  END IF;
+  INSERT INTO public.users(id, username, email, full_name, role, activated)
+  VALUES (profile_key, chosen_username, account_email,
+    coalesce((SELECT full_name FROM public.applications WHERE lower(email) = account_email
+              ORDER BY created_at DESC LIMIT 1), chosen_username),
+    'customer', true);
+  INSERT INTO pigem_private.account_bindings VALUES (auth_user, profile_key);
+  RETURN true;
 END
 $$;
 
@@ -942,77 +968,6 @@ REVOKE ALL ON FUNCTION public.pigem_submit_application(uuid,jsonb,text,text),
 GRANT EXECUTE ON FUNCTION public.pigem_submit_application(uuid,jsonb,text,text),
     public.pigem_activate_customer(uuid,text) TO service_role;
 
-CREATE FUNCTION public.pigem_resubmit(application_key text, changes jsonb, expected_update timestamptz)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
-DECLARE
-  actor jsonb := public.pigem_actor(auth.uid());
-  old_row public.applications;
-  form public.applications := jsonb_populate_record(NULL::public.applications, changes);
-  result public.applications;
-  front_key text;
-  back_key text;
-BEGIN
-  SELECT * INTO old_row FROM public.applications WHERE id = application_key
-    AND customer_id = actor->>'id' AND actor->>'role' = 'customer'
-    AND status = 'Needs Correction' AND updated_at = expected_update FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'This application cannot be resubmitted'; END IF;
-  front_key := coalesce(form.id_front_path, old_row.id_front_path);
-  back_key := CASE WHEN changes ? 'id_back_path' THEN form.id_back_path ELSE old_row.id_back_path END;
-  IF front_key IS NULL OR EXISTS (
-    SELECT 1 FROM unnest(ARRAY[front_key, back_key]) AS photo(key)
-    WHERE photo.key IS NOT NULL AND NOT EXISTS (
-      SELECT 1 FROM pigem_private.document_bindings b
-      WHERE b.object_path = photo.key AND b.application_id = old_row.id
-        AND b.object_path LIKE ANY(ARRAY['original/%','correction/%'])
-    )
-  ) THEN RAISE EXCEPTION 'Application photos are unavailable'; END IF;
-  UPDATE public.applications SET
-    first_name = coalesce(form.first_name, old_row.first_name),
-    middle_name = coalesce(form.middle_name, old_row.middle_name),
-    last_name = coalesce(form.last_name, old_row.last_name),
-    full_name = coalesce(form.full_name, old_row.full_name),
-    customer_name = coalesce(form.full_name, old_row.full_name),
-    birth_date = coalesce(form.birth_date, old_row.birth_date),
-    phone = coalesce(form.phone, old_row.phone),
-    id_type = coalesce(form.id_type, old_row.id_type),
-    id_number = coalesce(form.id_number, old_row.id_number),
-    street = coalesce(form.street, old_row.street),
-    id_front_path = front_key, id_image_url = front_key,
-    id_back_path = back_key, id_back_image_url = back_key,
-    id_cropped_url = CASE WHEN front_key IS DISTINCT FROM old_row.id_front_path THEN '' ELSE old_row.id_cropped_url END,
-    cropped_id_url = CASE WHEN front_key IS DISTINCT FROM old_row.id_front_path THEN NULL ELSE old_row.cropped_id_url END,
-    cropped_id_path = CASE WHEN front_key IS DISTINCT FROM old_row.id_front_path THEN NULL ELSE old_row.cropped_id_path END,
-    id_back_cropped_url = CASE WHEN back_key IS DISTINCT FROM old_row.id_back_path THEN '' ELSE old_row.id_back_cropped_url END,
-    cropped_back_url = CASE WHEN back_key IS DISTINCT FROM old_row.id_back_path THEN NULL ELSE old_row.cropped_back_url END,
-    corrected_copy = (to_jsonb(old_row) || jsonb_build_object(
-      'first_name', coalesce(form.first_name, old_row.first_name),
-      'middle_name', coalesce(form.middle_name, old_row.middle_name),
-      'last_name', coalesce(form.last_name, old_row.last_name),
-      'full_name', coalesce(form.full_name, old_row.full_name),
-      'birth_date', coalesce(form.birth_date, old_row.birth_date),
-      'id_type', coalesce(form.id_type, old_row.id_type),
-      'id_number', coalesce(form.id_number, old_row.id_number),
-      'phone', coalesce(form.phone, old_row.phone), 'street', coalesce(form.street, old_row.street),
-      'contact_email', CASE WHEN lower(changes#>>'{corrected_copy,contact_email}') ~ '^[a-z0-9.]+@gmail[.]com$'
-        THEN lower(changes#>>'{corrected_copy,contact_email}')
-        ELSE coalesce(old_row.corrected_copy->>'contact_email',old_row.email) END,
-      'id_front_path',front_key,'id_image_url',front_key,'id_back_path',back_key,'id_back_image_url',back_key,
-      'submitted_at', now(), 'previous_submissions',
-      coalesce(old_row.corrected_copy->'previous_submissions','[]'::jsonb) ||
-        CASE WHEN old_row.corrected_copy IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(old_row.corrected_copy - 'previous_submissions') END
-    )) - 'corrected_copy' - 'original_copy' - 'original_submission',
-    status = CASE WHEN nullif(btrim(old_row.assigned_agent),'') IS NULL THEN 'Pending Review' ELSE 'Under Agent Review' END,
-    has_correction = true, updated_at = now()
-  WHERE id = old_row.id RETURNING * INTO result;
-  IF front_key IS DISTINCT FROM old_row.id_front_path OR back_key IS DISTINCT FROM old_row.id_back_path THEN
-    INSERT INTO public.documents(application_id, id_type, id_number, front_image_url, back_image_url, file_path, version)
-    VALUES (result.id, result.id_type, result.id_number, front_key, back_key, front_key, 'corrected');
-  END IF;
-  RETURN to_jsonb(result);
-END
-$$;
-REVOKE ALL ON FUNCTION public.pigem_resubmit(text,jsonb,timestamptz) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_resubmit(text,jsonb,timestamptz) TO authenticated;
 
 CREATE POLICY staff_update_application ON public.applications FOR UPDATE TO authenticated
 USING (
@@ -1027,7 +982,8 @@ WITH CHECK (
 );
 GRANT UPDATE (status, assigned_agent, agent_remarks, correction_note, correction_fields,
   validator_raw_remark, customer_instruction, has_correction, encoded, encoding_proof_url,
-  provider_ref, provider_remarks, updated_at, ai_log) ON public.applications TO authenticated;
+  provider_ref, provider_remarks, updated_at, ai_log,
+  rejection_source, rejection_level, rejection_reason) ON public.applications TO authenticated;
 
 CREATE POLICY staff_read_provider_updates ON public.provider_updates FOR SELECT TO authenticated
 USING (
@@ -1216,45 +1172,11 @@ BEGIN
   RETURN true;
 END $$;
 
--- Manager rejects application (Encoding -> Rejected)
-CREATE OR REPLACE FUNCTION public.pigem_reject_application(auth_user uuid, application_key text, agent_remarks text)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
-DECLARE
-  actor jsonb := public.pigem_actor(auth_user);
-  app public.applications%ROWTYPE;
-BEGIN
-  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501'; END IF;
-  IF COALESCE(actor->>'role', '') NOT IN ('manager','admin') THEN RAISE EXCEPTION 'Manager or Admin sign-in required' USING ERRCODE = '42501'; END IF;
-
-  SELECT * INTO app FROM public.applications WHERE id = application_key FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Application not found' USING ERRCODE = 'P0001'; END IF;
-
-  IF app.status <> 'Encoding' THEN
-    RAISE EXCEPTION 'Application must be in Encoding to reject' USING ERRCODE = '55P03';
-  END IF;
-
-  IF NOT public.pigem_can_read_application(app.customer_id, app.agent_id, app.assigned_agent) THEN
-    RAISE EXCEPTION 'Application access denied' USING ERRCODE = '42501';
-  END IF;
-
-  IF agent_remarks IS NULL OR trim(agent_remarks) = '' THEN
-    RAISE EXCEPTION 'Remarks are required when rejecting an application' USING ERRCODE = '42501';
-  END IF;
-
-  UPDATE public.applications
-  SET status = 'Rejected',
-      agent_remarks = agent_remarks,
-      updated_at = now()
-  WHERE id = application_key;
-
-  INSERT INTO public.system_logs(actor_username, actor_email, action, detail)
-  VALUES (actor->>'username', actor->>'email', 'reject_application', application_key);
-
-  RETURN true;
-END $$;
-
--- Manager/Agent requests correction (Under Agent Review/Encoding -> Needs Correction)
-CREATE OR REPLACE FUNCTION public.pigem_request_correction(auth_user uuid, application_key text, correction_note text, correction_fields jsonb DEFAULT '[]'::jsonb)
+-- Agent or Manager rejects an application. Before encoding the source is 'agent';
+-- during encoding it is 'provider' (the result of Red Fiber's validator).
+-- minor = the customer can correct and resubmit; major = cannot be corrected.
+CREATE OR REPLACE FUNCTION public.pigem_reject_application(auth_user uuid, application_key text,
+  level_choice text, reason_text text, fields jsonb DEFAULT '[]'::jsonb)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE
   actor jsonb := public.pigem_actor(auth_user);
@@ -1267,31 +1189,27 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Application not found' USING ERRCODE = 'P0001'; END IF;
 
   IF app.status NOT IN ('Under Agent Review','Encoding') THEN
-    RAISE EXCEPTION 'Application must be in Under Agent Review or Encoding to request correction' USING ERRCODE = '55P03';
+    RAISE EXCEPTION 'Only applications under review or in encoding can be rejected' USING ERRCODE = '55P03';
   END IF;
-
-  IF NOT public.pigem_can_read_application(app.customer_id, app.agent_id, app.assigned_agent) THEN
-    RAISE EXCEPTION 'Application access denied' USING ERRCODE = '42501';
-  END IF;
-
   IF actor->>'role' = 'agent' AND app.assigned_agent IS DISTINCT FROM '@' || ltrim(actor->>'username', '@') THEN
-    RAISE EXCEPTION 'Only assigned agent can request correction' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'Only the assigned agent can reject this application' USING ERRCODE = '42501';
   END IF;
-
-  IF correction_note IS NULL OR trim(correction_note) = '' THEN
-    RAISE EXCEPTION 'Correction note is required' USING ERRCODE = '42501';
+  IF level_choice IS NULL OR level_choice NOT IN ('minor','major') OR nullif(btrim(reason_text), '') IS NULL THEN
+    RAISE EXCEPTION 'Choose minor or major and give a reason' USING ERRCODE = '22023';
   END IF;
 
   UPDATE public.applications
-  SET status = 'Needs Correction',
-      correction_note = correction_note,
-      correction_fields = correction_fields,
-      has_correction = true,
+  SET status = 'Rejected',
+      rejection_source = CASE WHEN app.status = 'Encoding' THEN 'provider' ELSE 'agent' END,
+      rejection_level = level_choice,
+      rejection_reason = btrim(reason_text),
+      agent_remarks = btrim(reason_text),
+      correction_fields = CASE WHEN level_choice = 'minor' THEN COALESCE(fields, '[]'::jsonb) ELSE '[]'::jsonb END,
       updated_at = now()
   WHERE id = application_key;
 
   INSERT INTO public.system_logs(actor_username, actor_email, action, detail)
-  VALUES (actor->>'username', actor->>'email', 'request_correction', application_key);
+  VALUES (actor->>'username', actor->>'email', 'reject_application', application_key);
 
   RETURN true;
 END $$;
@@ -1319,23 +1237,21 @@ BEGIN
       IF COALESCE(actor->>'role', '') = 'agent' THEN
         transitions := '[{"action": "claim", "label": "Claim for Review", "target_status": "Under Agent Review"}]'::jsonb;
       ELSIF COALESCE(actor->>'role', '') IN ('manager','admin') THEN
-        transitions := '[{"action": "assign", "label": "Assign Agent", "target_status": "Under Agent Review"}, {"action": "correct", "label": "Request Correction", "target_status": "Needs Correction"}]'::jsonb;
+        transitions := '[{"action": "assign", "label": "Assign Agent", "target_status": "Under Agent Review"}]'::jsonb;
       END IF;
     WHEN 'Under Agent Review' THEN
       IF COALESCE(actor->>'role', '') = 'agent' AND app.assigned_agent = '@' || ltrim(actor->>'username', '@') THEN
-        transitions := '[{"action": "release", "label": "Release Claim", "target_status": "Pending Review"}, {"action": "start_encoding", "label": "Start Encoding", "target_status": "Encoding"}, {"action": "correct", "label": "Request Correction", "target_status": "Needs Correction"}]'::jsonb;
+        transitions := '[{"action": "release", "label": "Release Claim", "target_status": "Pending Review"}, {"action": "start_encoding", "label": "Start Encoding", "target_status": "Encoding"}, {"action": "reject", "label": "Reject", "target_status": "Rejected"}]'::jsonb;
       ELSIF COALESCE(actor->>'role', '') IN ('manager','admin') THEN
-        transitions := '[{"action": "reassign", "label": "Reassign Agent", "target_status": "Under Agent Review"}, {"action": "start_encoding", "label": "Start Encoding", "target_status": "Encoding"}, {"action": "correct", "label": "Request Correction", "target_status": "Needs Correction"}]'::jsonb;
+        transitions := '[{"action": "reassign", "label": "Reassign Agent", "target_status": "Under Agent Review"}, {"action": "start_encoding", "label": "Start Encoding", "target_status": "Encoding"}, {"action": "reject", "label": "Reject", "target_status": "Rejected"}]'::jsonb;
       END IF;
     WHEN 'Encoding' THEN
       IF COALESCE(actor->>'role', '') IN ('manager','admin') THEN
-        transitions := '[{"action": "approve", "label": "Approve", "target_status": "Approved"}, {"action": "reject", "label": "Reject", "target_status": "Rejected"}, {"action": "correct", "label": "Request Correction", "target_status": "Needs Correction"}]'::jsonb;
+        transitions := '[{"action": "approve", "label": "Approve", "target_status": "Approved"}, {"action": "reject", "label": "Record Provider Rejection", "target_status": "Rejected"}]'::jsonb;
       END IF;
-    WHEN 'Needs Correction' THEN
-      IF COALESCE(actor->>'role', '') = 'customer' AND app.customer_id = actor->>'id' THEN
-        transitions := '[{"action": "resubmit", "label": "Resubmit", "target_status": "Pending Review"}]'::jsonb;
-      ELSIF COALESCE(actor->>'role', '') IN ('manager','admin') THEN
-        transitions := '[{"action": "reopen", "label": "Reopen Review", "target_status": "Pending Review"}, {"action": "reject", "label": "Reject", "target_status": "Rejected"}]'::jsonb;
+    WHEN 'Rejected' THEN
+      IF COALESCE(actor->>'role', '') = 'customer' AND app.customer_id = actor->>'id' AND app.rejection_level = 'minor' THEN
+        transitions := '[{"action": "resubmit", "label": "Correct and resubmit", "target_status": "Under Agent Review"}]'::jsonb;
       END IF;
     ELSE
       transitions := '[]'::jsonb;
@@ -1352,15 +1268,13 @@ END $$;
 
 GRANT EXECUTE ON FUNCTION public.pigem_start_encoding(uuid,text),
   public.pigem_approve_application(uuid,text,text,text),
-  public.pigem_reject_application(uuid,text,text),
-  public.pigem_request_correction(uuid,text,text,jsonb),
+  public.pigem_reject_application(uuid,text,text,text,jsonb),
   public.pigem_get_application_workflow(uuid,text)
   TO service_role;
 
 REVOKE ALL ON FUNCTION public.pigem_start_encoding(uuid,text),
   public.pigem_approve_application(uuid,text,text,text),
-  public.pigem_reject_application(uuid,text,text),
-  public.pigem_request_correction(uuid,text,text,jsonb),
+  public.pigem_reject_application(uuid,text,text,text,jsonb),
   public.pigem_get_application_workflow(uuid,text)
   FROM PUBLIC, anon, authenticated;
 
@@ -1664,26 +1578,40 @@ END $$;
 CREATE TRIGGER snapshot_application_form BEFORE INSERT ON public.applications
 FOR EACH ROW EXECUTE FUNCTION pigem_private.snapshot_application_form();
 
+-- Customer notifications. Unowned applications (customer_id IS NULL) get none here;
+-- they get the "connect your account" emails from pigem_claim_ownership_email instead.
 CREATE FUNCTION pigem_private.application_event() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE title_text text; body_text text;
+DECLARE title_text text; body_text text; event_type text := NEW.status;
 BEGIN
   IF NEW.customer_id IS NULL THEN RETURN NEW; END IF;
   IF TG_OP='INSERT' THEN
     title_text := 'Application Received';
     body_text := 'Your application was received. Sign in to check its status.';
-  ELSIF OLD.status IS DISTINCT FROM NEW.status THEN
-    SELECT t,b INTO title_text,body_text FROM (VALUES
-      ('Needs Correction','Update Needed for Application','Sign in to review and update the requested requirements.'),
-      ('Approved','Application Approved','The provider approved your application. Sign in for the next instructions.'),
-      ('Rejected','Application Rejected','The provider did not approve your application. Sign in for any available instructions.'),
-      ('Encoding','Application Encoding','Your application is with the provider. Sign in to check for updates.')
-    ) AS messages(s,t,b) WHERE s=NEW.status;
+  ELSIF OLD.status='Rejected' AND OLD.corrected_copy IS DISTINCT FROM NEW.corrected_copy THEN
+    event_type := 'Resubmitted';
+    title_text := 'Application Update Received';
+    body_text := 'We received your corrections. Sign in to check the progress of your application.';
+    IF nullif(btrim(NEW.assigned_agent),'') IS NOT NULL THEN
+      INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
+      SELECT u.id,'agent','Customer Update Submitted (' || NEW.ref_no || ')','Corrections are ready for review.',
+        'tab-queue',NEW.id,concat('agent-resubmission:',NEW.id,':',txid_current())
+      FROM public.users u WHERE lower(u.username)=lower(ltrim(NEW.assigned_agent,'@')) AND u.role='agent' AND u.active
+      ON CONFLICT(event_key) DO NOTHING;
+    END IF;
+  ELSIF OLD.status IS DISTINCT FROM NEW.status AND NEW.status='Approved' THEN
+    title_text := 'Application Approved';
+    body_text := 'The provider approved your application. Sign in for the next instructions.';
+  ELSIF OLD.status IS DISTINCT FROM NEW.status AND NEW.status='Rejected' THEN
+    title_text := 'Application Rejected';
+    body_text := CASE WHEN NEW.rejection_level='minor'
+      THEN 'Sign in to see the reason, then correct and resubmit your application.'
+      ELSE 'Sign in to see the reason. This application cannot be corrected.' END;
   END IF;
   IF title_text IS NOT NULL THEN
     INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
     VALUES (NEW.customer_id,'customer',title_text || ' (' || NEW.ref_no || ')',body_text,'tab-apps',NEW.id,
-      concat('application:',NEW.id,':',NEW.status,':',txid_current()))
+      concat('application:',NEW.id,':',event_type,':',txid_current()))
     ON CONFLICT(event_key) DO NOTHING;
   END IF;
   RETURN NEW;
@@ -2149,19 +2077,6 @@ END
 $$;
 
 
-CREATE FUNCTION pigem_private.skip_legacy_correction_notice() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-BEGIN
-  IF NEW.event_key IS NULL AND NEW.target_tab='tab-apps'
-      AND NEW.title LIKE 'Update needed for application %'
-      AND EXISTS (SELECT 1 FROM public.notifications n WHERE n.target_id=NEW.target_id
-        AND n.event_key=concat('application:',NEW.target_id,':Needs Correction:',txid_current())) THEN
-    RETURN NULL;
-  END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER skip_legacy_correction_notice BEFORE INSERT ON public.notifications
-FOR EACH ROW EXECUTE FUNCTION pigem_private.skip_legacy_correction_notice();
 
 CREATE FUNCTION public.pigem_account_security_notice(auth_user uuid, reason text) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -2438,41 +2353,6 @@ BEGIN
   RETURN FOUND;
 END $$;
 
-CREATE OR REPLACE FUNCTION pigem_private.application_event() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE title_text text; body_text text; event_type text := NEW.status;
-BEGIN
-  IF NEW.customer_id IS NULL THEN RETURN NEW; END IF;
-  IF TG_OP='INSERT' THEN
-    title_text := 'Application Received';
-    body_text := 'Your application was received. Sign in to check its status.';
-  ELSIF OLD.status='Needs Correction' AND OLD.corrected_copy IS DISTINCT FROM NEW.corrected_copy THEN
-    event_type := 'Resubmitted';
-    title_text := 'Application Update Received';
-    body_text := 'We received your corrections. Sign in to check the progress of your application.';
-    IF nullif(btrim(NEW.assigned_agent),'') IS NOT NULL THEN
-      INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
-      SELECT u.id,'agent','Customer Update Submitted (' || NEW.ref_no || ')','Corrections are ready for review.',
-        'tab-queue',NEW.id,concat('agent-resubmission:',NEW.id,':',txid_current())
-      FROM public.users u WHERE lower(u.username)=lower(ltrim(NEW.assigned_agent,'@')) AND u.role='agent' AND u.active
-      ON CONFLICT(event_key) DO NOTHING;
-    END IF;
-  ELSIF OLD.status IS DISTINCT FROM NEW.status THEN
-    SELECT t,b INTO title_text,body_text FROM (VALUES
-      ('Needs Correction','Update Needed for Application','Sign in to review and update the requested requirements.'),
-      ('Approved','Application Approved','The provider approved your application. Sign in for the next instructions.'),
-      ('Rejected','Application Rejected','The provider did not approve your application. Sign in for any available instructions.'),
-      ('Encoding','Application Encoding','Your application is with the provider. Sign in to check for updates.')
-    ) AS messages(s,t,b) WHERE s=NEW.status;
-  END IF;
-  IF title_text IS NOT NULL THEN
-    INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
-    VALUES (NEW.customer_id,'customer',title_text || ' (' || NEW.ref_no || ')',body_text,'tab-apps',NEW.id,
-      concat('application:',NEW.id,':',event_type,':',txid_current()))
-    ON CONFLICT(event_key) DO NOTHING;
-  END IF;
-  RETURN NEW;
-END $$;
 
 CREATE TABLE pigem_private.application_receipts (
   auth_user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -2591,7 +2471,8 @@ BEGIN
   RETURN NEW;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.pigem_resubmit(application_key text, changes jsonb, expected_update timestamptz)
+-- Customer corrects a minor rejection. It goes back to the same Agent (or the Public Queue if none).
+CREATE FUNCTION public.pigem_resubmit(application_key text, changes jsonb, expected_update timestamptz)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE
   actor jsonb := public.pigem_actor(auth.uid());
@@ -2607,7 +2488,7 @@ DECLARE
 BEGIN
   SELECT * INTO old_row FROM public.applications WHERE id = application_key
     AND customer_id = actor->>'id' AND actor->>'role' = 'customer'
-    AND status = 'Needs Correction' AND updated_at = expected_update FOR UPDATE;
+    AND status = 'Rejected' AND rejection_level = 'minor' AND updated_at = expected_update FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'This application cannot be resubmitted'; END IF;
   front_key := coalesce(form.id_front_path, old_row.id_front_path);
   back_key := CASE WHEN changes ? 'id_back_path' THEN form.id_back_path ELSE old_row.id_back_path END;
@@ -2688,6 +2569,7 @@ BEGIN
         CASE WHEN old_row.corrected_copy IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(old_row.corrected_copy - 'previous_submissions') END
     )) - 'corrected_copy' - 'original_copy' - 'original_submission',
     status = CASE WHEN nullif(btrim(old_row.assigned_agent),'') IS NULL THEN 'Pending Review' ELSE 'Under Agent Review' END,
+    rejection_source = NULL, rejection_level = NULL, rejection_reason = NULL,
     has_correction = true, updated_at = now()
   WHERE id = old_row.id RETURNING * INTO result;
   IF front_key IS DISTINCT FROM old_row.id_front_path OR back_key IS DISTINCT FROM old_row.id_back_path THEN
@@ -2697,64 +2579,10 @@ BEGIN
   RETURN to_jsonb(result);
 END
 $$;
+REVOKE ALL ON FUNCTION public.pigem_resubmit(text,jsonb,timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_resubmit(text,jsonb,timestamptz) TO authenticated;
 
-CREATE FUNCTION public.pigem_decline_correction(application_key text, explanation text)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE
-  actor jsonb := public.pigem_actor(auth.uid());
-  reason_text text := coalesce(nullif(btrim(explanation),''),'Customer chose not to submit the requested correction.');
-BEGIN
-  IF actor->>'role' IS DISTINCT FROM 'customer' OR length(reason_text)>1000 THEN RETURN false; END IF;
-  UPDATE public.applications SET correction_declined=true, correction_declined_reason=reason_text,
-    correction_declined_at=now(), status='Rejected', updated_at=now(),
-    customer_instruction='Application closed because you declined the requested correction.',
-    ai_log=coalesce(ai_log,'[]'::jsonb)||jsonb_build_array(
-      jsonb_build_object('at',now(),'who','Customer','text','Customer closed the application.'))
-  WHERE id=application_key AND customer_id=actor->>'id' AND status='Needs Correction';
-  RETURN FOUND;
-END $$;
-REVOKE ALL ON FUNCTION public.pigem_decline_correction(text,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_decline_correction(text,text) TO authenticated;
 
-CREATE OR REPLACE FUNCTION pigem_private.application_event() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE title_text text; body_text text; event_type text := NEW.status;
-BEGIN
-  IF NEW.customer_id IS NULL THEN RETURN NEW; END IF;
-  IF TG_OP='INSERT' THEN
-    title_text := 'Application Received';
-    body_text := 'Your application was received. Sign in to check its status.';
-  ELSIF OLD.status='Needs Correction' AND OLD.corrected_copy IS DISTINCT FROM NEW.corrected_copy THEN
-    event_type := 'Resubmitted';
-    title_text := 'Application Update Received';
-    body_text := 'We received your corrections. Sign in to check the progress of your application.';
-    IF nullif(btrim(NEW.assigned_agent),'') IS NOT NULL THEN
-      INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
-      SELECT u.id,'agent','Customer Update Submitted (' || NEW.ref_no || ')','Corrections are ready for review.',
-        'tab-queue',NEW.id,concat('agent-resubmission:',NEW.id,':',txid_current())
-      FROM public.users u WHERE lower(u.username)=lower(ltrim(NEW.assigned_agent,'@')) AND u.role='agent' AND u.active
-      ON CONFLICT(event_key) DO NOTHING;
-    END IF;
-  ELSIF OLD.status IS DISTINCT FROM NEW.status AND NEW.correction_declined THEN
-    event_type := 'Customer Closed';
-    title_text := 'Application Closed';
-    body_text := 'Your application was closed because you declined the requested correction.';
-  ELSIF OLD.status IS DISTINCT FROM NEW.status THEN
-    SELECT t,b INTO title_text,body_text FROM (VALUES
-      ('Needs Correction','Update Needed for Application','Sign in to review and update the requested requirements.'),
-      ('Approved','Application Approved','The provider approved your application. Sign in for the next instructions.'),
-      ('Rejected','Application Rejected','The provider did not approve your application. Sign in for any available instructions.'),
-      ('Encoding','Application Encoding','Your application is with the provider. Sign in to check for updates.')
-    ) AS messages(s,t,b) WHERE s=NEW.status;
-  END IF;
-  IF title_text IS NOT NULL THEN
-    INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
-    VALUES (NEW.customer_id,'customer',title_text || ' (' || NEW.ref_no || ')',body_text,'tab-apps',NEW.id,
-      concat('application:',NEW.id,':',event_type,':',txid_current()))
-    ON CONFLICT(event_key) DO NOTHING;
-  END IF;
-  RETURN NEW;
-END $$;
 
 CREATE TABLE pigem_private.textbee_attempts (
   send_key text PRIMARY KEY,
@@ -2943,7 +2771,7 @@ DECLARE kind text;
 BEGIN
   IF NEW.event_key LIKE 'application:%' AND NEW.role='customer' THEN
     kind := split_part(NEW.event_key,':',3);
-    IF kind IN ('Pending Review','Needs Correction','Approved','Rejected','Resubmitted','Encoding','Account Created','Application Linked') THEN
+    IF kind IN ('Pending Review','Approved','Rejected','Resubmitted') THEN
       INSERT INTO pigem_private.notification_outbox(notification_id,event_type) VALUES(NEW.id,kind)
         ON CONFLICT DO NOTHING;
     END IF;
@@ -3045,202 +2873,12 @@ END $$;
 REVOKE ALL ON FUNCTION public.pigem_contact_reminder(uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.pigem_contact_reminder(uuid,text) TO service_role;
 
-CREATE TABLE pigem_private.guest_intakes (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  secret_digest text NOT NULL UNIQUE,
-  source_digest text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  app_id text UNIQUE REFERENCES public.applications(id),
-  claimed_by uuid REFERENCES auth.users(id),
-  registration_username text,
-  claim_digest text,
-  claim_expires_at timestamptz,
-  upload_count integer NOT NULL DEFAULT 0
-);
-CREATE INDEX guest_intakes_source_created ON pigem_private.guest_intakes(source_digest,created_at);
-CREATE TABLE pigem_private.guest_uploads (
-  path text PRIMARY KEY,
-  intake_id uuid NOT NULL REFERENCES pigem_private.guest_intakes(id),
-  expires_at timestamptz NOT NULL DEFAULT now()+interval '2 hours 5 minutes'
-);
-CREATE INDEX guest_uploads_expiry ON pigem_private.guest_uploads(expires_at);
-REVOKE ALL ON pigem_private.guest_intakes,pigem_private.guest_uploads FROM PUBLIC,anon,authenticated;
-
-CREATE FUNCTION public.pigem_guest_start(digest_key text, source_key text) RETURNS uuid
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE result uuid;
-BEGIN
-  PERFORM pg_advisory_xact_lock(hashtextextended(source_key,20261208));
-  IF (SELECT count(*) FROM pigem_private.guest_intakes WHERE source_digest=source_key
-       AND created_at>now()-interval '2 hours')>=5 THEN RETURN NULL; END IF;
-  INSERT INTO pigem_private.guest_intakes(secret_digest,source_digest) VALUES(digest_key,source_key)
-    RETURNING id INTO result;
-  RETURN result;
-END $$;
-
-CREATE FUNCTION public.pigem_guest_state(digest_key text) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT jsonb_build_object('id',g.id,'submitted',g.app_id IS NOT NULL,
-           'reference',a.ref_no,'full_name',a.full_name,'email',a.email,'phone',a.phone)
-  FROM pigem_private.guest_intakes g LEFT JOIN public.applications a ON a.id=g.app_id
-  WHERE g.secret_digest=digest_key AND g.claimed_by IS NULL AND g.created_at>now()-interval '90 minutes'
-$$;
-
-CREATE FUNCTION public.pigem_guest_reserve_upload(digest_key text, extension text) RETURNS text
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE intake uuid; object_path text;
-BEGIN
-  IF extension NOT IN ('jpg','png','webp') THEN RETURN NULL; END IF;
-  UPDATE pigem_private.guest_intakes SET upload_count=upload_count+1
-    WHERE secret_digest=digest_key AND created_at>now()-interval '90 minutes'
-      AND app_id IS NULL AND upload_count<18 RETURNING id INTO intake;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  object_path := 'original/'||intake||'/'||gen_random_uuid()||'.'||extension;
-  INSERT INTO pigem_private.guest_uploads(path,intake_id) VALUES(object_path,intake);
-  RETURN object_path;
-END $$;
-
-CREATE FUNCTION public.pigem_guest_submit(digest_key text, details jsonb, front_key text, back_key text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE
-  intake pigem_private.guest_intakes;
-  app_key text;
-  profile_key text := NULL;
-  reference text := 'PIGEM-' || upper(replace(gen_random_uuid()::text, '-', ''));
-  form public.applications := jsonb_populate_record(NULL::public.applications, details);
-  contact_email text := lower(form.email);
-BEGIN
-  SELECT * INTO intake FROM pigem_private.guest_intakes WHERE secret_digest=digest_key
-    AND created_at>now()-interval '90 minutes' AND claimed_by IS NULL FOR UPDATE;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  IF intake.app_id IS NOT NULL THEN
-    RETURN (SELECT jsonb_build_object('id',id,'ref_no',ref_no) FROM public.applications WHERE id=intake.app_id);
-  END IF;
-  IF public.pigem_maintenance_active() THEN RAISE SQLSTATE 'PT503' USING MESSAGE='New submissions are paused.'; END IF;
-  IF EXISTS (
-    SELECT 1 FROM unnest(ARRAY[front_key,back_key]||ARRAY(
-      SELECT value FROM jsonb_each_text(coalesce(details->'additional_documents','{}'::jsonb)))) AS files(path)
-    WHERE files.path IS NOT NULL AND NOT EXISTS
-      (SELECT 1 FROM pigem_private.guest_uploads u WHERE u.path=files.path AND u.intake_id=intake.id)
-  ) THEN RAISE SQLSTATE 'PT409' USING MESSAGE='Choose files from the current application session.'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.plans WHERE id = form.plan AND active) THEN
-    RAISE EXCEPTION 'Applications for this plan are unavailable';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'documents' AND name = front_key)
-     OR (back_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'documents' AND name = back_key)) THEN
-    RAISE EXCEPTION 'Application photos are unavailable';
-  END IF;
-  INSERT INTO public.applications (
-    ref_no, reference_no, customer_id, agent_link_code, plan, first_name, middle_name, last_name, full_name,
-    birth_date, phone, phone_alt, email, house_no, house_suffix, unit_no, unit_type, floor_no, building_name,
-    street, subdivision, barangay, city, province, landmark, address_line, lat, lng, id_type, id_number,
-    id_front_path, id_back_path, id_image_url, id_back_image_url, remarks, agree_tu, original_copy, original_submission,
-    plan_id, plan_name, customer_name
-  ) VALUES (
-    reference, reference, profile_key, form.agent_link_code, form.plan, form.first_name, form.middle_name, form.last_name,
-    concat_ws(' ', form.first_name, nullif(nullif(form.middle_name, 'N/A'), ''), form.last_name),
-    form.birth_date, form.phone, form.phone_alt, contact_email, form.house_no, form.house_suffix, form.unit_no, form.unit_type,
-    form.floor_no, form.building_name, form.street, form.subdivision, form.barangay, form.city, form.province, form.landmark,
-    form.address_line, form.lat, form.lng, form.id_type, form.id_number, front_key, back_key, front_key, back_key, form.remarks,
-    coalesce(form.agree_tu, false), details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key),
-    details || jsonb_build_object('id_image_url',front_key,'id_back_image_url',back_key,'email',contact_email),
-    form.plan, (SELECT name FROM public.plans WHERE id=form.plan),
-    concat_ws(' ', form.first_name, nullif(nullif(form.middle_name, 'N/A'), ''), form.last_name)
-  ) RETURNING id INTO app_key;
-  INSERT INTO pigem_private.document_bindings VALUES (front_key, app_key);
-  IF back_key IS NOT NULL THEN INSERT INTO pigem_private.document_bindings VALUES (back_key, app_key); END IF;
-  INSERT INTO pigem_private.document_bindings(object_path, application_id)
-    SELECT val #>> '{}', app_key FROM jsonb_each(coalesce(details->'additional_documents','{}'::jsonb)) AS extra(k,val);
-  INSERT INTO public.documents(application_id, doc_type, file_path, version)
-    SELECT app_key, k, val #>> '{}', 'additional'
-    FROM jsonb_each(coalesce(details->'additional_documents','{}'::jsonb)) AS extra(k,val);
-  INSERT INTO public.documents(application_id, id_type, id_number, front_image_url, back_image_url, file_path, version)
-    VALUES (app_key, form.id_type, form.id_number, front_key, back_key, front_key, 'original');
-
-  UPDATE pigem_private.guest_intakes SET app_id=app_key WHERE id=intake.id;
-  RETURN jsonb_build_object('id',app_key,'ref_no',reference);
-END $$;
-
 CREATE TABLE pigem_private.customer_contact_details (
   auth_user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   email text NOT NULL,
   phone text NOT NULL
 );
 REVOKE ALL ON pigem_private.customer_contact_details FROM PUBLIC,anon,authenticated;
-
-CREATE FUNCTION public.pigem_guest_reserve_registration(digest_key text, chosen_name text) RETURNS uuid
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE intake uuid;
-BEGIN
-  IF chosen_name !~ '^[a-z0-9_.-]{3,30}$'
-     OR EXISTS (SELECT 1 FROM public.users WHERE lower(username)=chosen_name) THEN RETURN NULL; END IF;
-  UPDATE pigem_private.guest_intakes SET registration_username=chosen_name
-    WHERE secret_digest=digest_key AND app_id IS NOT NULL AND claimed_by IS NULL
-      AND created_at>now()-interval '90 minutes'
-      RETURNING id INTO intake;
-  RETURN intake;
-END $$;
-
-CREATE FUNCTION public.pigem_guest_claim(digest_key text, account_id uuid, registration jsonb DEFAULT NULL, recovery boolean DEFAULT false)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE intake pigem_private.guest_intakes; profile text; app_ref text; chosen_name text;
-BEGIN
-  SELECT * INTO intake FROM pigem_private.guest_intakes WHERE secret_digest=digest_key AND app_id IS NOT NULL
-     AND (created_at>now()-interval '90 minutes' OR (recovery AND claim_expires_at>now())) FOR UPDATE;
-  IF NOT FOUND THEN RETURN false; END IF;
-  IF intake.claimed_by IS NOT NULL THEN RETURN intake.claimed_by=account_id; END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended(account_id::text,0));
-  SELECT id INTO profile FROM public.users WHERE id=public.pigem_actor(account_id)->>'id' AND role='customer';
-  IF profile IS NULL AND registration IS NOT NULL THEN
-    chosen_name := registration->>'username';
-    IF chosen_name IS NULL OR chosen_name IS DISTINCT FROM intake.registration_username
-       OR NOT EXISTS (SELECT 1 FROM auth.users a WHERE a.id=account_id
-            AND a.email=intake.id||'@customer.pigem.invalid' AND a.email_confirmed_at IS NOT NULL
-            AND to_jsonb(a)->'raw_app_meta_data'->>'pigem_guest_identity'='true')
-       OR EXISTS (SELECT 1 FROM pigem_private.account_bindings b WHERE b.auth_user_id=account_id)
-    THEN RETURN false; END IF;
-    PERFORM pg_advisory_xact_lock(hashtextextended(chosen_name,20261209));
-    IF EXISTS (SELECT 1 FROM public.users WHERE lower(username)=chosen_name) THEN RETURN false; END IF;
-    profile := gen_random_uuid()::text;
-    INSERT INTO public.users(id,username,full_name,role) VALUES(profile,chosen_name,registration->>'full_name','customer');
-    INSERT INTO pigem_private.account_bindings VALUES(account_id,profile);
-    INSERT INTO pigem_private.customer_contact_details VALUES(account_id,registration->>'email',registration->>'phone');
-  END IF;
-  IF profile IS NULL THEN RETURN false; END IF;
-  UPDATE public.applications SET customer_id=profile WHERE id=intake.app_id AND customer_id IS NULL RETURNING ref_no INTO app_ref;
-  IF NOT FOUND THEN RAISE SQLSTATE 'PT409' USING MESSAGE='This application is already associated with an account.'; END IF;
-  UPDATE pigem_private.guest_intakes SET claimed_by=account_id,claim_digest=NULL,claim_expires_at=NULL WHERE id=intake.id;
-  INSERT INTO public.notifications(user_id,role,title,message,target_tab,target_id,event_key)
-  VALUES(profile,'customer',CASE WHEN registration IS NULL THEN 'Application Successfully Linked' ELSE 'Customer Account Created' END,
-         CASE WHEN registration IS NULL THEN 'Your submitted application is now in My Applications. Your account information remains unchanged.'
-              ELSE 'Your PIGEM Customer account is ready. You can manage your applications now. Verify your contacts later to use them for recovery.' END,
-         'tab-apps',intake.app_id,'application:'||intake.app_id||':'||
-           CASE WHEN registration IS NULL THEN 'Application Linked' ELSE 'Account Created' END||':guest')
-  ON CONFLICT DO NOTHING;
-  RETURN true;
-END $$;
-
-CREATE FUNCTION public.pigem_guest_cleanup() RETURNS SETOF text
-LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT u.path FROM pigem_private.guest_uploads u JOIN pigem_private.guest_intakes g ON g.id=u.intake_id
-  WHERE u.expires_at<now() AND g.created_at<now()-interval '90 minutes'
-    AND NOT EXISTS(SELECT 1 FROM pigem_private.document_bindings b WHERE b.object_path=u.path)
-  ORDER BY u.expires_at LIMIT 25
-$$;
-CREATE FUNCTION public.pigem_guest_cleanup_done(object_path text) RETURNS void
-LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
-  DELETE FROM pigem_private.guest_uploads u WHERE u.path=object_path AND u.expires_at<now()
-    AND NOT EXISTS(SELECT 1 FROM pigem_private.document_bindings b WHERE b.object_path=u.path)
-$$;
-
-REVOKE ALL ON FUNCTION public.pigem_guest_start(text,text),public.pigem_guest_state(text),
- public.pigem_guest_reserve_upload(text,text),public.pigem_guest_submit(text,jsonb,text,text),
- public.pigem_guest_reserve_registration(text,text),public.pigem_guest_claim(text,uuid,jsonb,boolean),
- public.pigem_guest_cleanup(),public.pigem_guest_cleanup_done(text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_guest_start(text,text),public.pigem_guest_state(text),
- public.pigem_guest_reserve_upload(text,text),public.pigem_guest_submit(text,jsonb,text,text),
- public.pigem_guest_reserve_registration(text,text),public.pigem_guest_claim(text,uuid,jsonb,boolean),
- public.pigem_guest_cleanup(),public.pigem_guest_cleanup_done(text) TO service_role;
 
 CREATE FUNCTION pigem_private.protect_guest_login_identity() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -3293,16 +2931,16 @@ BEGIN
   WHERE id = auth_user AND email_confirmed_at IS NOT NULL AND is_anonymous IS NOT TRUE;
   IF account_email IS NULL THEN RAISE EXCEPTION 'Verified account required'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(auth_user::text, 0));
+  IF EXISTS (SELECT 1 FROM pigem_private.account_bindings b JOIN public.users u ON u.id = b.profile_id
+             WHERE b.auth_user_id = auth_user AND u.role <> 'customer') THEN
+    RAISE EXCEPTION 'Use a Customer account to apply';
+  END IF;
+  -- Owner = the registered Customer account of this verified Gmail. A public applicant who has
+  -- not registered yet gets no account: customer_id stays NULL until pigem_attach_applications.
   SELECT u.id, u.activated INTO profile_key, profile_activated
   FROM pigem_private.account_bindings b JOIN public.users u ON u.id = b.profile_id
-  WHERE b.auth_user_id = auth_user AND u.role = 'customer' AND u.active;
-  IF profile_key IS NULL THEN
-    profile_key := gen_random_uuid()::text;
-    profile_activated := false;
-    INSERT INTO public.users(id, username, email, full_name, role, activated)
-    VALUES (profile_key, profile_key, account_email, concat_ws(' ', form.first_name, form.middle_name, form.last_name), 'customer', false);
-    INSERT INTO pigem_private.account_bindings VALUES (auth_user, profile_key);
-  END IF;
+  WHERE b.auth_user_id = auth_user AND u.role = 'customer' AND u.active AND u.activated;
+  profile_activated := profile_key IS NOT NULL;
   contact_email := CASE WHEN profile_activated AND lower(form.email) ~ '^[a-z0-9.]+@gmail[.]com$'
     THEN lower(form.email) ELSE account_email END;
   IF contact_email LIKE '%@customer.pigem.invalid' THEN
@@ -3311,7 +2949,7 @@ BEGIN
   IF retry_key IS NOT NULL THEN
     SELECT jsonb_build_object('id', a.id, 'ref_no', a.ref_no, 'activated', profile_activated) INTO saved
     FROM pigem_private.application_receipts r JOIN public.applications a ON a.id=r.application_id
-    WHERE r.auth_user_id=auth_user AND r.submission_key=retry_key AND a.customer_id=profile_key;
+    WHERE r.auth_user_id=auth_user AND r.submission_key=retry_key;
     IF FOUND THEN RETURN saved; END IF;
     details := details - 'submission_key';
   END IF;
@@ -3352,66 +2990,12 @@ BEGIN
     INSERT INTO pigem_private.application_receipts(auth_user_id, submission_key, application_id)
     VALUES(auth_user, retry_key, app_key);
   END IF;
+  IF profile_key IS NULL THEN
+    INSERT INTO pigem_private.ownership_emails(application_id) VALUES (app_key);
+  END IF;
   RETURN jsonb_build_object('id', app_key, 'ref_no', reference, 'activated', profile_activated);
 END
 $$;
-
-CREATE FUNCTION public.pigem_guest_owns_uploads(digest_key text, object_paths text[]) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM pigem_private.guest_intakes i
-    WHERE i.secret_digest=digest_key AND i.app_id IS NULL AND i.created_at>now()-interval '90 minutes'
-    AND cardinality(object_paths) BETWEEN 1 AND 18
-    AND NOT EXISTS (SELECT 1 FROM unnest(object_paths) f(path) WHERE NOT EXISTS (
-      SELECT 1 FROM pigem_private.guest_uploads u WHERE u.intake_id=i.id AND u.path=f.path
-    ))
-  )
-$$;
-REVOKE ALL ON FUNCTION public.pigem_guest_owns_uploads(text,text[]) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_guest_owns_uploads(text,text[]) TO service_role;
-
-CREATE TABLE pigem_private.guest_claim_attempts (
-  account_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  window_start timestamptz NOT NULL,
-  attempts integer NOT NULL
-);
-REVOKE ALL ON pigem_private.guest_claim_attempts FROM PUBLIC,anon,authenticated;
-
-CREATE FUNCTION public.pigem_guest_issue_claim(digest_key text, claim_key text) RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-BEGIN
-  UPDATE pigem_private.guest_intakes SET claim_digest=claim_key,
-    claim_expires_at=now()+interval '7 days'
-  WHERE secret_digest=digest_key AND app_id IS NOT NULL AND claimed_by IS NULL
-    AND created_at>now()-interval '90 minutes' AND claim_digest IS NULL;
-  RETURN FOUND;
-END $$;
-
-CREATE FUNCTION public.pigem_guest_recover_claim(app_reference text, claim_key text, account_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE attempts_used integer; actor jsonb; app record; intake pigem_private.guest_intakes;
-BEGIN
-  actor := public.pigem_actor(account_id);
-  IF actor->>'role' IS DISTINCT FROM 'customer' THEN RETURN NULL; END IF;
-  INSERT INTO pigem_private.guest_claim_attempts AS attempts(account_id,window_start,attempts)
-    VALUES(account_id,date_trunc('hour',now()),1)
-  ON CONFLICT ON CONSTRAINT guest_claim_attempts_pkey DO UPDATE SET
-    attempts=CASE WHEN attempts.window_start=excluded.window_start THEN attempts.attempts+1 ELSE 1 END,
-    window_start=excluded.window_start
-    WHERE attempts.window_start<>excluded.window_start OR attempts.attempts<10
-  RETURNING attempts.attempts INTO attempts_used;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  SELECT id,customer_id INTO app FROM public.applications WHERE ref_no=app_reference;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  IF app.customer_id=actor->>'id' THEN RETURN jsonb_build_object('status','already_owned','id',app.id); END IF;
-  IF app.customer_id IS NOT NULL THEN RETURN NULL; END IF;
-  SELECT * INTO intake FROM pigem_private.guest_intakes WHERE app_id=app.id
-    AND claimed_by IS NULL AND claim_digest=claim_key AND claim_expires_at>now() FOR UPDATE;
-  IF NOT FOUND OR NOT public.pigem_guest_claim(intake.secret_digest,account_id,NULL,true) THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('status','linked','id',app.id);
-END $$;
-REVOKE ALL ON FUNCTION public.pigem_guest_issue_claim(text,text),public.pigem_guest_recover_claim(text,text,uuid) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_guest_issue_claim(text,text),public.pigem_guest_recover_claim(text,text,uuid) TO service_role;
 
 CREATE FUNCTION pigem_private.label_new_customer_application() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -3452,32 +3036,6 @@ CREATE TRIGGER audit_application_workflow
 AFTER UPDATE OF customer_id, assigned_agent, status ON public.applications
 FOR EACH ROW EXECUTE FUNCTION pigem_private.audit_application_workflow();
 
-CREATE FUNCTION public.pigem_guest_abandoned_identities() RETURNS SETOF uuid
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT a.id FROM auth.users a
-  JOIN pigem_private.guest_intakes g ON a.email=g.id||'@customer.pigem.invalid'
-  WHERE a.raw_app_meta_data->>'pigem_guest_identity'='true'
-    AND a.created_at<now()-interval '1 day'
-    AND g.created_at<now()-interval '1 day' AND g.claimed_by IS NULL
-    AND NOT EXISTS (SELECT 1 FROM pigem_private.account_bindings b WHERE b.auth_user_id=a.id)
-  ORDER BY a.created_at LIMIT 10
-$$;
-REVOKE ALL ON FUNCTION public.pigem_guest_abandoned_identities() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_guest_abandoned_identities() TO service_role;
-
-CREATE FUNCTION public.pigem_guest_prune_sessions() RETURNS void
-LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
-  DELETE FROM pigem_private.guest_intakes
-  WHERE id IN (
-    SELECT g.id FROM pigem_private.guest_intakes g
-    WHERE g.app_id IS NULL AND g.created_at<now()-interval '1 day'
-      AND NOT EXISTS (SELECT 1 FROM pigem_private.guest_uploads u WHERE u.intake_id=g.id)
-    ORDER BY g.created_at LIMIT 25
-  )
-$$;
-REVOKE ALL ON FUNCTION public.pigem_guest_prune_sessions() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_guest_prune_sessions() TO service_role;
-
 ALTER TABLE pigem_private.customer_contact_details ADD COLUMN email_verified_at timestamptz;
 CREATE UNIQUE INDEX customer_verified_email_key ON pigem_private.customer_contact_details(email)
   WHERE email_verified_at IS NOT NULL;
@@ -3508,18 +3066,6 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog 
         OR EXISTS (SELECT 1 FROM pigem_private.account_bindings b JOIN public.users u ON u.id=b.profile_id
                    WHERE b.auth_user_id=a.id AND u.role='customer' AND u.active AND NOT u.activated)))
 $$;
-
-ALTER TABLE pigem_private.guest_intakes ADD COLUMN qr_transfers integer NOT NULL DEFAULT 0;
-CREATE FUNCTION public.pigem_reserve_guest_qr(digest_key text) RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-BEGIN
-  UPDATE pigem_private.guest_intakes SET qr_transfers=qr_transfers+1
-  WHERE secret_digest=digest_key AND created_at>now()-interval '90 minutes'
-    AND app_id IS NULL AND qr_transfers<5;
-  RETURN FOUND;
-END $$;
-REVOKE ALL ON FUNCTION public.pigem_reserve_guest_qr(text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.pigem_reserve_guest_qr(text) TO service_role;
 
 CREATE FUNCTION public.pigem_independent_email(target uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -3872,5 +3418,76 @@ FOR EACH ROW EXECUTE FUNCTION pigem_private.audit_provider_and_referral();
 CREATE TRIGGER audit_referral_record AFTER INSERT OR UPDATE OF active ON public.agent_links
 FOR EACH ROW EXECUTE FUNCTION pigem_private.audit_provider_and_referral();
 
+
+
+-- ===== Application ownership by verified Gmail =====
+-- An application with customer_id IS NULL has no owner yet. It is connected automatically when a
+-- Customer account with the same verified Gmail signs in or finishes registering.
+
+-- Connects every unowned application whose Gmail equals this Customer account's verified Gmail.
+-- Called by the API right after sign-in (access.sign_in) and after registration (/api/account/activate).
+CREATE FUNCTION public.pigem_attach_applications(auth_user uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  profile_key text;
+  account_email text;
+  attached integer;
+BEGIN
+  SELECT u.id, lower(a.email) INTO profile_key, account_email
+  FROM pigem_private.account_bindings b
+  JOIN public.users u ON u.id = b.profile_id
+  JOIN auth.users a ON a.id = b.auth_user_id
+  WHERE b.auth_user_id = auth_user AND u.role = 'customer' AND u.active AND u.activated
+    AND a.email_confirmed_at IS NOT NULL AND a.is_anonymous IS NOT TRUE;
+  IF profile_key IS NULL THEN RETURN 0; END IF;
+  UPDATE public.applications SET customer_id = profile_key
+  WHERE customer_id IS NULL AND lower(email) = account_email;
+  GET DIAGNOSTICS attached = ROW_COUNT;
+  RETURN attached;
+END $$;
+
+-- "Connect your account" emails for unowned applications. Step 1 = confirmation after submitting,
+-- step 2 = reminder after 1 day, step 3 = reminder after 3 days. They stop once there is an owner.
+CREATE TABLE pigem_private.ownership_emails (
+  application_id text PRIMARY KEY REFERENCES public.applications(id) ON DELETE CASCADE,
+  steps_sent     integer NOT NULL DEFAULT 0,
+  last_try_at    timestamptz
+);
+REVOKE ALL ON pigem_private.ownership_emails FROM PUBLIC, anon, authenticated;
+
+-- The notification worker takes one email that is due. last_try_at keeps two workers from sending
+-- the same email at once; a failed send is tried again after 10 minutes.
+CREATE FUNCTION public.pigem_claim_ownership_email()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  job record;
+BEGIN
+  SELECT o.application_id, o.steps_sent + 1 AS step, a.email, a.ref_no INTO job
+  FROM pigem_private.ownership_emails o JOIN public.applications a ON a.id = o.application_id
+  WHERE a.customer_id IS NULL
+    AND (o.last_try_at IS NULL OR o.last_try_at < now() - interval '10 minutes')
+    AND (o.steps_sent = 0
+      OR (o.steps_sent = 1 AND a.created_at < now() - interval '1 day')
+      OR (o.steps_sent = 2 AND a.created_at < now() - interval '3 days'))
+  ORDER BY a.created_at LIMIT 1
+  FOR UPDATE OF o SKIP LOCKED;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  UPDATE pigem_private.ownership_emails SET last_try_at = now() WHERE application_id = job.application_id;
+  RETURN jsonb_build_object('app_id', job.application_id, 'step', job.step,
+                            'email', job.email, 'reference', job.ref_no);
+END $$;
+
+-- The worker reports a sent email so the next step waits for its time.
+CREATE FUNCTION public.pigem_finish_ownership_email(app_id text, step integer)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
+  UPDATE pigem_private.ownership_emails SET steps_sent = step, last_try_at = NULL
+  WHERE application_id = app_id AND steps_sent = step - 1
+  RETURNING true
+$$;
+
+REVOKE ALL ON FUNCTION public.pigem_attach_applications(uuid), public.pigem_claim_ownership_email(),
+  public.pigem_finish_ownership_email(text,integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pigem_attach_applications(uuid), public.pigem_claim_ownership_email(),
+  public.pigem_finish_ownership_email(text,integer) TO service_role;
 
 COMMIT;

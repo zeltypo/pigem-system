@@ -611,14 +611,6 @@ async function dbFindDuplicateCustomerApplication(email, appData) {
   return { isDuplicate: false };
 }
 
-async function dbDeclineApplicationCorrection(appId, reasonText) {
-  const {data, error} = await supabaseClient.rpc("pigem_decline_correction", {
-    application_key: appId, explanation: String(reasonText || "").trim()
-  });
-  if (error || data !== true) throw new Error("This application cannot be closed. Refresh and try again.");
-  return true;
-}
-
 function _stripOptionalAppColumns(payload) {
   var copy = Object.assign({}, payload);
   var optionalCols = [
@@ -626,10 +618,6 @@ function _stripOptionalAppColumns(payload) {
     "id_back_cropped_url",
     "cropped_id_url",
     "cropped_back_url",
-    "correction_declined",
-    "correction_declined_reason",
-    "correction_declined_at",
-    "last_correction_reminder_at",
     "id_back_image_url",
     "customer_name"
   ];
@@ -995,7 +983,10 @@ var DEFAULT_DEMO_APPS = [
     landmark: "Beside Barangay Hall",
     latitude: 14.3270,
     longitude: 120.9380,
-    status: "Needs Correction",
+    status: "Rejected",
+    rejection_source: "agent",
+    rejection_level: "minor",
+    rejection_reason: "Unclear or blurry ID photo. Please upload a clearer photo of your National ID (glare on the ID number).",
     assigned_agent: "agent@demo.test",
     agent_remarks: "Please upload a clearer photo of your National ID (glare on the ID number).",
     encoded: false,
@@ -1187,7 +1178,7 @@ function hideMsg(id) {
 
 const applicationStatusTones = new Map([
   ["Pending Review", "gray"], ["Processing", "gray"], ["Under Agent Review", "amber"],
-  ["Encoding", "blue"], ["Submitted to Provider", "blue"], ["Needs Correction", "red"],
+  ["Encoding", "blue"], ["Submitted to Provider", "blue"],
   ["Approved", "green"], ["Rejected", "red"]
 ]);
 
@@ -1210,9 +1201,16 @@ function getCustomerStatus(rawStatus) {
   return "Processing";
 }
 
+// Customers see only Processing, Approved or Rejected.
 function customerStatusBadge(rawStatus) {
-  const label = rawStatus === "Needs Correction" ? rawStatus : getCustomerStatus(rawStatus);
-  return statusBadge(rawStatus, label);
+  return statusBadge(rawStatus, getCustomerStatus(rawStatus));
+}
+
+// Staff label for a rejection, e.g. "Rejected · Provider · Major".
+function rejectionLabel(app) {
+  if (app.status !== "Rejected" || !app.rejection_source) return app.status;
+  const source = {screening: "Screening", agent: "Agent", provider: "Provider"}[app.rejection_source] || "";
+  return "Rejected · " + source + " · " + (app.rejection_level === "major" ? "Major" : "Minor");
 }
 
 function isAiEnabled() {
@@ -2293,7 +2291,7 @@ if (typeof apiSendOtpEmail === "undefined") {
 if (typeof apiSendStatusEmail === "undefined") {
   window.apiSendStatusEmail = async function (toEmail, fullName, refNo, status, remarks, targetSummary) {
     var st = (status || "").toLowerCase();
-    var isCorrection = st.indexOf("correction") !== -1 || st.indexOf("need") !== -1;
+    var isCorrection = st.indexOf("correction") !== -1;
     var custSt = (st.indexOf("approv") !== -1) ? "Approved" : ((st.indexOf("reject") !== -1) ? "Rejected" : "Processing");
     var subject = isCorrection
       ? "PIGEM Action Required - Update Needed for Reference No. " + refNo

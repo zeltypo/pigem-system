@@ -1,10 +1,8 @@
 var signedInApplicant = false;
-let guestApplying = false;
 async function checkSignedInApplicant() {
   const profile = await validatedPublicCustomer();
   signedInApplicant = Boolean(profile);
-  guestApplying = Boolean(!profile && window.PIGEM_CONFIG.GUEST_APPLICATION_ENABLED);
-  if (!signedInApplicant && !guestApplying) return;
+  if (!signedInApplicant) return;
   document.getElementById("btn-send-otp").hidden = true;
   document.getElementById("apply-contact-instruction").textContent = "Enter your contact information for this application.";
   const email = document.getElementById("email");
@@ -79,7 +77,6 @@ function setupDeviceUploadUI() {
 }
 
 var phoneCorrectionToken = "";
-var phoneGuestTransfer = false;
 var phoneCorrectionFiles = {};
 var phoneCorrectionPreviews = {};
 
@@ -383,18 +380,16 @@ async function openMobilePhoneTransfer(token) {
       document.getElementById("apply-step-progress").hidden = false;
       return false;
     }
-    if (!["correction", "guestphotos"].includes(transfer.mode) || !transfer.upload) {
+    if (transfer.mode !== "correction" || !transfer.upload) {
       throw new Error("This QR link could not be opened.");
     }
-    phoneGuestTransfer = transfer.mode === "guestphotos";
     phoneCorrectionToken = transfer.upload;
     sessionStorage.setItem("pigem_phone_correction", phoneCorrectionToken);
     sessionStorage.setItem("pigem_phone_upload_mode", transfer.mode);
     history.replaceState(null, "", window.location.pathname + "?phone_correction=1");
     showMobileTransferPanel();
     refreshApplicationHandoffButtons();
-    document.querySelector("#panel-qr-mobile h3").textContent = phoneGuestTransfer
-      ? "Upload ID photos for your application" : "Upload ID photos for your correction";
+    document.querySelector("#panel-qr-mobile h3").textContent = "Upload ID photos for your correction";
     document.getElementById("phone-mobile-fields").hidden = false;
     document.getElementById("phone-mobile-status").textContent = "Choose the requested photos, then select Send photos.";
   } catch (error) {
@@ -461,8 +456,7 @@ async function sendMobileCorrectionPhotos(button) {
     sessionStorage.removeItem("pigem_phone_correction");
     sessionStorage.removeItem("pigem_phone_upload_mode");
     document.getElementById("phone-mobile-fields").hidden = true;
-    status.textContent = phoneGuestTransfer ? "Photos sent. Return to your computer to complete the application."
-      : "Photos sent. Return to your computer to review and submit your correction.";
+    status.textContent = "Photos sent. Return to your computer to review and submit your correction.";
   } catch (error) {
     status.textContent = error.name === "InvalidStateError" ? "Choose a JPG, PNG or WebP photo." : (error.message || "Could not send photos. Try again.");
     button.disabled = false;
@@ -573,12 +567,7 @@ async function onApplyCaptchaVerified(token) {
   status.textContent = "Verifying…";
   var result;
   try {
-    if (guestApplying) {
-      await guestPost("start", {captcha: token});
-      result = {verified: true};
-    } else {
-      result = await apiVerifyCaptcha(token, true);
-    }
+    result = await apiVerifyCaptcha(token, true);
   } catch (error) {
     status.textContent = error.message;
     grecaptcha.reset(applyCaptchaWidget);
@@ -647,10 +636,6 @@ async function openPhoneQrModal() {
   main.inert = true;
   status.textContent = "Creating phone link…";
   try {
-    if (guestApplying) {
-      await openGuestPhotoTransfer(status);
-      return;
-    }
     var snapshot = await applicationHandoffSnapshot();
     var link = await phoneTransfer("create", { mode: "application", credential: applicationScreeningTicket, path: location.pathname, ...snapshot });
     if (!link.watch) throw new Error("Could not start the transfer. Try again.");
@@ -670,40 +655,8 @@ async function openPhoneQrModal() {
   }
 }
 
-async function openGuestPhotoTransfer(status) {
-  const link = await phoneTransfer("create", { mode: "guestphotos", credential: "" });
-  status.textContent = "";
-  openPopup(phoneTransferLinkContent(link, "Send ID photos from another device",
-    "Scan the code, choose your ID photos, then continue the application here. " + phonePhotoLimitMessage()));
-  const progress = document.getElementById("phone-transfer-status");
-  document.getElementById("phone-transfer-link").focus();
-  async function receive() {
-    if (!progress.isConnected) return;
-    try {
-      const photos = await phoneTransfer("receive", { token: link.receiver });
-      if (!progress.isConnected) return;
-      if (photos.front || photos.back) {
-        for (const side of ["front", "back"]) {
-          if (!photos[side]) continue;
-          const blob = await (await fetch(photos[side])).blob();
-          if (!progress.isConnected) return;
-          handleIdFileSelect(side, { files: [new File([blob], "phone-id-" + side + ".jpg", { type: "image/jpeg" })] });
-        }
-        progress.textContent = "Photos received. Close this window to review them.";
-        phoneTransfer("finish", { token: link.receiver }).catch(() => {});
-        return;
-      }
-    } catch (error) {
-      progress.textContent = error.message || "Could not receive photos.";
-      if ([400, 403, 409, 410].includes(error.status)) return;
-    }
-    if (progress.isConnected) setTimeout(receive, 3000);
-  }
-  setTimeout(receive, 1000);
-}
-
 async function checkContactDetailsAlreadyInSystem(checkEmailOnly) {
-  if (guestApplying || signedInApplicant || typeof dbCheckExistingContactInSystem !== "function") return { ok: true };
+  if (signedInApplicant || typeof dbCheckExistingContactInSystem !== "function") return { ok: true };
   var emailEl = document.getElementById("email");
   var phoneEl = document.getElementById("phone");
   var email = emailEl ? emailEl.value.trim().toLowerCase() : "";
@@ -758,9 +711,9 @@ function updateContactOtpButton(email) {
 
 function openContactOtpPopup(pending) {
   openPopup(
-    '<h2>Verify your email</h2><p class="muted mt">Enter the 8-digit code sent to ' + escapeHtml(pending.email) + '.</p>' +
+    '<h2>Verify your email</h2><p class="muted mt">Enter the 6-digit code sent to ' + escapeHtml(pending.email) + '.</p>' +
     '<div class="mt"><label for="contact-otp-code">Email verification code</label>' +
-    '<input id="contact-otp-code" class="apply-otp-input" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="00000000" aria-describedby="contact-otp-timer"></div>' +
+    '<input id="contact-otp-code" class="apply-otp-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-describedby="contact-otp-timer"></div>' +
     '<p id="contact-otp-timer" class="small muted mt" role="timer"></p>' +
     '<p id="contact-otp-status" class="small mt" role="status"></p>' +
     '<div class="row between mt"><button type="button" id="contact-otp-resend" class="btn btn-outline" onclick="sendContactOtp(true)">Resend code</button>' +
@@ -792,7 +745,7 @@ function openContactOtpPopup(pending) {
     clearInterval(interval);
   }
   input.addEventListener("input", function () {
-    input.value = input.value.replace(/[^0-9]/g, "").slice(0, 8);
+    input.value = input.value.replace(/[^0-9]/g, "").slice(0, 6);
     clearFieldError(input);
   });
   input.addEventListener("keydown", function (event) {
@@ -856,7 +809,7 @@ async function verifyContactOtp() {
     return;
   }
   if (!isValidEmailOtp(input.value)) {
-    setFieldError(input, "Enter all 8 digits.");
+    setFieldError(input, "Enter all 6 digits.");
     return;
   }
   input.disabled = true;
@@ -1086,7 +1039,7 @@ function validateCurrentPanel() {
     var phoneAltDigits = phoneAltRaw.replace(/\D/g, "");
 
     if (!email || !isCustomerGmail(email)) markInvalid("email", "Gmail Address", "Enter a valid @gmail.com address.");
-    else if (!guestApplying && !signedInApplicant && (!isContactOtpVerified || verifiedEmailAddress !== email)) {
+    else if (!signedInApplicant && (!isContactOtpVerified || verifiedEmailAddress !== email)) {
       markInvalid("contact_otp", "Gmail verification", "Select Send code, then enter the code from your Gmail inbox.", document.getElementById("btn-send-otp"));
     }
     if (!FORM_VALIDATOR.isValidMobile(phone)) markInvalid("phone", "Mobile Number", "Enter a valid 11-digit mobile number starting with 09.");
@@ -1713,18 +1666,6 @@ async function performApplicationSubmission() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   try {
-    if (guestApplying) {
-      const receipt = await pigemRequest("guest/application").catch(error => {
-        if (error.status === 409) return null;
-        throw error;
-      });
-      if (receipt) {
-        if (loadingScreen) loadingScreen.hidden = true;
-        showGuestReceipt(receipt);
-        return;
-      }
-    }
-
     advanceLoadingStep(1);
     var photoCheck = await validateSelectedIdQuality(true);
     if (!photoCheck) {
@@ -1804,7 +1745,7 @@ async function performApplicationSubmission() {
 
     var latNum = parseFloat(document.getElementById("lat").value);
     var lngNum = parseFloat(document.getElementById("lng").value);
-    var dupCheck = !guestApplying && !signedInApplicant && !applicationSubmissionKey && typeof dbFindDuplicateCustomerApplication === "function"
+    var dupCheck = !signedInApplicant && !applicationSubmissionKey && typeof dbFindDuplicateCustomerApplication === "function"
       ? await dbFindDuplicateCustomerApplication(email, Object.assign({}, addrData, {
           lat: latNum,
           lng: lngNum,
@@ -1817,11 +1758,11 @@ async function performApplicationSubmission() {
     if (dupCheck && dupCheck.isDuplicate) {
       if (loadingScreen) loadingScreen.hidden = true;
       var existing = dupCheck.existingApp;
-      if (existing && existing.status === "Needs Correction" &&
+      if (existing && existing.status === "Rejected" && existing.rejection_level === "minor" &&
           String(existing.email || "").trim().toLowerCase() === email.trim().toLowerCase()) {
-        openPopup('<div class="center"><h3>Your application needs a correction</h3>' +
-          '<p>Application <b>' + escapeHtml(dupCheck.existingRef) + '</b> is waiting for your update.</p>' +
-          '<p>Open your account and correct that application. You do not need to submit a new one.</p>' +
+        openPopup('<div class="center"><h3>Your application can be corrected</h3>' +
+          '<p>Application <b>' + escapeHtml(dupCheck.existingRef) + '</b> was rejected with an issue you can fix.</p>' +
+          '<p>Sign in, open that application and choose Correct and resubmit. You do not need to submit a new one.</p>' +
           '<a class="btn btn-red" href="customer.html">Open my applications</a></div>',
           { showCloseX: true, closeOnBackdrop: true });
         return;
@@ -1861,52 +1802,39 @@ async function performApplicationSubmission() {
     });
 
 
-    const token = guestApplying ? null : await dbGetToken();
-    const {data: auth} = guestApplying ? {data: {}} : await supabaseClient.auth.getUser();
-    if (!guestApplying && (!token || !auth.user || (!signedInApplicant && auth.user.email?.toLowerCase() !== email))) {
+    const token = await dbGetToken();
+    const {data: auth} = await supabaseClient.auth.getUser();
+    if (!token || !auth.user || (!signedInApplicant && auth.user.email?.toLowerCase() !== email)) {
       isContactOtpVerified = false;
       verifiedEmailAddress = "";
       throw new Error("Verify this Gmail address again before submitting.");
     }
     await checkApplicationAvailability();
-    const upload = guestApplying ? uploadGuestPhoto : file => uploadPrivatePhoto("original", file);
+    const upload = file => uploadPrivatePhoto("original", file);
     const extras = await applicationExtras(upload);
     const front = await upload(selectedFrontFile);
     const back = selectedBackFile ? await upload(selectedBackFile) : null;
     applicationSubmissionKey ||= crypto.randomUUID();
     const saved = await pigemRequest("applications", {
-      method: "POST", headers: {...(token ? {Authorization: "Bearer " + token} : {}), "Content-Type": "application/json"},
+      method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
       body: JSON.stringify({details: baseAppPayload, front, back, ...extras,
         submission_key: applicationSubmissionKey})
     });
     savedApplication = saved;
-    if (saved.guest) {
-      if (loadingScreen) loadingScreen.hidden = true;
-      showGuestReceipt(await pigemRequest("guest/application"));
-      return;
-    }
     completeApplicationHandoff(saved.ref_no || saved.reference_no);
     if (loadingScreen) loadingScreen.hidden = true;
-    var isAlreadyActive = saved.activated;
+    // saved.activated = the application already belongs to this signed-in Customer account.
     openPopup(
       '<div class="center">' +
         '<h2>Application submitted</h2><p class="small muted mt">Reference number</p>' +
         '<div id="saved-customer-reference"></div>' +
-        '<p class="small muted mt" id="apply-email-delivery-note">' +
-          (isAlreadyActive ? '<a class="btn btn-primary" href="customer.html">View My Applications</a>' : 'Open the activation page to set up your account.') +
+        '<p class="small muted mt">' +
+          (saved.activated ? '<a class="btn btn-primary" href="customer.html">View My Applications</a>'
+            : 'We sent the details to your Gmail. Check your email to monitor this application.') +
         '</p></div>',
       { showCloseX: true, closeOnBackdrop: true, closeOnEscape: true, onClose: resetApplyWizardToStep1 }
     );
-
     document.getElementById("saved-customer-reference").replaceWith(referenceControls(saved.ref_no));
-    if (!saved.activated && !saved.mail_sent) {
-      document.getElementById("apply-email-delivery-note").textContent =
-        "The application was saved. Open the activation page to finish setting up your account.";
-      const link = document.createElement("a");
-      link.href = "activate.html";
-      link.textContent = "Activate your account";
-      document.getElementById("apply-email-delivery-note").after(link);
-    }
   } catch (err) {
     if (loadingScreen) loadingScreen.hidden = true;
     if (savedApplication) {
@@ -1924,13 +1852,4 @@ async function performApplicationSubmission() {
   }
 }
 
-void checkSignedInApplicant().then(async () => {
-  await initApplyPage();
-  if (guestApplying && !location.hash) {
-    try {
-      const receipt = await pigemRequest("guest/application");
-      closePopup();
-      showGuestReceipt(receipt);
-    } catch { /* No submitted guest application yet. */ }
-  }
-});
+void checkSignedInApplicant().then(initApplyPage);

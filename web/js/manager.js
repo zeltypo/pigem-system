@@ -18,8 +18,8 @@ window.openDashTabById = function (tabId, targetId) {
     "tab-queue": "app-all",
     "tab-apps": "app-all",
     "tab-encoding": "app-encoding",
-    "tab-correction": "app-override",
-    "tab-override": "app-override",
+    "tab-correction": "app-rejected",
+    "tab-override": "app-rejected",
     "tab-approved": "app-approved",
     "tab-rejected": "app-rejected",
     "tab-agent-perf": "agent-perf",
@@ -149,17 +149,15 @@ async function refreshManagerData() {
   updateDashSearchApps(mgrApps);
 
   var encoding = mgrApps.filter(app => app.status === "Encoding").length;
-  var fix = mgrApps.filter(app => app.status === "Needs Correction").length;
   var approved = mgrApps.filter(app => ["Approved", "Submitted to Provider"].includes(app.status)).length;
   var rejected = mgrApps.filter(app => app.status === "Rejected").length;
   document.getElementById("st-total").textContent = mgrApps.length;
   document.getElementById("st-pending").textContent = encoding;
-  document.getElementById("st-fix").textContent = fix;
+  document.getElementById("st-rejected").textContent = rejected;
   document.getElementById("st-approved").textContent = approved;
   overviewChart("chart-mgr-bars", [
-    { label: "Other statuses", value: mgrApps.length - encoding - fix - approved - rejected, color: "#64748b" },
+    { label: "Other statuses", value: mgrApps.length - encoding - approved - rejected, color: "#64748b" },
     { label: "Encoding", value: encoding, color: "var(--status-blue)" },
-    { label: "Needs correction", value: fix, color: "var(--status-red)" },
     { label: "Approved", value: mgrApps.filter(app => app.status === "Approved").length, color: "var(--status-green)" },
     { label: "Submitted to provider", value: mgrApps.filter(app => app.status === "Submitted to Provider").length, color: "var(--status-blue)" },
     { label: "Rejected", value: rejected, color: "var(--status-red)" }
@@ -193,7 +191,7 @@ function showTab(tab) {
   activeMgrTab = tab;
   var allNavs = [
     "overview", "calendar",
-    "app-all", "app-encoding", "app-override", "app-approved", "app-rejected",
+    "app-all", "app-encoding", "app-approved", "app-rejected",
     "agent-manage", "agent-referral-links", "agent-registration-links", "agent-links",
     "cms-announcements", "cms-home", "cms-about", "cms-footer", "cms-forms", "cms-plans", "cms-preview",
     "offers-draft", "offers-published",
@@ -207,7 +205,6 @@ function showTab(tab) {
   var isAppView = (
     tab === "app-all" ||
     tab === "app-encoding" ||
-    tab === "app-override" ||
     tab === "app-approved" ||
     tab === "app-rejected"
   );
@@ -268,12 +265,11 @@ function showTab(tab) {
     var headings = {
       "app-all": "All Customer Applications",
       "app-encoding": "Encoding Applications (With Provider Validator)",
-      "app-override": "Applications Needing Correction",
       "app-approved": "Approved Applications",
       "app-rejected": "Rejected Applications"
     };
     document.getElementById("mgr-apps-title").textContent = headings[tab] || "All Customer Applications";
-    var subTabs = ["app-all", "app-encoding", "app-override", "app-approved", "app-rejected"];
+    var subTabs = ["app-all", "app-encoding", "app-approved", "app-rejected"];
     for (var s = 0; s < subTabs.length; s++) {
       var sb = document.getElementById("mgr-sub-" + subTabs[s]);
       if (sb) sb.classList.toggle("active", subTabs[s] === tab);
@@ -291,7 +287,6 @@ function renderManagerApps() {
   var tab = activeMgrTab;
   var applications = mgrApps.filter(app => {
     if (tab === "app-encoding") return app.status === "Encoding";
-    if (tab === "app-override") return app.status === "Needs Correction";
     if (tab === "app-approved") return ["Approved", "Submitted to Provider"].includes(app.status);
     if (tab === "app-rejected") return app.status === "Rejected";
     return true;
@@ -326,6 +321,7 @@ function renderManagerApps() {
             '<div class="q-name">' + escapeHtml(app.full_name) + ' <span class="muted" style="font-weight:500; font-size:12px">(' + escapeHtml(app.reference_no) + ')</span></div>' +
             '<div class="q-sub" style="margin-top:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">' +
               statusBadge(app.status) +
+              (app.status === "Rejected" ? workflowBadge(rejectionLabel(app), "red") : "") +
               getMgrScreeningBadge(app) +
               (typeof getCoverageBadgeHtml === "function" ? getCoverageBadgeHtml(app, false) : "") +
               '<span class="badge badge-gray">Agent: ' + escapeHtml(app.assigned_agent || "Unassigned") + '</span>' +
@@ -408,12 +404,14 @@ function openMgrAppModal(appId) {
             '<option value="Under Agent Review" ' + (app.status === "Under Agent Review" ? "selected" : "") + '>Under Agent Review (Customer sees Processing)</option>' +
             '<option value="Encoding" ' + (app.status === "Encoding" ? "selected" : "") + '>Encoding - Forwarded to Validator (Customer sees Processing)</option>' +
             '<option value="Approved" ' + (app.status === "Approved" ? "selected" : "") + '>Approved - Validator Approved</option>' +
-            '<option value="Rejected" ' + (app.status === "Rejected" ? "selected" : "") + '>Rejected - Validator Rejected</option>' +
-            '<option value="Needs Correction" ' + (app.status === "Needs Correction" ? "selected" : "") + '>Needs Correction (Branch inside Processing)</option>' +
+            (app.status === "Rejected" ? '<option value="Rejected" selected>' + escapeHtml(rejectionLabel(app)) + '</option>' : '') +
           '</select>' +
         '</div>' +
+        (app.status === "Rejected" ? '<p class="notice bad">' + escapeHtml(app.rejection_reason || "") + '</p>' : '') +
         '<div class="field"><label>Manager Remarks</label><textarea id="mgr-remarks" rows="2">' + escapeHtml(app.agent_remarks || "") + '</textarea></div>' +
         '<button type="button" class="btn btn-red" style="width:100%" onclick="saveMgrOverride()">Save Assignment and Status Override</button>' +
+        (canChangeApplicationStatus(app.status, "Rejected") && app.status !== "Rejected"
+          ? '<button type="button" class="btn btn-outline mt" style="width:100%" onclick="openMgrReject()">' + (app.status === "Encoding" ? "Record Provider Rejection..." : "Reject...") + '</button>' : '') +
       '</section>' +
     '</div>';
 
@@ -424,39 +422,44 @@ function closeMgrModal() {
   closeApplicationDialog("mgr-modal");
 }
 
-async function saveMgrOverride() {
+// Opens the shared Reject dialog (minor or major + reason) from the manager's application window.
+function openMgrReject() {
+  var app = findMgrApp(activeMgrAppId);
+  if (!app) return;
+  openRejectDialog(app, function (choice) {
+    return saveMgrOverride(choice);
+  });
+}
+
+// rejection is {level, reason} from the Reject dialog, or empty for a normal save.
+async function saveMgrOverride(rejection) {
   var app = findMgrApp(activeMgrAppId);
   if (!app) return;
   var agentEmail = document.getElementById("mgr-assign-agent").value;
-  var newStatus = document.getElementById("mgr-override-status").value;
-  var remarks = document.getElementById("mgr-remarks").value.trim();
+  var newStatus = rejection ? "Rejected" : document.getElementById("mgr-override-status").value;
+  var remarks = rejection ? rejection.reason : document.getElementById("mgr-remarks").value.trim();
   if (!canChangeApplicationStatus(app.status, newStatus)) {
     showAlert("Check the current step", "A validator decision can only be recorded after encoding.");
     return;
   }
-  if (newStatus === "Needs Correction" && app.status !== newStatus) {
-    showAlert("Ask the assigned agent", "The agent must select the exact details the customer needs to update.");
-    return;
-  }
-
-  if (newStatus === "Rejected" && newStatus !== app.status && (!remarks || remarks === (app.agent_remarks || "").trim())) {
-    showAlert("Reason needed", "Enter a short reason the customer can understand.");
-    document.getElementById("mgr-remarks").focus();
-    return;
-  }
   var changed = newStatus !== app.status;
-  var effectiveRemarks = changed && (newStatus === "Approved" || newStatus === "Rejected")
+  var effectiveRemarks = changed && newStatus === "Approved"
     ? getApplicationStatusNotice(newStatus, remarks === (app.agent_remarks || "").trim() ? "" : remarks)
-    : remarks || (newStatus === "Needs Correction" ? "Sign in to your account to see what needs to be updated." : (app.agent_remarks || ""));
+    : remarks || app.agent_remarks || "";
 
-  await dbUpdateApplication(app.id, {
+  var update = {
     assigned_agent: agentEmail,
     status: newStatus,
     agent_remarks: effectiveRemarks,
-    correction_note: newStatus === "Needs Correction" ? effectiveRemarks : (app.correction_note || ""),
     customer_instruction: effectiveRemarks,
-    encoded: (newStatus === "Encoding" || newStatus === "Approved" || newStatus === "Submitted to Provider") ? true : app.encoded
-  }, app.updated_at);
+    encoded: (newStatus === "Encoding" || newStatus === "Approved") ? true : app.encoded
+  };
+  if (rejection) {
+    update.rejection_source = rejectionSourceFor(app);
+    update.rejection_level = rejection.level;
+    update.rejection_reason = rejection.reason;
+  }
+  await dbUpdateApplication(app.id, update, app.updated_at);
 
   if (typeof dbRecordProviderUpdate === "function" && (newStatus === "Encoding" || newStatus === "Approved" || newStatus === "Rejected")) {
     await dbRecordProviderUpdate(app.id, app.provider_ref || "", newStatus, effectiveRemarks, effectiveRemarks);
@@ -478,21 +481,11 @@ async function saveMgrOverride() {
     });
   }
 
-  var shouldNotifyCust = newStatus !== app.status && ["Encoding", "Approved", "Rejected", "Needs Correction"].includes(newStatus);
+  var shouldNotifyCust = newStatus !== app.status && ["Encoding", "Approved", "Rejected"].includes(newStatus);
   var mailResult;
   if (shouldNotifyCust) {
     var custEmail = (app.corrected_copy && app.corrected_copy.contact_email) || app.email;
-    if (newStatus === "Needs Correction") {
-      mailResult = await apiSendCorrectionEmail(
-        custEmail,
-        app.full_name,
-        app.reference_no,
-        effectiveRemarks,
-        "Information / Document Clarification Required"
-      );
-    } else {
-      mailResult = await apiSendStatusEmail(custEmail, app.full_name, app.reference_no, newStatus, effectiveRemarks);
-    }
+    mailResult = await apiSendStatusEmail(custEmail, app.full_name, app.reference_no, newStatus, effectiveRemarks);
   }
 
   closeMgrModal();
@@ -550,13 +543,13 @@ function renderAgentPerformance() {
   document.getElementById("mgr-agent-next").disabled = managerAgentPage === pages - 1;
   var html = "";
   for (const u of agents.slice(managerAgentPage * size, (managerAgentPage + 1) * size)) {
-    var active = 0, fix = 0, done = 0, total = 0;
+    var active = 0, rejected = 0, done = 0, total = 0;
     for (var j = 0; j < mgrApps.length; j++) {
       var a = mgrApps[j];
       if (isAssignedToStaff(a.assigned_agent, u)) {
         total++;
         if (a.status === "Pending Review" || a.status === "Under Agent Review") active++;
-        else if (a.status === "Needs Correction") fix++;
+        else if (a.status === "Rejected") rejected++;
         else if (a.status === "Encoding" || a.status === "Approved" || a.status === "Submitted to Provider") done++;
       }
     }
@@ -571,7 +564,7 @@ function renderAgentPerformance() {
           escapeHtml(u.full_name || u.username) + '</strong><small>' + statusBadgeHtml + '</small></span></span></td>' +
         '<td><code>' + escapeHtml(unameLabel) + '</code></td>' +
         '<td><span class="badge badge-blue">' + active + '</span></td>' +
-        '<td><span class="badge workflow-badge workflow-red">' + fix + '</span></td>' +
+        '<td><span class="badge workflow-badge workflow-red">' + rejected + '</span></td>' +
         '<td><span class="badge badge-green">' + done + '</span></td>' +
         '<td><b>' + total + '</b></td>' +
         '<td>' +
@@ -1563,7 +1556,6 @@ function populateMgrReportFilters() {
     '<option value="Pending Review">Pending Review</option>' +
     '<option value="Under Agent Review">Under Agent Review</option>' +
     '<option value="Encoding">Encoding</option>' +
-    '<option value="Needs Correction">Needs Correction</option>' +
     '<option value="Approved">Approved</option>' +
     '<option value="Rejected">Rejected</option>';
 }
@@ -1661,8 +1653,8 @@ function getMgrReportData() {
           ag.active === false ? "Disabled" : "Active",
           String(mine.length),
           String(mine.filter(function (a) { return a.status === "Approved"; }).length),
-          String(mine.filter(function (a) { return a.status === "Needs Correction"; }).length),
-          String(mine.filter(function (a) { return a.status === "Rejected"; }).length)
+          String(mine.filter(function (a) { return a.status === "Rejected" && a.rejection_level === "minor"; }).length),
+          String(mine.filter(function (a) { return a.status === "Rejected" && a.rejection_level === "major"; }).length)
         ]
       };
     });
@@ -1685,7 +1677,7 @@ function getMgrReportData() {
       pieCenter: "Assigned",
       pieSlices: agentRows.map(function (item) { return { label: item.row[0], value: Number(item.row[3]), color: item.row[2] === "Disabled" ? "#64748b" : "#2563eb" }; }),
       barRows: agentRows.map(function (item) { return { label: item.row[0], value: Number(item.row[3]), color: item.row[2] === "Disabled" ? "#64748b" : "#2563eb" }; }),
-      columns: ["Agent Name", "Username", "Status", "Assigned", "Approved", "Needs Correction", "Rejected"],
+      columns: ["Agent Name", "Username", "Status", "Assigned", "Approved", "Rejected (Minor)", "Rejected (Major)"],
       rows: agentRows.map(function (item) { return item.row; }),
       badges: []
     };

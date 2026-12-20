@@ -34,19 +34,14 @@ def request_code(email, captcha):
         raise HTTPException(422, "Could not send the verification code.")
 
 
-def submit(user, data, front, back, version=None, answers=None, additional=None,
-           submission_key=None, *, guest=None):
-    if guest:
-        owner = guest["id"]
-        row = {"email": applicant_email(data.get("email"))}
-    else:
-        owner = user["id"]
-        binding = site_content.rpc("pigem_actor", auth_user=owner)
-        if binding and binding.get("role") != "customer":
-            raise HTTPException(403, "Use a Customer account to apply.")
-        if not binding and not user.get("email_confirmed_at"):
-            raise HTTPException(403, "Verify your Gmail address before submitting.")
-        row = {"email": applicant_email(data.get("email") if binding and data.get("email") else user.get("email"))}
+def submit(user, data, front, back, version=None, answers=None, additional=None, submission_key=None):
+    owner = user["id"]
+    binding = site_content.rpc("pigem_actor", auth_user=owner)
+    if binding and binding.get("role") != "customer":
+        raise HTTPException(403, "Use a Customer account to apply.")
+    if not binding and not user.get("email_confirmed_at"):
+        raise HTTPException(403, "Verify your Gmail address before submitting.")
+    row = {"email": applicant_email(data.get("email") if binding and data.get("email") else user.get("email"))}
     for field in TEXT_FIELDS:
         value = data.get(field)
         if value is not None:
@@ -86,20 +81,13 @@ def submit(user, data, front, back, version=None, answers=None, additional=None,
         row["submission_key"] = submission_key
     row["form_version_id"] = version
     row["custom_answers"] = site_content.validate_answers(version, answers or {})
-    if guest:
-        paths = [front] + ([back] if back else []) + list((additional or {}).values())
-        if not site_content.rpc("pigem_guest_owns_uploads", digest_key=guest["digest"], object_paths=paths):
-            raise HTTPException(422, "Choose files from the current application session.")
     row["additional_documents"] = site_content.validate_extra_documents(version, additional or {}, owner)
     if front in row["additional_documents"].values() or back in row["additional_documents"].values():
         raise HTTPException(422, "Upload separate copies for the additional requirements.")
     access.validate_uploaded_document(owner, "original", front)
     if back:
         access.validate_uploaded_document(owner, "original", back)
-    if guest:
-        result = site_content.rpc("pigem_guest_submit", digest_key=guest["digest"], details=row, front_key=front, back_key=back)
-    else:
-        result = site_content.rpc("pigem_submit_application", auth_user=owner, details=row, front_key=front, back_key=back)
+    result = site_content.rpc("pigem_submit_application", auth_user=owner, details=row, front_key=front, back_key=back)
     if not result:
         raise HTTPException(409, "This application session expired. Start a new application.")
     result["mail_sent"] = False

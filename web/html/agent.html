@@ -41,10 +41,6 @@
           <span>Claimed</span>
           <span id="cnt-claimed" class="badge badge-blue">0</span>
         </button>
-        <button id="nav-correction" data-nav-label="Needs Correction" data-nav-target="correction" onclick="showTab('correction')">
-          <span>Needs Correction</span>
-          <span id="cnt-correction" class="badge workflow-badge workflow-red">0</span>
-        </button>
         <div class="dash-side-label">Provider Review</div>
         <button id="nav-encoding" data-nav-label="Encoding Queue" data-nav-target="encoding" onclick="showTab('encoding')">
           <span>ISP Encoding</span>
@@ -55,7 +51,7 @@
           <span id="cnt-approved" class="badge badge-green">0</span>
         </button>
         <button id="nav-rejected" data-nav-label="Rejected Applications" data-nav-target="rejected" onclick="showTab('rejected')">
-          <span>ISP Rejected</span>
+          <span>Rejected</span>
           <span id="cnt-rejected" class="badge badge-red">0</span>
         </button>
       </div>
@@ -94,7 +90,6 @@
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('myqueue')"><span>My queue</span><strong id="st-myqueue">—</strong></button>
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('claimed')"><span>Claimed</span><strong id="st-myclaimed">—</strong></button>
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('encoding')"><span>Encoding</span><strong id="st-encoding">—</strong></button>
-              <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('correction')"><span>Needs correction</span><strong id="st-fix">—</strong></button>
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('approved')"><span>Approved</span><strong id="st-approved">—</strong></button>
               <button type="button" class="overview-metric" onclick="openAgentOverviewQueue('rejected')"><span>Rejected</span><strong id="st-rejected">—</strong></button>
             </div>
@@ -138,10 +133,19 @@
               <option value="Pending Review">Pending Review</option>
               <option value="Under Agent Review">Under Agent Review</option>
               <option value="Encoding">Encoding</option>
-              <option value="Needs Correction">Needs Correction</option>
               <option value="Approved">Approved</option>
               <option value="Rejected">Rejected</option>
             </select></label>
+            <span id="q-reject-filters" hidden>
+              <label>Rejected by<select id="q-reject-source" aria-label="Filter rejected applications by source">
+                <option value="all">Anyone</option><option value="screening">Screening</option>
+                <option value="agent">Agent</option><option value="provider">Provider</option>
+              </select></label>
+              <label>Level<select id="q-reject-level" aria-label="Filter rejected applications by minor or major">
+                <option value="all">Minor and major</option><option value="minor">Minor (customer can correct)</option>
+                <option value="major">Major (cannot be corrected)</option>
+              </select></label>
+            </span>
             <label>Rows<select id="q-size"><option>12</option><option>24</option><option>48</option></select></label>
             <div class="ui-toolbar-end">
               <button type="button" class="btn btn-outline btn-sm" onclick="refreshAgentData()">Refresh</button>
@@ -152,11 +156,10 @@
             <button type="button" role="tab" aria-selected="true" data-pill="queue" onclick="showTab('queue')">Public Queue</button>
             <button type="button" role="tab" aria-selected="false" data-pill="myqueue" onclick="showTab('myqueue')">My Queue</button>
             <button type="button" role="tab" aria-selected="false" data-pill="claimed" onclick="showTab('claimed')">Claimed</button>
-            <button type="button" role="tab" aria-selected="false" data-pill="correction" onclick="showTab('correction')">Needs Correction</button>
             <span class="tiny muted" style="font-weight:700; text-transform:uppercase; padding:0 6px 0 12px; border-left:1px solid var(--line)" aria-hidden="true">Provider Review</span>
             <button type="button" role="tab" aria-selected="false" data-pill="encoding" onclick="showTab('encoding')">ISP Encoding</button>
             <button type="button" role="tab" aria-selected="false" data-pill="approved" onclick="showTab('approved')">ISP Approved</button>
-            <button type="button" role="tab" aria-selected="false" data-pill="rejected" onclick="showTab('rejected')">ISP Rejected</button>
+            <button type="button" role="tab" aria-selected="false" data-pill="rejected" onclick="showTab('rejected')">Rejected</button>
           </div>
         </div>
 
@@ -305,21 +308,21 @@ window.SYSTEM = "staff";
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="/api/config.js"></script>
-  <script src="../js/config.js?v=screening-intake-1"></script>
+  <script src="../js/config.js?v=ownership-1"></script>
 
   <script src="../js/secure-access.js?v=communications-1"></script>
-  <script src="../js/db.js?v=communications-1"></script>
+  <script src="../js/db.js?v=ownership-1"></script>
 
   <script src="../js/api.js"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js" integrity="sha256-5lUfzcMvCdaFOyxRJtGNAdlEfg2mGKQaEevu4PbCDVQ=" crossorigin="anonymous"></script>
   <script src="../js/pdf-export.js"></script>
   <script src="../js/portal-shell.js?v=communications-1"></script>
-  <script src="../js/dash-ui.js?v=communications-1"></script>
+  <script src="../js/dash-ui.js?v=ownership-1"></script>
   <script src="../js/portal-overview.js?v=communications-1"></script>
   <script src="../js/application-workspace.js?v=communications-1"></script>
 
-  <script src="../js/agent.js?v=verified-association-1"></script>
+  <script src="../js/agent.js?v=ownership-1"></script>
   <script src="../js/site-content.js?v=communications-1"></script>
 </body>
 </html>

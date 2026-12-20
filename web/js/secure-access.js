@@ -1,5 +1,5 @@
 function isValidEmailOtp(code) {
-  return /^[0-9]{8}$/.test(code);
+  return /^[0-9]{6}$/.test(code);
 }
 
 function emailOtpErrorMessage(error) {
@@ -104,4 +104,32 @@ async function secureDocumentUpload(kind, file, applicationId) {
 
 function secureAccountRequest(path, options) {
   return pigemRequest("account/" + path, options);
+}
+
+// Shows a reference number masked, with Show and Copy buttons.
+function referenceControls(reference, mask = "PIGEM-••••-••••", name = "Reference") {
+  const group = document.createElement("div");
+  const value = document.createElement("strong");
+  const toggle = document.createElement("button");
+  const copy = document.createElement("button");
+  const status = document.createElement("span");
+  status.setAttribute("role", "status");
+  value.textContent = mask;
+  toggle.type = copy.type = "button";
+  toggle.className = copy.className = "btn btn-outline btn-sm";
+  toggle.textContent = "Show " + name;
+  toggle.setAttribute("aria-expanded", "false");
+  copy.textContent = "Copy " + name;
+  toggle.onclick = () => {
+    const show = toggle.getAttribute("aria-expanded") === "false";
+    value.textContent = show ? reference : mask;
+    toggle.textContent = (show ? "Hide " : "Show ") + name;
+    toggle.setAttribute("aria-expanded", String(show));
+  };
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(reference); status.textContent = name + " copied."; }
+    catch { status.textContent = "Copy unavailable. Show and select the value to copy it."; }
+  };
+  group.append(value, " ", toggle, " ", copy, " ", status);
+  return group;
 }

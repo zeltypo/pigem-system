@@ -302,9 +302,8 @@ function changeNotificationPage(step) {
 
 function applicationNotificationBadge(item) {
   if (!item.target_id || item.target_tab !== "tab-apps") return "";
-  const match = /^Application (Approved|Rejected|Encoding)(?:\s|$)/.exec(item.title || "");
-  if (match) return statusBadge(match[1]);
-  return /^Update Needed for Application\b/.test(item.title || "") ? statusBadge("Needs Correction") : "";
+  const match = /^Application (Approved|Rejected)(?:\s|$)/.exec(item.title || "");
+  return match ? statusBadge(match[1]) : "";
 }
 
 function renderNotifBellState() {
@@ -888,10 +887,9 @@ function renderPieChart(boxId, slices, centerTitle) {
 }
 
 function getOverviewStatusCounts(apps) {
-  var counts = { pending: 0, fix: 0, approved: 0, rejected: 0 };
+  var counts = { pending: 0, approved: 0, rejected: 0 };
   apps.forEach(function (app) {
-    if (app.status === "Needs Correction") counts.fix++;
-    else if (["Approved", "Installed"].includes(app.status)) counts.approved++;
+    if (["Approved", "Installed"].includes(app.status)) counts.approved++;
     else if (app.status === "Rejected") counts.rejected++;
     else counts.pending++;
   });

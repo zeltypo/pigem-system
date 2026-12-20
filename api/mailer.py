@@ -320,9 +320,8 @@ class CustomerEmailRenderer(BaseEmailTemplateRenderer):
               <div style="font-size:14px;">{remarks}</div>
             </div>
             <p style="margin:0 0 8px;font-size:13px;">
-              Please sign in to your Customer Portal to update the requested field or re-upload a clear photo of your Valid ID.
-              If no update is submitted, automated follow-up reminders are sent after <b>24 hours</b> and at <b>72 hours</b>.
-              You may also indicate in the Customer Portal if you choose not to proceed with this correction.
+              Please sign in to your Customer Portal, open this application and choose <b>Correct and resubmit</b>
+              to update the requested field or re-upload a clear photo of your Valid ID.
             </p>
             """
 

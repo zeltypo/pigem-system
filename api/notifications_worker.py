@@ -4,7 +4,7 @@ import time
 import traceback
 import httpx
 import communications
-import access
+import mailer
 
 
 def enabled():
@@ -36,16 +36,7 @@ class NotificationWorker:
     MAX_PROCESSED_PER_RUN = 50  # Safety limit per worker invocation
 
     # Event types that are application status notifications (from queue_external_notification trigger)
-    APPLICATION_EVENT_TYPES = {
-        "Pending Review",
-        "Needs Correction",
-        "Approved",
-        "Rejected",
-        "Resubmitted",
-        "Encoding",
-        "Account Created",
-        "Application Linked",
-    }
+    APPLICATION_EVENT_TYPES = {"Pending Review", "Approved", "Rejected", "Resubmitted"}
 
     def run(self):
         """Process notifications until queue is empty or limit reached."""
@@ -93,6 +84,22 @@ class NotificationWorker:
             # Small delay to avoid tight loop
             time.sleep(0.1)
 
+        # Emails for applications with no owner yet: confirmation, then reminders after 1 and 3 days.
+        while processed_count < self.MAX_PROCESSED_PER_RUN:
+            work = rpc("pigem_claim_ownership_email")
+            if not work:
+                break
+            try:
+                sent = communications.send_ownership_email(work)
+            except Exception as error:
+                print(f"ownership email app={work.get('app_id')} failed={type(error).__name__}", flush=True)
+                sent = False
+            if sent:
+                rpc("pigem_finish_ownership_email", {"app_id": work["app_id"], "step": work["step"]})
+            # A failed email stays claimed for 10 minutes and is then tried again.
+            processed_any = True
+            processed_count += 1
+
         if processed_count > 0:
             print(f"notification worker processed={processed_count}", flush=True)
 
@@ -105,32 +112,26 @@ class NotificationWorker:
         app_id = work.get("app_id")
 
         # Get recipient info from the notification
-        recipient = rpc("pigem_notification_recipient", app_id=app_id) if app_id else None
+        recipient = rpc("pigem_notification_recipient", {"app_id": app_id}) if app_id else None
         if not recipient:
             print(f"notification job={note_id} no_recipient_found app_id={app_id}", flush=True)
             return False
 
         # Get customer communication preferences
-        channels = rpc("pigem_customer_channels", auth_user=recipient.get("auth_user")) or {}
+        channels = rpc("pigem_customer_channels", {"auth_user": recipient.get("auth_user")}) or {}
 
         # Route to appropriate delivery method
         if event_type in self.APPLICATION_EVENT_TYPES:
-            return self._deliver_application_notification(note_id, event_type, recipient, channels)
+            return self._deliver_application_notification(note_id, event_type, app_id)
         else:
             # For broadcast/other notifications, fetch content and deliver generically
             return self._deliver_content_notification(note_id, event_type, recipient, channels)
 
-    def _deliver_application_notification(self, note_id, event_type, recipient, channels):
+    def _deliver_application_notification(self, note_id, event_type, app_id):
         """Deliver application status notifications (email + optional SMS via communications.deliver_queued)."""
-        # communications.deliver_queued handles the full logic: email template, SMS routing, delivery recording
-        # It expects the application reference (ref_no) which is in recipient["reference"]
-        ref_no = recipient.get("reference", "")
-        if not ref_no:
-            print(f"notification job={note_id} missing_reference", flush=True)
-            return False
-
+        # communications.deliver_queued handles the full logic: email template, SMS routing, delivery recording.
         result = communications.deliver_queued(
-            app_id=ref_no,
+            app_id=app_id,
             status=event_type,
             note=note_id
         )
@@ -140,7 +141,7 @@ class NotificationWorker:
         """Deliver notifications that have custom title/message content (broadcast, promos, etc.)."""
         # Fetch the notification content
         try:
-            notification = rpc("pigem_get_notification_content", note_id=note_id)
+            notification = rpc("pigem_get_notification_content", {"note_id": note_id})
         except httpx.HTTPError:
             # RPC might not exist in older schema versions
             notification = None
@@ -155,7 +156,7 @@ class NotificationWorker:
 
         sent = False
         if email and channels.get("email", True):
-            if rpc("pigem_delivery_record", note_id=note_id, medium="email", outcome="processing"):
+            if rpc("pigem_delivery_record", {"note_id": note_id, "medium": "email", "outcome": "processing"}):
                 try:
                     # Choose template type based on event
                     template_type = "promo" if event_type in ("promo", "offer_published") else "general"
@@ -176,11 +177,11 @@ class NotificationWorker:
                     sent = result.get("sent") is True
                     delivery_unknown = result.get("delivery_unknown", False)
                     if not delivery_unknown:
-                        rpc("pigem_delivery_record", note_id=note_id, medium="email",
-                            outcome="accepted" if sent else "failed")
+                        rpc("pigem_delivery_record", {"note_id": note_id, "medium": "email",
+                                                      "outcome": "accepted" if sent else "failed"})
                 except Exception as e:
                     print(f"notification job={note_id} email_error={e}", flush=True)
-                    rpc("pigem_delivery_record", note_id=note_id, medium="email", outcome="failed")
+                    rpc("pigem_delivery_record", {"note_id": note_id, "medium": "email", "outcome": "failed"})
                     sent = False
 
         # SMS for content notifications - only if explicitly enabled and phone verified

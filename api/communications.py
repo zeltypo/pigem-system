@@ -14,15 +14,13 @@ import mailer
 from site_content import rpc, table
 
 router = APIRouter(prefix="/api/communication")
+# Status emails go only to applications that have an owner (a Customer account).
+# The customer sees three statuses: Processing, Approved and Rejected.
 MESSAGES = {
-    "Pending Review": ("New Application Received", "Your internet service application has been received. Sign in to check its status."),
-    "Application Linked": ("Application Successfully Linked", "Your submitted application is now in My Applications."),
-    "Account Created": ("Customer Account Created", "Your PIGEM Customer account is ready. Verify your contacts before using them for recovery."),
-    "Needs Correction": ("Application Needs Correction", "Some information or documents need correction. Sign in to review and update the requested requirements."),
+    "Pending Review": ("New Application Received", "Your internet service application has been received and is now Processing. Sign in to check its status."),
     "Approved": ("Application Approved", "The provider approved your application. Sign in for the next instructions and keep your contact number available."),
-    "Rejected": ("Application Status Update", "The provider did not approve your application. Sign in for any available reason or instructions."),
-    "Resubmitted": ("Application Update Received", "We received your corrections. Sign in to check the progress of your application."),
-    "Encoding": ("Application Status Update", "Your application is with the provider. Sign in to check for updates."),
+    "Rejected": ("Application Rejected", "Your application was rejected. Sign in to see the reason and what you can do next."),
+    "Resubmitted": ("Application Update Received", "We received your corrections. Your application is Processing again."),
 }
 
 
@@ -46,14 +44,9 @@ def sms_mode():
 
 SMS_MESSAGES = {
     "Pending Review": "We received your application.",
-    "Application Linked": "Your application is now in My Applications.",
-    "Account Created": "Your Customer account is ready.",
-    "Activation Required": "Set up your Customer account using the activation email.",
-    "Needs Correction": "Sign in to see what needs correction.",
     "Resubmitted": "We received your updated application.",
-    "Encoding": "Your application is with the provider.",
     "Approved": "Your application was approved. Sign in for next steps.",
-    "Rejected": "A decision is available. Sign in for instructions.",
+    "Rejected": "Your application was rejected. Sign in to see the reason.",
 }
 
 
@@ -94,21 +87,17 @@ def deliver_queued(app_id, status, note):
     channels = rpc("pigem_customer_channels", auth_user=recipient["auth_user"]) or {}
     title, message = MESSAGES[status]
     reference = recipient.get("reference") or ""
-    needs_activation = status == "Pending Review" and not recipient["activated"]
-    if needs_activation:
-        title = "Activate Your Customer Account"
-        message = "Your application was received. Use the account setup page to activate your Customer account."
     if reference:
         message += " Reference: " + ("PIGEM-••••-" + reference[-4:] if len(reference) > 10 else "••••") + "."
-    link = portal_url("activate.html" if needs_activation else "login.html")
+    link = portal_url("login.html")
     body = message + (("\n" + link) if link else "")
-    if recipient["email"] and (channels.get("email", True) or needs_activation):
+    if recipient["email"] and channels.get("email", True):
         if rpc("pigem_delivery_record", note_id=note, medium="email", outcome="processing"):
             delivery_unknown = True
             try:
                 email = mailer.send(
                     to=recipient["email"], subject="PIGEM - " + title, message=body,
-                    payload={"portal_url": link, "cta_label": "Activate your account" if needs_activation else "Open Customer Portal"}
+                    payload={"portal_url": link, "cta_label": "Open Customer Portal"}
                 )
                 result["sent"] = email.get("sent") is True
                 delivery_unknown = email.get("delivery_unknown") is True
@@ -118,7 +107,7 @@ def deliver_queued(app_id, status, note):
                 rpc("pigem_delivery_record", note_id=note, medium="email",
                     outcome="accepted" if result["sent"] else "failed")
     mode = sms_mode()
-    if status in ("Needs Correction", "Approved", "Rejected") and channels.get("sms") and channels.get("phone") and mode == "textbee":
+    if status in ("Approved", "Rejected") and channels.get("sms") and channels.get("phone") and mode == "textbee":
         if rpc("pigem_delivery_record", note_id=note, medium="sms", outcome="processing"):
             outcome = "failed"
             try:
@@ -135,6 +124,23 @@ def deliver_queued(app_id, status, note):
             rpc("pigem_delivery_record", note_id=note, medium="sms", outcome=outcome)
             result["sms"] = outcome
     return result
+
+
+def send_ownership_email(work):
+    """Email for an application with no owner yet: step 1 = received, steps 2-3 = reminders."""
+    reference = work.get("reference") or ""
+    if work.get("step") == 1:
+        title = "Application Received"
+        message = "We received your PIGEM internet application. Reference number: " + reference + "."
+    else:
+        title = "Reminder: Connect Your Application"
+        message = "Your PIGEM internet application " + reference + " is still waiting for you."
+    message += (" This application is not yet connected to a PIGEM customer account. "
+                "Register or sign in with this same Gmail address to monitor it.")
+    link = portal_url("login.html")
+    result = mailer.send(to=work.get("email") or "", subject="PIGEM - " + title, message=message,
+                         payload={"portal_url": link, "cta_label": "Register or Sign In"})
+    return result.get("sent") is True
 
 
 def process_next_notification():
