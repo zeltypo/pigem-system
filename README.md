@@ -89,11 +89,3 @@ Apply `migrations/20261208_verified_contacts.sql` after `migrations/20261208_rel
 
 
 After submission, the guest receipt offers a private seven-day recovery code. It is shown only when issued and cannot be retrieved later. Save it privately before leaving setup. A signed-in Customer can use Link an Application in My Applications, with the reference and recovery code, or link from the originating browser while its 90-minute session remains valid. Immediate linking consumes the recovery code. An expired or lost authorization requires authorized support identity review. Masking is a display feature and the reference alone never grants access. External notifications use a masked reference or omit it and direct Customers to sign in.
-
-## Local testing
-
-1. Fill in the blank values in `.env.local` (copy them from Vercel > Settings > Environment Variables). The file is git-ignored.
-2. One time only: `py -V:3.11 -m venv .venv` then `.venv\Scripts\python -m pip install -r api\requirements.txt uvicorn`
-3. Run `.venv\Scripts\python archive\tools\local_dev.py` and open http://localhost:3000
-
-Local testing uses the production database, and its reCAPTCHA uses Google's test keys. Test the phone ("continue on another device") flow on the production site, because a phone cannot open `localhost`.
