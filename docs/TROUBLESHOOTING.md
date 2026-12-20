@@ -182,6 +182,24 @@ Do this on the day of the defense so the screening works in front of the panel.
 2. Say to the panel: "The screening only assists the Agent. When an outside AI service is down, the Agent reviews the same photos manually, and no application is lost."
 3. After the defense, fix the service (section 3) and turn screening ON again.
 
+## 11. "Secure data service unavailable" or a 503 error
+
+**What it means.** The website asked the database (Supabase) for data and did not get an answer in time. The Vercel log shows `supabase route=/rest/v1/... error=unreachable kind=ReadTimeout` (or `ConnectTimeout`). The database was busy, not deleted. The free Supabase plan has a small database, and every open portal tab asks it for updates.
+
+**What the system already does.**
+- The server keeps its database connections open and tries again twice when a connection fails or a read takes too long.
+- The browser tries a failed read once more after 1.5 seconds.
+- Portal pages refresh every 15 seconds (every 5 seconds only while a screening runs) and stop refreshing while the tab is hidden.
+
+**What to do.**
+1. Wait 10 seconds and refresh the page. Most cases end here.
+2. Close portal tabs you are not using, on every device. Each open tab adds load.
+3. Supabase → your project → Reports → Database: if CPU or memory stays near 100% for several minutes, wait for running screenings to finish.
+4. Supabase → Logs → Postgres: look for errors at the same time as the Vercel log line.
+5. If it keeps happening with normal use, upgrade Supabase to Pro (a stronger database). Upgrading Vercel does not help, because Vercel is not the part that is slow.
+
+**Not the same as a real error.** When the message names a reason (for example "Enter a valid Gmail address"), the database answered and the problem is the input, not the connection.
+
 ---
 
 ## Keep your keys safe from now on

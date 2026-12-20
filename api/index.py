@@ -211,7 +211,7 @@ def create_referral_link(data: ReferralLinkRequest, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
     if actor.role != "agent":
         raise HTTPException(403, "Agent sign-in required.")
-    result = access.service_json("POST", "/rest/v1/rpc/pigem_request_referral", json={})
+    result = access.user_rpc(request.headers.get("authorization"), "pigem_request_referral")
     if not result:
         raise HTTPException(409, "Could not create referral link.")
     return result
@@ -222,7 +222,7 @@ def approve_referral_link(data: ReferralApproveRequest, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
     if actor.role not in {"manager", "admin"}:
         raise HTTPException(403, "Manager or Admin sign-in required.")
-    approved = access.service_json("POST", "/rest/v1/rpc/pigem_approve_referral", json={"referral_code": data.code})
+    approved = access.user_rpc(request.headers.get("authorization"), "pigem_approve_referral", {"referral_code": data.code})
     if not approved:
         raise HTTPException(404, "Referral link not found or already approved.")
     return {"approved": True}
@@ -253,7 +253,7 @@ def create_invitation_link(data: InvitationCreateRequest, request: Request):
     name = data.name.strip()
     if not name:
         raise HTTPException(422, "Enter the invitee's name.")
-    result = access.service_json("POST", "/rest/v1/rpc/pigem_create_invitation", json={
+    result = access.user_rpc(request.headers.get("authorization"), "pigem_create_invitation", {
         "invited_email": email, "invited_name": name,
     })
     if not result:
@@ -266,7 +266,7 @@ def resend_invitation_link(data: InvitationActionRequest, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
     if actor.role not in {"manager", "admin"}:
         raise HTTPException(403, "Manager or Admin sign-in required.")
-    resent = access.service_json("POST", "/rest/v1/rpc/pigem_resend_invitation", json={"invitation_code": data.code})
+    resent = access.user_rpc(request.headers.get("authorization"), "pigem_resend_invitation", {"invitation_code": data.code})
     if not resent:
         raise HTTPException(404, "Invitation link not found or not pending.")
     rows = access.service_json("GET", "/rest/v1/agent_links", params={
@@ -280,7 +280,7 @@ def revoke_invitation_link(data: InvitationActionRequest, request: Request):
     actor = access.verified_actor(request.headers.get("authorization"))
     if actor.role not in {"manager", "admin"}:
         raise HTTPException(403, "Manager or Admin sign-in required.")
-    revoked = access.service_json("POST", "/rest/v1/rpc/pigem_revoke_invitation", json={"invitation_code": data.code})
+    revoked = access.user_rpc(request.headers.get("authorization"), "pigem_revoke_invitation", {"invitation_code": data.code})
     if not revoked:
         raise HTTPException(404, "Invitation link not found or not pending.")
     return {"revoked": True}
@@ -588,7 +588,7 @@ def claim_application(application_id: str, request: Request, response: Response)
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
         raise HTTPException(404, "Application unavailable.")
     application = access.application_for(actor, application_id)
-    result = site_content.rpc("pigem_claim_application", application_key=application_id)
+    result = access.user_rpc(request.headers.get("authorization"), "pigem_claim_application", {"application_key": application_id})
     response.headers["Cache-Control"] = "no-store"
     if not result:
         raise HTTPException(409, "Could not claim this application.")
@@ -603,7 +603,7 @@ def release_application(application_id: str, request: Request, response: Respons
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", application_id):
         raise HTTPException(404, "Application unavailable.")
     application = access.application_for(actor, application_id)
-    result = site_content.rpc("pigem_release_claim", app_id=application_id)
+    result = access.user_rpc(request.headers.get("authorization"), "pigem_release_claim", {"app_id": application_id})
     response.headers["Cache-Control"] = "no-store"
     if not result:
         raise HTTPException(409, "Could not release this application.")
@@ -764,7 +764,7 @@ def resubmit_application(application_id: str, data: ResubmitRequest, request: Re
     except ValueError:
         raise HTTPException(422, "Invalid expected_updated_at format.")
 
-    result = site_content.rpc("pigem_resubmit", application_key=application_id, changes=data.changes, expected_update=expected_ts.isoformat())
+    result = access.user_rpc(request.headers.get("authorization"), "pigem_resubmit", {"application_key": application_id, "changes": data.changes, "expected_update": expected_ts.isoformat()})
     if not result:
         raise HTTPException(409, "Could not resubmit application.")
 

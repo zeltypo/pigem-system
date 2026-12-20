@@ -13,7 +13,19 @@ function emailOtpErrorMessage(error) {
 }
 
 async function pigemRequest(path, options) {
-  var response = await fetch("/api/" + path, { cache: "no-store", ...options });
+  var reading = !options || !options.method || options.method === "GET";
+  var response;
+  try {
+    response = await fetch("/api/" + path, { cache: "no-store", ...options });
+  } catch (error) {
+    if (!reading) throw error;
+    response = null;
+  }
+  // A read that hits a brief network or server hiccup is tried once more after 1.5 seconds.
+  if (reading && (!response || [502, 503, 504].includes(response.status))) {
+    await new Promise(function (done) { setTimeout(done, 1500); });
+    response = await fetch("/api/" + path, { cache: "no-store", ...options });
+  }
   if (!response.ok) {
     var data = await response.json().catch(() => ({}));
     var error = new Error(typeof data.detail === "string" ? data.detail : "The account service is unavailable.");

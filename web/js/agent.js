@@ -257,11 +257,13 @@ window.addEventListener("DOMContentLoaded", async function () {
   initDashUI(currentAgent, allApps, openAppDetail);
 
   setInterval(function () {
-    checkAgentScreeningService();
-  }, 20000);
+    if (!document.hidden) checkAgentScreeningService();
+  }, 60000);
 
+  // Reload every 5 seconds while a screening runs, otherwise every 15 seconds; never in a hidden tab.
+  var lastAgentRefresh = Date.now();
   setInterval(async function () {
-    if (visualScreeningRunningAppId) return;
+    if (visualScreeningRunningAppId || document.hidden) return;
     var anyRunning = false;
     for (var i = 0; i < allApps.length; i++) {
       if (isScreeningActiveOnApp(allApps[i])) {
@@ -272,13 +274,15 @@ window.addEventListener("DOMContentLoaded", async function () {
     var activeTag = document.activeElement ? document.activeElement.tagName : "";
     var isTyping = (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT");
 
+    if (!anyRunning && Date.now() - lastAgentRefresh < 15000) return;
     if (anyRunning || !isTyping) {
+      lastAgentRefresh = Date.now();
       await refreshAgentData(true).catch(showOverviewLoadError);
       var modal = document.getElementById("app-detail-modal");
 
 
     }
-  }, 4500);
+  }, 5000);
 });
 
 async function refreshAgentData(silent) {

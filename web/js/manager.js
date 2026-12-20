@@ -108,10 +108,13 @@ window.addEventListener("DOMContentLoaded", async function () {
   initDashUI(currentManager, mgrApps, openMgrAppModal);
 
   setInterval(function () {
-    checkMgrScreeningService();
-  }, 20000);
+    if (!document.hidden) checkMgrScreeningService();
+  }, 60000);
 
+  // Reload every 5 seconds while a screening runs, otherwise every 15 seconds; never in a hidden tab.
+  var lastMgrRefresh = Date.now();
   setInterval(async function () {
+    if (document.hidden) return;
     var anyRunning = false;
     for (var i = 0; i < mgrApps.length; i++) {
       if (isMgrScreeningActive(mgrApps[i])) {
@@ -121,7 +124,9 @@ window.addEventListener("DOMContentLoaded", async function () {
     }
     var activeTag = document.activeElement ? document.activeElement.tagName : "";
     var isTyping = (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT");
+    if (!anyRunning && Date.now() - lastMgrRefresh < 15000) return;
     if (!isTyping) {
+      lastMgrRefresh = Date.now();
       await refreshManagerData().catch(showOverviewLoadError);
       var modal = document.getElementById("mgr-modal");
 

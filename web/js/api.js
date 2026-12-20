@@ -172,6 +172,40 @@ async function sameIdPhotoFiles(front, back) {
   } catch (error) { return false; }
 }
 
+// Blur measure (Crete-Roffet) on the middle 60% of the photo, where the ID usually is.
+// It compares the photo with a softened copy: a sharp photo loses much detail when softened,
+// a blurry one loses almost nothing. 0 = sharp, 1 = fully blurred. Sharp IDs score about 0.15-0.30.
+// The sharp background around a card (laptop, cables) does not hide a blurry ID.
+function idPhotoBlurRatio(gray, width, height) {
+  var x0 = Math.floor(width * 0.2), x1 = Math.ceil(width * 0.8);
+  var y0 = Math.floor(height * 0.2), y1 = Math.ceil(height * 0.8);
+  var w = x1 - x0, h = y1 - y0;
+  if (w < 12 || h < 12) return 0;
+  function direction(along) {
+    var lines = along === "x" ? h : w, length = along === "x" ? w : h;
+    var values = new Float32Array(length), soft = new Float32Array(length);
+    var sumF = 0, sumV = 0;
+    for (var line = 0; line < lines; line++) {
+      for (var i = 0; i < length; i++) {
+        values[i] = along === "x" ? gray[(y0 + line) * width + x0 + i] : gray[(y0 + i) * width + x0 + line];
+      }
+      for (var j = 0; j < length; j++) {
+        var from = Math.max(0, j - 4), to = Math.min(length - 1, j + 4), total = 0;
+        for (var k = from; k <= to; k++) total += values[k];
+        soft[j] = total / (to - from + 1);
+      }
+      for (var m = 1; m < length; m++) {
+        var df = Math.abs(values[m] - values[m - 1]);
+        var db = Math.abs(soft[m] - soft[m - 1]);
+        sumF += df;
+        sumV += Math.max(0, df - db);
+      }
+    }
+    return sumF > 0 ? (sumF - sumV) / sumF : 1;
+  }
+  return Math.max(direction("x"), direction("y"));
+}
+
 async function analyzeClientIdQuality(fileObj) {
   return new Promise(function (resolve) {
     if (!fileObj || typeof Image === "undefined" || typeof document === "undefined") {
@@ -236,7 +270,8 @@ async function analyzeClientIdQuality(fileObj) {
         }
 
         var centerBlur = centerCount ? centerLapSq / centerCount : lapVar;
-        if (lapVar < 32 || (centerBlur < 12 && lapVar < 180)) {
+        var blurRatio = idPhotoBlurRatio(gray, cw, ch);
+        if (lapVar < 32 || (centerBlur < 12 && lapVar < 180) || blurRatio >= 0.40) {
           issues.push("The photo looks blurry. Hold the camera steady and take a sharper photo.");
         }
         if (meanBright < 42) {
@@ -251,6 +286,7 @@ async function analyzeClientIdQuality(fileObj) {
           metrics: {
             blur_score: Math.round(lapVar),
             center_blur_score: Math.round(centerBlur),
+            blur_ratio: Number(blurRatio.toFixed(3)),
             brightness: Math.round(meanBright),
             glare_ratio: Number(glareRatio.toFixed(3))
           }

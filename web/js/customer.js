@@ -290,7 +290,7 @@ window.addEventListener("DOMContentLoaded", async function () {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) || document.activeElement?.closest("#my-applications, #profile-drawer")) return;
     await loadMyApplications();
     if (typeof refreshNotifBell === "function") refreshNotifBell(currentCustomer);
-  }, 8000);
+  }, 15000);
 });
 
 function showCustomerLoginUpdates() {

@@ -42,7 +42,7 @@ window.addEventListener("DOMContentLoaded", async function () {
     var tag = document.activeElement && document.activeElement.tagName;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
     try { await refreshAdminData(); } catch (error) { showOverviewLoadError(error); }
-  }, 10000);
+  }, 20000);
   setInterval(function () {
     if (document.hidden || activeAdminTab !== "apis") return;
     loadServiceStatus({}).catch(function () {});

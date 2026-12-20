@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from io import BytesIO
 from os import getenv
+from time import sleep
 from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
@@ -26,13 +27,38 @@ def service_settings():
     return base, {"apikey": key, "Authorization": "Bearer " + key}
 
 
-def service_json(method, route, *, headers_extra=None, **kwargs):
-    base, headers = service_settings()
-    headers.update(headers_extra or {})
+# One shared connection pool: a warm Vercel function reuses its open connections to
+# Supabase instead of opening a new secure connection for every call.
+_client = httpx.Client(timeout=12, limits=httpx.Limits(max_connections=20, max_keepalive_connections=10,
+                                                      keepalive_expiry=30))
+# The request never reached Supabase, so it is safe to send again for any method.
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# Supabase may have started the work; only reads are sent again.
+_READ_RETRY = (httpx.ReadTimeout, httpx.RemoteProtocolError)
+_RETRY_WAITS = (0.4, 1.0)
+
+
+def supabase_request(method, url, **kwargs):
+    """Send one request to Supabase, trying again briefly when the connection fails.
+    Raises httpx.HTTPError after the last try."""
+    read = method.upper() in {"GET", "HEAD"}
+    for attempt in range(len(_RETRY_WAITS) + 1):
+        try:
+            response = _client.request(method, url, **kwargs)
+        except _NOT_SENT + _READ_RETRY as error:
+            if attempt == len(_RETRY_WAITS) or not (isinstance(error, _NOT_SENT) or read):
+                raise
+        else:
+            if not (read and response.status_code in (502, 503, 504)) or attempt == len(_RETRY_WAITS):
+                return response
+        sleep(_RETRY_WAITS[attempt])
+
+
+def _json_result(route, call):
     try:
-        response = httpx.request(method, base + route, headers=headers, timeout=12, **kwargs)
-    except httpx.HTTPError:
-        print(f"supabase route={route.split('?')[0]} error=unreachable", flush=True)
+        response = call()
+    except httpx.HTTPError as error:
+        print(f"supabase route={route.split('?')[0]} error=unreachable kind={type(error).__name__}", flush=True)
         raise HTTPException(503, "Secure data service unavailable.") from None
     if response.status_code >= 400:
         raise _upstream_error(route, response)
@@ -40,6 +66,28 @@ def service_json(method, route, *, headers_extra=None, **kwargs):
         return response.json() if response.content else None
     except ValueError:
         raise HTTPException(503, "Secure data service unavailable.") from None
+
+
+def service_json(method, route, *, headers_extra=None, **kwargs):
+    base, headers = service_settings()
+    headers.update(headers_extra or {})
+    return _json_result(route, lambda: supabase_request(method, base + route, headers=headers, **kwargs))
+
+
+def user_rpc(authorization, name, payload=None):
+    """Call a database function as the signed-in user (their own session token), so the
+    function sees auth.uid() and the 'authenticated' permission. Used for functions that
+    check the caller's role themselves, such as agent invitations."""
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "Sign in to continue.")
+    base, _ = service_settings()
+    anon = getenv("SUPABASE_ANON_KEY", "").strip()
+    if not anon:
+        raise HTTPException(503, "Secure data service unavailable.")
+    route = "/rest/v1/rpc/" + name
+    headers = {"apikey": anon, "Authorization": "Bearer " + token}
+    return _json_result(route, lambda: supabase_request("POST", base + route, headers=headers, json=payload or {}))
 
 
 def _upstream_error(route, response):
@@ -81,8 +129,8 @@ def verified_auth_user(authorization):
     if not anon:
         raise HTTPException(503, "Sign-in service unavailable.")
     try:
-        response = httpx.get(base + "/auth/v1/user",
-                             headers={"apikey": anon, "Authorization": "Bearer " + token}, timeout=10)
+        response = supabase_request("GET", base + "/auth/v1/user",
+                                    headers={"apikey": anon, "Authorization": "Bearer " + token}, timeout=10)
         if response.status_code in (401, 403):
             raise HTTPException(401, "Sign in to continue.")
         response.raise_for_status()

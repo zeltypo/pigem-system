@@ -145,14 +145,18 @@ function overviewLineChart(target, points, empty, options = {}) {
     return;
   }
   overviewListMarkup.delete(node);
-  const width = 600, height = 220, left = 44, right = 12, top = 16, bottom = 46;
+  // right leaves room for the last centered date; inset keeps the first point off the y-axis numbers.
+  const width = 600, height = 220, left = 44, right = 28, top = 16, bottom = 46, inset = 14;
   const step = Math.max(1, Math.ceil(max / 4));
   const limit = Math.max(step * 4, 4);
   const plotW = width - left - right, plotH = height - top - bottom;
-  const x = i => left + (points.length === 1 ? plotW / 2 : i * plotW / (points.length - 1));
+  const x = i => left + (points.length === 1 ? plotW / 2 : inset + i * (plotW - inset) / (points.length - 1));
   const y = v => top + plotH - v / limit * plotH;
   const ticks = Array.from({length: 5}, (_, i) => i * limit / 4);
-  const every = Math.max(1, Math.ceil(points.length / 10));
+  // Dates are labelled counting back from the newest day, so the last two never crowd together.
+  const narrow = node.clientWidth > 0 && node.clientWidth < 520;
+  const every = Math.max(narrow && points.length > 7 ? 3 : 1, Math.ceil(points.length / (narrow ? 5 : 8)));
+  const labelled = i => (points.length - 1 - i) % every === 0;
   const path = points.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.value).toFixed(1)).join(" ");
   const area = path + " L" + x(points.length - 1).toFixed(1) + " " + y(0) + " L" + x(0).toFixed(1) + " " + y(0) + " Z";
   const html = '<figure class="overview-line"><svg viewBox="0 0 ' + width + " " + height + '" role="img" aria-label="' +
@@ -165,7 +169,7 @@ function overviewLineChart(target, points, empty, options = {}) {
     points.map((p, i) => '<circle class="line-point" r="4" cx="' + x(i) + '" cy="' + y(p.value) + '"><title>' +
       escapeHtml(p.label + ": " + p.value) + "</title></circle>" +
       (points.length <= 12 ? '<text class="line-value" x="' + x(i) + '" y="' + (y(p.value) - 9) + '" text-anchor="middle">' + p.value + "</text>" : "") +
-      (i % every === 0 || i === points.length - 1 ? '<text x="' + x(i) + '" y="' + (y(0) + 16) + '" text-anchor="middle">' + escapeHtml(p.label) + "</text>" : "")).join("") +
+      (labelled(i) ? '<text x="' + x(i) + '" y="' + (y(0) + 16) + '" text-anchor="middle">' + escapeHtml(p.label) + "</text>" : "")).join("") +
     (options.xLabel ? '<text class="line-axis-title" x="' + (left + plotW / 2) + '" y="' + (height - 6) + '" text-anchor="middle">' + escapeHtml(options.xLabel) + "</text>" : "") +
     (options.yLabel ? '<text class="line-axis-title" transform="rotate(-90)" x="' + -(top + plotH / 2) + '" y="11" text-anchor="middle">' + escapeHtml(options.yLabel) + "</text>" : "") +
     "</svg></figure>";

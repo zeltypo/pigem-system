@@ -69,7 +69,8 @@ function startDashSecurityWatchers() {
     } catch (e) {}
   };
 
-  _dashSessionTimer = setInterval(verifySingleDevice, 8000);
+  // Every 30 seconds while the tab is visible; focus and returning to the tab also check at once.
+  _dashSessionTimer = setInterval(function () { if (!document.hidden) verifySingleDevice(); }, 30000);
   window.addEventListener("focus", verifySingleDevice);
   window.addEventListener("online", verifySingleDevice);
   document.addEventListener("visibilitychange", function () {
@@ -132,7 +133,7 @@ function initDashUI(user, apps, onSelectAppCallback) {
     if (dashCurrentUser && !document.hidden && !_dashSessionRedirecting) {
       refreshNotifBell(dashCurrentUser);
     }
-  }, 10000);
+  }, 30000);
 }
 
 function updateOverviewOnlyVisibility() {
