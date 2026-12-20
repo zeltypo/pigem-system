@@ -35,8 +35,9 @@ def _rest_headers():
     return {"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json"}
 
 def rpc(name, data=None):
-    response = httpx.post(
-        os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/rpc/" + name,
+    # Shared connection pool; a connection that fails before the request is sent is tried again.
+    response = access.supabase_request(
+        "POST", os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/rpc/" + name,
         headers=_rest_headers(), json=data or {}, timeout=15,
     )
     response.raise_for_status()

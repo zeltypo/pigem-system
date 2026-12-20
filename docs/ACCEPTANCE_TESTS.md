@@ -23,7 +23,14 @@ Each section starts with **How it works**: a short explanation you can also use 
 
 Testers: ______________________  Date: ______________
 
-(The first run with its notes is saved in `archive/acceptance/`.)
+Earlier runs with their notes are saved in `archive/acceptance/` (run 1: Dec 20, run 2: Dec 21).
+
+**This is the shorter run 3.** Items that passed in run 2 are removed; the remaining items keep their old numbers so the manuscript references stay correct.
+Passed in run 2 (not repeated): 5–17, 19–32 and 42 (public website, both customer applications, phone and referral, the first screening checks, registration).
+
+**Start here:** reset the database with `docs/DATABASE_RESET.md`, then do section 0, then **Setup**.
+
+---
 
 ---
 
@@ -35,42 +42,28 @@ Testers: ______________________  Date: ______________
 - [ ] 3. SQL `SELECT to_regprocedure('public.pigem_finish_correction_email(text,text)') IS NOT NULL AS screening_notices;` shows `true` (the Dec 21 screening and notice update is installed).
 - [ ] 4. Vercel → Deployments: the latest `main` deployment is Ready and marked Production.
 
-## 1. Public website
-> **How it works:** the pages are plain HTML/CSS/JS. Website text, plans and announcements come from the database through FastAPI (`/api/content/public`).
+## Setup after the database reset (do these, nothing to check here)
+These steps were already tested in run 2. They only create the accounts and applications the later items need.
 
-- [ ] 5. Home loads with banners, plans and footer; F12 Console has no red errors.
-- [ ] 6. On a phone (360px wide), the top bar and menu work; the menu's close button is an icon, not an emoji.
-- [ ] 7. The About and Privacy pages load.
-- [ ] 8. FAQ "Help from PIGEM" shows the hotline, Facebook and pigem.support.info@gmail.com.
-- [ ] 9. A published announcement that has started shows at the top as a card: "Happening now", type, title, message, time line and a close button. The close button hides it.
-- [ ] 10. Choosing a plan opens Apply with that plan selected.
-- [ ] 11. No announcement card appears on the Apply page.
+1. Admin → Accounts → **+ Add Manager** (the Manager account) and **+ Add Agent** (Agent 1).
+2. Agent 1 requests a referral link; the Manager approves it (Agents → Referral links).
+3. With **Customer A's Gmail**, while Customer A has **no account yet**, submit six applications on the laptop:
+   1. the good ID
+   2. the sideways or dim ID
+   3. the very blurry ID
+   4. the same photo as front and back
+   5. the mouse photo
+   6. the ATM card
+4. Open Agent 1's referral link and submit **Customer B's** application with the Student ID (on the phone, as in run 2).
+5. Wait about 2 minutes, so screening finishes for every application before section 4.
 
-## 2. Customer A applies on the laptop (good ID)
-> **How it works:** reCAPTCHA blocks bots. The Gmail is verified with a 6-digit code from Supabase Auth. The photos go to private storage, and FastAPI saves the application.
+## Fixes to check again (changed on Dec 21)
+> **How it works:** the photo check now measures blur in the middle of the photo, where the ID is, so a sharp background no longer hides a blurry ID. Agent invitations now run as the signed-in Manager or Admin. The server keeps its database connections open and tries again when the free database is slow. The line charts were made to fit.
 
-- [ ] 12. reCAPTCHA appears first; closing it returns to Home.
-- [ ] 13. Empty required fields show clear errors; a non-Gmail address is refused.
-- [ ] 14. "Send code" sends a 6-digit code to Customer A's Gmail; a wrong code is refused; the right code shows "Email verified".
-- [ ] 15. Resend works and the timer restarts.
-- [ ] 16. The map pin fills barangay / city / province; an address outside the service area is refused politely.
-- [ ] 17. The ID type list shows the 24 accepted IDs, including Student ID and Company ID; there is no bank or credit card.
-- [ ] 18. The good ID photo shows a preview; the blurry photo shows a quality warning.
-- [ ] 19. The declaration has only one box, "I accept and agree to the Subscriber Certificate and Terms of Service". There is **no** credit bureau or TransUnion consent. Submit is blocked until the box is ticked.
-- [ ] 20. Submit shows the reference number and "We sent the details to your Gmail". Double-clicking creates only one application.
-- [ ] 21. Customer A gets the confirmation Gmail (PIGEM logo, working link, "register with the same Gmail").
-- [ ] 22. Leaving a half-filled form asks: Save and leave / Leave without saving / Keep editing.
-
-## 3. Customer B applies on the phone through a referral link (Student ID)
-> **How it works:** an Agent's referral link sends the application straight to that Agent. "Continue on another device" copies the form to the phone through a one-time QR link. The Gmail must be verified again on the phone, because a login never moves between devices.
-
-- [ ] 23. The Agent requests a referral link; the Manager approves it (Agents → Referral links); the Approve button is fully visible.
-- [ ] 24. On the laptop, open the referral link and fill the form for Customer B with a Student ID; "Continue on another device" shows a QR code.
-- [ ] 25. Scanning the QR opens the form on the phone with the details filled. Contact details says "Verify your Gmail on this device", and Send code is ready.
-- [ ] 26. After verifying on the phone, Submit works and the application goes to **Customer B's** Gmail (check the confirmation Gmail).
-- [ ] 27. The laptop shows the phone's progress; "Back to desktop" brings the latest changes back.
-- [ ] 28. Opening the same QR link again shows a clear "expired or used" message.
-- [ ] 29. In a browser that is signed in to Customer A, the Apply Gmail field is locked to Customer A and says "You are applying as ... Not you? Sign out". Sign out unlocks it.
+- [ ] 18. The good ID photo shows a preview; the blurry photo shows a quality warning. (Use the blurry back photo from run 2: the note under it must say "The photo looks blurry ...".)
+- [ ] 112. Admin → Accounts → **Invite agent by Gmail** sends the invitation email (no "Secure data service unavailable"). In the Manager's Registration links, **Resend** and **Revoke** work.
+- [ ] 113. Overview line charts (Agent "Assigned applications by date", Manager "Assigned applications"): every other date is labelled and the last label is today, nothing is cut off at the right, no two dates overlap on the tablet, and the first point does not cover the "0".
+- [ ] 114. Leave portals open on 3 devices (Admin, Manager, Agent) for 10 minutes and use them normally: no page shows "Secure data service unavailable", and Vercel → Logs → **Error** shows no new red lines (a single line `worker=... error=ReadTimeout` means the database was slow once and the worker tried again; it is not a failure).
 
 ## 4. Screening: check, decide, read, recommend
 > **How it works:** a database trigger wakes the Vercel worker (a cron job is the 1-minute safety net). In order:
@@ -85,11 +78,8 @@ Testers: ______________________  Date: ______________
 >
 > A human Agent always decides. A customer's correction is screened again from step 1.
 
-Submit the extra applications below with **Customer A's Gmail** while Customer A has **no account yet**.
+The applications below were made in **Setup** (Customer A's Gmail, before Customer A had an account).
 
-- [ ] 30. Customer A's good-ID application finishes screening within a few minutes without anyone pressing a button.
-- [ ] 31. The Agent sees the colored screening card: verdict bar (green / amber / red), What to do, Findings, Form compared with the ID, Checks. No emojis anywhere on the Agent page.
-- [ ] 32. Good ID: "Photo decision and cleanup" says "Decision: Photos are clear: read as they are, no cleanup needed".
 - [ ] 33. Sideways or dim ID: "Decision: Photos enhanced before reading", followed by what was done (for example turned upright, cropped, brightened, sharpened). The ID details are still read and compared.
 - [ ] 34. Very blurry ID: **not** rejected automatically. It waits for an Agent, the card says "Decision: New photo needed: ask the customer for a clear photo (minor rejection)", and What to do tells the Agent to ask for a new photo.
 - [ ] 35. The same photo uploaded as front and back: **not** rejected automatically; the card says "New photo needed" and the Agent decides.
@@ -103,8 +93,7 @@ Submit the extra applications below with **Customer A's Gmail** while Customer A
 ## 5. Customer account and mobile verification
 > **How it works:** a customer account is the Gmail that applied. Registering connects every application with that Gmail. After the account is made, the customer verifies a mobile number with an SMS code; that number gets SMS for correction requests and final results. Customers only see Processing, Approved or Rejected.
 
-- [ ] 42. Register Customer A (6-digit Gmail code, username, password). The next screen is "Verify your mobile number".
-- [ ] 43. Enter Customer A's mobile → "Send SMS code" → the SMS arrives → enter it → "Verify mobile number" opens My Account. A wrong code is refused.
+- [ ] 43. (Do TROUBLESHOOTING section 9 first, then sign in again.) Enter Customer A's mobile → "Send SMS code" → the SMS arrives → enter it → "Verify mobile number" opens My Account. A wrong code is refused.
 - [ ] 44. Every application with Customer A's Gmail is in the dashboard (good ID, sideways, blurry, same photo twice, mouse, ATM card).
 - [ ] 45. Register with a Gmail that never applied shows "We found no application with this Gmail. Apply first, then register with the same Gmail."
 - [ ] 46. Login with username or Gmail works; a wrong password is refused and counted.
@@ -199,8 +188,10 @@ Submit the extra applications below with **Customer A's Gmail** while Customer A
 - [ ] 110. Signing out of one portal does not break the others.
 
 ## 11. Recovery (read, no clicking needed)
-- [ ] 111. The team knows TROUBLESHOOTING sections 1–10: SMS outage, Vercel limits, screening stuck, email, paused Supabase, rollback (Promote to Production), new worker secret, new Admin, turning SMS on, and the defense-day screening check.
+- [ ] 111. The team knows TROUBLESHOOTING sections 1–11: SMS outage, Vercel limits, screening stuck, email, paused Supabase, rollback (Promote to Production), new worker secret, new Admin, turning SMS on, the defense-day screening check, and 503 / "Secure data service unavailable"; and the fresh-database steps in `docs/DATABASE_RESET.md`.
 
 ---
-**Result:** ____ / 111 passed.
+
+---
+**Result:** ____ / 86 passed (run 3).
 **Blocking failures:** ______________________

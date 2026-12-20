@@ -962,6 +962,11 @@ def record_worker_run(name, run):
         processed = run()
         outcome = "processed" if processed else "idle"
         return processed
+    except httpx.HTTPError as error:
+        # The free database was too slow to answer. Log one line instead of a traceback;
+        # the worker runs again in a minute and unfinished jobs are picked up again.
+        print(f"worker={name} error={type(error).__name__} (database slow; the next run in 1 minute tries again)", flush=True)
+        return False
     finally:
         try:
             site_content.rpc("pigem_record_worker_activity", worker_name=name, result=outcome)
