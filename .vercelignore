@@ -12,3 +12,7 @@ pigem-system-duplicate/
 *.md
 /duplicate/
 /migrations/
+/docs/
+/archive/
+*.pdf
+*.pptx

@@ -31,7 +31,7 @@ Thumbs.db
 *.log
 
 # /docs is NOT ignored on purpose: study guides are pushed so you can read them on any device
-# The manuscript PDFs in /docs are large and stay on this laptop
+# Other PDFs in /docs stay on this laptop; the final manuscript and the Tagalog guide are pushed
 /docs/*.pdf
-!/docs/MANUSCRIPT_FINISHER_04.pdf
+!/docs/ourfinalfinalmanuscript.pdf
 !/docs/PIGEM_GABAY_TAGALOG.pdf

@@ -9,7 +9,7 @@ It takes about 20 minutes. Follow the steps in order and do not skip the checks.
 
 You need:
 - the Supabase dashboard (project `pigem`) open in the browser
-- these files from the repository on the laptop: `reset_database.sql`, `schema.sql` (or the 3 parts in `archive/schema_parts`), `workers.sql`
+- these files from the repository on the laptop: `reset_database.sql`, `schema.sql` (or the 3 parts in `docs/schema_parts`), `workers.sql`
 - the owner Gmail and a new strong password for the Admin
 
 Note: after a reset you do **not** need to run any file in `archive/migrations`. `schema.sql` already contains every update, including the Dec 21 screening notices.
@@ -41,9 +41,9 @@ If it shows an error, nothing was changed (it runs as one transaction). Send a s
 1. **New query** → paste all of `schema.sql` → **Run**.
 2. Expected result: `Success. No rows returned`.
 3. If the editor says the query is too large or times out, run the 3 parts instead, in order, each in a new query:
-   1. `archive/schema_parts/schema_part1_of_3.sql`
-   2. `archive/schema_parts/schema_part2_of_3.sql`
-   3. `archive/schema_parts/schema_part3_of_3.sql`
+   1. `docs/schema_parts/schema_part1_of_3.sql`
+   2. `docs/schema_parts/schema_part2_of_3.sql`
+   3. `docs/schema_parts/schema_part3_of_3.sql`
 
    Each one must say `Success` before you run the next.
 
