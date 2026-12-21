@@ -57,6 +57,7 @@ async def send_auth_sms(request: Request):
     event = verified_webhook(request.headers, body, getenv("SUPABASE_SEND_SMS_HOOK_SECRET", ""), time())
     if not event:
         return hook_error(401, "Invalid SMS hook signature.")
+    payload = None
     try:
         import json
         from uuid import UUID
@@ -70,7 +71,11 @@ async def send_auth_sms(request: Request):
             (payload.get("sms") or {}).get("phone") or user.get("new_phone") or user.get("phone") or "")
         if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6,10}", code):
             raise ValueError()
-    except (ValueError, TypeError, KeyError, HTTPException):
+    except (ValueError, TypeError, KeyError, HTTPException) as error:
+        # Log only the field names (never the number or code) so a refusal can be diagnosed.
+        sms = payload.get("sms") if isinstance(payload, dict) else None
+        print(f"sms_hook rejected: {type(error).__name__}; sms fields: "
+              f"{sorted(sms) if isinstance(sms, dict) else '-'}")
         return hook_error(422, "Invalid SMS hook request.")
     return await run_in_threadpool(deliver_auth_code, event, account, number, code)
 
@@ -93,7 +98,8 @@ def deliver_auth_code(event, account, number, code):
             if error.reason != "acceptance_unknown":
                 raise
         rpc("pigem_finish_sms_hook", event_key=key)
-    except (textbee.GatewayError, HTTPException):
+    except (textbee.GatewayError, HTTPException) as error:
+        print(f"sms_hook not sent: {getattr(error, 'reason', None) or getattr(error, 'detail', type(error).__name__)}")
         return hook_error(503, "Mobile authentication is unavailable. Use email recovery where available.")
     return {}
 

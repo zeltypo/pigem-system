@@ -12,10 +12,10 @@ function customerChannelSettings() {
     '<p class="small muted">Your verified mobile receives SMS and can recover your account. It is separate from the contact number on an application.</p><p id="customer-phone-state" role="status"></p>' +
     '<div id="customer-phone-controls" hidden><label for="customer-recovery-phone">Verified mobile number</label><input id="customer-recovery-phone" type="tel" autocomplete="tel">' +
     '<label for="customer-phone-password">Current password</label><input id="customer-phone-password" type="password" autocomplete="current-password">' +
-    '<button type="button" class="btn btn-outline mt" onclick="requestCustomerPhone()">Send verification code</button>' +
+    '<button type="button" class="btn btn-outline mt" id="customer-phone-send" onclick="requestCustomerPhone()">Send verification code</button>' +
     '<div id="customer-phone-verification" class="mt" hidden><label for="customer-phone-code">SMS verification code</label>' +
     '<input id="customer-phone-code" inputmode="numeric" maxlength="10" autocomplete="one-time-code">' +
-    '<button type="button" class="btn btn-outline mt" onclick="confirmCustomerPhone()">Verify phone</button></div></div>' +
+    '<button type="button" class="btn btn-outline mt" id="customer-phone-confirm" onclick="confirmCustomerPhone()">Verify phone</button></div></div>' +
     '<h3 class="preference-heading">Notifications</h3>' +
     '<p class="small">Gmail: every notice about your account and applications, and PIGEM announcements.</p>' +
     '<p class="small">SMS to your verified mobile: verification codes, correction requests, and the final result of an application.</p>' +
@@ -105,48 +105,108 @@ function setupCustomerEmailVerification(available) {
 }
 
 let pendingCustomerPhone = "";
+
+function customerPhoneFieldsWatch() {
+  for (const id of ["customer-recovery-phone", "customer-phone-password", "customer-phone-code"]) {
+    const input = document.getElementById(id);
+    if (input && !input.dataset.watch) {
+      input.dataset.watch = "1";
+      input.addEventListener("input", () => clearFieldError(input));
+    }
+  }
+}
+
 async function requestCustomerPhone() {
   const state = document.getElementById("customer-phone-state");
+  const phoneInput = document.getElementById("customer-recovery-phone");
   const password = document.getElementById("customer-phone-password");
   const verification = document.getElementById("customer-phone-verification");
+  const button = document.getElementById("customer-phone-send");
+  customerPhoneFieldsWatch();
+  clearFieldError(phoneInput);
+  clearFieldError(password);
   pendingCustomerPhone = "";
   verification.hidden = true;
   document.getElementById("customer-phone-code").value = "";
+  let phone;
   try {
-    const phone = normalizedCustomerMobile(document.getElementById("customer-recovery-phone").value);
+    phone = normalizedCustomerMobile(phoneInput.value);
+  } catch {
+    setFieldError(phoneInput, "Enter a Philippine mobile number, for example 09171234567.");
+    phoneInput.focus();
+    return;
+  }
+  if (!password.value) {
+    setFieldError(password, "Enter your current password.");
+    password.focus();
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Sending...";
+  try {
     await securedContent("communication/phone/change", {phone, password: password.value});
     pendingCustomerPhone = phone;
     verification.hidden = false;
-    state.textContent = "Enter the code sent to your mobile number.";
+    state.textContent = "We sent an SMS code to the mobile ending in " + phone.slice(-4) +
+      ". It arrives within about a minute and expires in 5 minutes.";
+    document.getElementById("customer-phone-code").focus();
   } catch (error) {
-    state.textContent = error.message;
+    if (error.status === 403) {
+      setFieldError(password, error.message || "Wrong password.");
+      password.focus();
+    } else if (error.status === 409 || (error.status === 422 && /number/i.test(error.message || ""))) {
+      setFieldError(phoneInput, error.message);
+      phoneInput.focus();
+    } else {
+      state.textContent = error.message;
+    }
   } finally {
     password.value = "";
+    button.disabled = false;
+    button.textContent = "Send verification code";
   }
 }
 
 async function confirmCustomerPhone() {
   const state = document.getElementById("customer-phone-state");
   const input = document.getElementById("customer-phone-code");
-  if (!pendingCustomerPhone || !/^[0-9]{6,10}$/.test(input.value.trim())) {
-    state.textContent = "Enter the full SMS code.";
+  const button = document.getElementById("customer-phone-confirm");
+  customerPhoneFieldsWatch();
+  clearFieldError(input);
+  if (!pendingCustomerPhone) {
+    state.textContent = "Press Send verification code first.";
     return;
   }
+  if (!/^[0-9]{6,10}$/.test(input.value.trim())) {
+    setFieldError(input, "Enter the 6-digit code from the SMS.");
+    input.focus();
+    return;
+  }
+  button.disabled = true;
   try {
     const before = await supabaseClient.auth.getUser();
+    if (!before.data.user) throw Object.assign(new Error("session"), {session: true});
     const result = await supabaseClient.auth.verifyOtp({phone: pendingCustomerPhone, token: input.value.trim(), type: "phone_change"});
     if (result.error) throw result.error;
     const after = await supabaseClient.auth.getUser();
-    if (!before.data.user || after.data.user?.id !== before.data.user.id) {
+    if (after.data.user?.id !== before.data.user.id) {
       await supabaseClient.auth.signOut({scope:"local"});
-      throw new Error("Sign in again to check your recovery phone.");
+      throw Object.assign(new Error("session"), {session: true});
     }
     pendingCustomerPhone = "";
     input.value = "";
     document.getElementById("customer-phone-verification").hidden = true;
     await loadCustomerChannels();
+    state.textContent = "Mobile verified. " + state.textContent;
   } catch (error) {
-    state.textContent = "The code could not be verified. Sign in again if your session expired.";
+    if (error.session) {
+      state.textContent = "Your session ended. Sign in again, then verify your mobile.";
+    } else {
+      setFieldError(input, "Wrong or expired code. Check the SMS, or press Send verification code for a new one.");
+      input.focus();
+    }
+  } finally {
+    button.disabled = false;
   }
 }
 

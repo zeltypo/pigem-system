@@ -106,6 +106,13 @@ The same secret must be in **two places**: Vercel and the Supabase Vault.
    SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'pigem_worker_secret'), 'PASTE_THE_NEW_SECRET_HERE');
    ```
 5. Run Step 0 with the new secret. Then check section 3: `status_code` should be 200, not 401.
+6. Make sure only the two PIGEM schedules exist. In SQL Editor run:
+   ```sql
+   SELECT jobid, jobname, schedule FROM cron.job;
+   ```
+   You should see exactly `pigem-screening-worker` and `pigem-notification-worker`. Remove any other worker schedule left from an older setup with `SELECT cron.unschedule(<jobid>);` (use its number). An old schedule keeps calling the workers with an old secret, and Vercel shows those calls as 401.
+
+**Step 0 answers "Sign in to continue."** The secret you typed is not the `SCREENING_WORKER_SECRET` saved in Vercel. Do this section to set one new secret in both places.
 
 ---
 

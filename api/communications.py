@@ -314,17 +314,21 @@ def start_phone_change(data: PhoneChange, request: Request):
     response = access.auth_request("token", {"email": user["email"], "password": data.password},
                                    {"grant_type": "password"})
     if not response.is_success or response.json().get("user", {}).get("id") != user["id"]:
-        raise HTTPException(403, "Your current password could not be verified.")
+        raise HTTPException(403, "Wrong password. Enter the password you use to sign in to PIGEM.")
     if not rpc("pigem_reserve_phone", auth_user=user["id"], number=phone):
-        raise HTTPException(409, "This number could not be registered. Try again later.")
+        raise HTTPException(409, "This mobile number is used by another account or is being verified there. "
+                                 "Use a different number, or try again after 10 minutes.")
     base, _ = access.service_settings()
     headers = {"apikey": getenv("SUPABASE_ANON_KEY", ""), "Authorization": request.headers["authorization"]}
     try:
         response = httpx.put(base + "/auth/v1/user", json={"phone": phone}, headers=headers, timeout=10)
     except httpx.HTTPError:
-        raise HTTPException(503, "Phone verification is unavailable.") from None
+        raise HTTPException(503, "Phone verification is unavailable. Try again in a minute.") from None
+    if response.status_code == 429:
+        raise HTTPException(429, "A code was sent a moment ago. Wait 1 minute before asking for a new one.")
     if not response.is_success:
-        raise HTTPException(429 if response.status_code == 429 else 422, "A verification code could not be sent.")
+        print(f"phone_change send failed status={response.status_code}")
+        raise HTTPException(422, "The SMS code could not be sent. Check the number and try again in a minute.")
 
 
 class PhoneRecovery(BaseModel):
